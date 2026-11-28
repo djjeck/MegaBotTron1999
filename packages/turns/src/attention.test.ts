@@ -206,26 +206,39 @@ describe('attentionConfig', () => {
   });
 });
 
-describe('its listen port and its warning (D138)', () => {
+describe('its listen port and its warnings (D138, D179)', () => {
   const manifests = new Map(
     [
       fakeConnectorPlugin(ACCOUNT, new FakeConnector({ account: 'telegram:alice' })),
       attentionPlugin(),
+      fakePlayer('quest', []),
     ].map((p) => {
       const m = parseManifest(p.manifest);
       return [m.id, m];
     })
   );
-  const check = (config: Record<string, unknown>, listen = false) => {
+  /** The check of a person, `alice`, with a player bound to her unless `player` is false. */
+  const check = (config: Record<string, unknown>, listen = false, player = true) => {
     const g: GraphInput = {
       version: 2,
       nodes: [
         { id: ACCOUNT, plugin: ACCOUNT },
         { id: 'alice', plugin: ATTENTION, config },
+        ...(player ? [{ id: 'quest', plugin: 'quest' }] : []),
       ],
-      edges: listen
-        ? [{ from: `${ACCOUNT}.chat`, to: 'alice.listen', type: 'chat-in', reads: [QUEST_CHAT] }]
-        : [],
+      edges: [
+        ...(listen
+          ? [
+              {
+                from: `${ACCOUNT}.chat`,
+                to: 'alice.listen',
+                type: 'chat-in' as const,
+                reads: [QUEST_CHAT],
+              },
+            ]
+          : []),
+        ...(player ? [{ from: 'alice.attention', to: 'quest.attention' }] : []),
+      ],
     };
     try {
       return { problems: [], warnings: resolveGraph(g, manifests).warnings };
@@ -256,8 +269,12 @@ describe('its listen port and its warning (D138)', () => {
         { id: ACCOUNT, plugin: ACCOUNT },
         { id: bot, plugin: bot },
         { id: 'alice', plugin: ATTENTION, config: { followsMyPlay: true, listen: [QUEST_CHAT] } },
+        { id: 'quest', plugin: 'quest' },
       ],
-      edges: [{ from: `${from}.chat`, to: 'alice.listen', type: 'chat-in', reads: [QUEST_CHAT] }],
+      edges: [
+        { from: `${from}.chat`, to: 'alice.listen', type: 'chat-in', reads: [QUEST_CHAT] },
+        { from: 'alice.attention', to: 'quest.attention' },
+      ],
     });
     let refused: string[] = [];
     try {
@@ -278,6 +295,14 @@ describe('its listen port and its warning (D138)', () => {
     expect(
       check({ scheduled: false, followsMyPlay: true, listen: [QUEST_CHAT] }, true).warnings
     ).toEqual([]);
+  });
+
+  it('is of kind attention, and warns while no player is bound to it (D179)', () => {
+    expect(attentionPlugin().manifest.kinds).toEqual(['attention']);
+    expect(check({}, false, false)).toEqual({
+      problems: [],
+      warnings: ['node alice: output port attention is bound to no player: it plays for no one'],
+    });
   });
 });
 

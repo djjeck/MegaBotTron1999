@@ -177,6 +177,14 @@ describe('parseManifest', () => {
     ).toThrow('interface.commands.tiratə: Invalid key in record');
   });
 
+  it('takes the attention kind of a person whose output confirms it (D179)', () => {
+    const outputs = { attention: { type: 'attention' as const } };
+    expect(parseManifest({ ...base, kinds: ['attention'], outputs }).kinds).toEqual(['attention']);
+    expect(() => parseManifest({ ...base, kinds: ['attention'] })).toThrow(
+      'outputs: an attention declares an attention output (D179)'
+    );
+  });
+
   it('names the plugin and every field wrong', () => {
     expect(() => parseManifest({ ...base, kinds: ['robot'] })).toThrow(
       /^plugin test-plugin: bad manifest: kinds\.0: /u

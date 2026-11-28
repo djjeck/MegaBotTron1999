@@ -9,30 +9,10 @@ it is touched, with no up-front pass. Lanes drawn as nodes of their own are #92,
 
 ---
 
-## Phase 1: Kinds in the data
+## Phase 1: Kinds in the data ✅
 
-**Status**: ⬜ Not Started
-
-**Goal**: The manifest's kinds cover every node the graph draws, and the check holds them to their
-ports.
-
-### 1.1 The `attention` kind, confirmed by ports, and its warnings ⬜
-
-**Goal**: `attention` joins the kinds; a kind's ports confirm it; a view with no input bound and an
-attention with no player are warned of.
-
-**Tasks**:
-
-- ⬜ `attention` among the kinds; the turns package's `attention` node declares it
-- ⬜ The manifest check: an `attention` kind has an `attention` output
-- ⬜ The graph's check warns of a view with no input bound and of an attention with no player
-- ⬜ D178 (amends D111, D112); `docs/bot-os-api.md` §2 lists the kinds; README's list of kinds
-
-**Acceptance Criteria**:
-
-- A manifest of kind `attention` without an `attention` output is refused at load, by its field
-- The two warnings show in the check and refuse nothing (D89)
-- `npm run validate` passes
+The `attention` kind, confirmed by its output, and the warnings of a view with no input bound and a
+person with no player (D179).
 
 ---
 

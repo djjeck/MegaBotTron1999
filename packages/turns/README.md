@@ -20,21 +20,21 @@ the node that tells the owner what needs attention, and a view, a page of the ow
   readiness state) counts only if it reaches its bot: bare or addressed to it, in its bot's private
   chat or a chat its edge reads. It resumes from what it parsed, kept in its store, never by
   re-reading the chat (docs/bot-os.md D62).
-- `attentionPlugin` (`src/attention.ts`): `attention`, a simulated person, one node per person
-  (docs/bot-os.md D134): when they sit down to play (`src/sittings.ts`: a gap drawn from a range,
-  forgotten sittings, nights off in a time zone) and how fast they act within a sitting (a reaction
-  scaled to the answer read). It starts sittings for the players its `attention` output binds (a
-  port type of its own, D133), which share them, so that a person's bots are played in bursts; the
-  owner's own play by hand, as the players' states read it, counts as a sitting and puts the next
-  simulated one back. Two behaviours, each on its own (D138): `scheduled` (on by default), the
-  sittings it plans from its schedule, hidden in the editor while off; and `followsMyPlay` (off by
-  default), a sitting `followDelayS` (3 s) after any message of the owner's own in the chats it
-  `listen`s to, through its `listen` chat-in from the owner's own account (network `telegram`: the
-  check refuses a bot's; none during a sitting: its players look again instead), counted as the
-  owner's own sitting. Both off, the check warns that it never plays. Its card shows its next
-  sitting (`follows your play` when not scheduled); its view (`attentionViewPlugin`,
-  `attention-view`, **Sittings**, its input `person` bound to it; its node page until 0.1.79,
-  docs/bot-os.md D177) its behaviours, its last and next.
+- `attentionPlugin` (`src/attention.ts`): `attention`, a simulated person, of kind `attention`
+  (D179), one node per person (docs/bot-os.md D134): when they sit down to play (`src/sittings.ts`:
+  a gap drawn from a range, forgotten sittings, nights off in a time zone) and how fast they act
+  within a sitting (a reaction scaled to the answer read). It starts sittings for the players its
+  `attention` output binds (a port type of its own, D133), which share them, so that a person's bots
+  are played in bursts; the owner's own play by hand, as the players' states read it, counts as a
+  sitting and puts the next simulated one back. Two behaviours, each on its own (D138): `scheduled`
+  (on by default), the sittings it plans from its schedule, hidden in the editor while off; and
+  `followsMyPlay` (off by default), a sitting `followDelayS` (3 s) after any message of the owner's
+  own in the chats it `listen`s to, through its `listen` chat-in from the owner's own account
+  (network `telegram`: the check refuses a bot's; none during a sitting: its players look again
+  instead), counted as the owner's own sitting. Both off, the check warns that it never plays. Its
+  card shows its next sitting (`follows your play` when not scheduled); its view
+  (`attentionViewPlugin`, `attention-view`, **Sittings**, its input `person` bound to it; its node
+  page until 0.1.79, docs/bot-os.md D177) its behaviours, its last and next.
 - `playerPlugin` (`src/player.ts`): the `player`, one node per bot, in place of the turn actor
   (D134): given a sitting, it plays each of its commands that its bot's readiness state (its `state`
   input, D141) says is ready (`state.ready`, D132) and its policy allows: its config's `commands`

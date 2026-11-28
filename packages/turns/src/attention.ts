@@ -284,7 +284,8 @@ export function attentionPlugin(): Plugin {
   return definePlugin({
     manifest: {
       id: ATTENTION,
-      kinds: ['actor'],
+      // A person, not a player: it sends nothing, its players do (D179).
+      kinds: ['attention'],
       description:
         'A simulated person: when they sit down to play, how fast they act, for the players bound to it',
       config: attentionConfig,

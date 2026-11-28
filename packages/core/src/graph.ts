@@ -508,7 +508,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * its warnings (bot-os.md D89), which refuse nothing: a chat-in edge that reads a chat its
  * connector's config does not monitor (`monitoredChats`, `unmonitoredReads`; each chat by any of
  * its names, as `chatNames` says, D90); an edge dropped for naming a port its node no longer has
- * (`gone`, D154). A GraphError lists every problem, each naming its node and port.
+ * (`gone`, D154); what a node's kind needs and is not given (`kindWarnings`, D179). A GraphError
+ * lists every problem, each naming its node and port.
  */
 export function resolveGraph(
   raw: unknown,
@@ -878,12 +879,35 @@ export function resolveGraph(
     }
   for (const n of nodes.values()) problems.push(...oneChatProblems(n));
   problems.push(...viewProblems(parsed.data.nodes, nodes));
+  warnings.push(...kindWarnings(nodes, edges));
   if (problems.length > 0) throw new GraphError(problems, warnings);
   return {
     graph: { version: parsed.data.version, nodes: parsed.data.nodes, edges },
     nodes: [...nodes.values()],
     warnings,
   };
+}
+
+/**
+ * What a node's kind needs and the graph does not give it (bot-os.md D179), warned of, as a warning
+ * refuses nothing (D89): a view with no input bound, which shows nothing of any node; a person (an
+ * `attention`) with no player bound to its attention output, whose sittings no one shares.
+ */
+function kindWarnings(
+  nodes: ReadonlyMap<string, ResolvedNode>,
+  edges: readonly GraphEdge[]
+): string[] {
+  const out: string[] = [];
+  for (const n of nodes.values()) {
+    const { kinds, outputs } = n.manifest;
+    if (kinds.includes('view') && [...n.inputs.values()].every((b) => b.length === 0))
+      out.push(`node ${n.id}: a view with no input bound shows nothing`);
+    if (kinds.includes('attention'))
+      for (const [port, output] of Object.entries(outputs))
+        if (output.type === 'attention' && !edges.some((e) => e.from === `${n.id}.${port}`))
+          out.push(`node ${n.id}: output port ${port} is bound to no player: it plays for no one`);
+  }
+  return out;
 }
 
 /**

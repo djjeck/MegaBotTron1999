@@ -34,6 +34,8 @@ export const KINDS = [
   'agent',
   'simulator',
   'view',
+  // A simulated person, whose sittings its players share (D133); its attention output confirms it (D179).
+  'attention',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -422,6 +424,16 @@ export const manifestSchema = z
         ctx.addIssue({ code: 'custom', path: ['view', ...i.path], message: i.message });
     } else if (m.kinds.includes('view'))
       ctx.addIssue({ code: 'custom', path: ['view'], message: 'a view declares its view' });
+    // A kind is declared, and its ports confirm it (D179): a person holds an attention.
+    if (
+      m.kinds.includes('attention') &&
+      !Object.values(m.outputs).some((p) => p.type === 'attention')
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['outputs'],
+        message: 'an attention declares an attention output (D179)',
+      });
     // An action's field whose options a read gives (D157) names a read it declares.
     for (const [name, a] of Object.entries(actions))
       for (const i of optionsIssues(a.input, reads))

@@ -766,3 +766,40 @@ describe('a chat by any of its names (D90)', () => {
     expect(asked).toEqual(['conn tg -1001', 'conn tg @QuestBot']);
   });
 });
+
+describe("what a node's kind needs (D179)", () => {
+  const plugins = new Map(
+    [
+      m('person', { kinds: ['attention'], outputs: { attention: { type: 'attention' } } }),
+      m('player', { kinds: ['actor'], inputs: { attention: { type: 'attention' } } }),
+      m('shop', { interface: { state: { stock: { help: 'the stock', output: z.number() } } } }),
+      m('shop-view', {
+        kinds: ['view'],
+        inputs: { shop: { type: 'interface', plugin: 'shop', optional: true } },
+        view: { title: 'Shop', sections: [] },
+      }),
+    ].map((x) => [x.id, x])
+  );
+  const warnings = (nodes: GraphInput['nodes'], edges: GraphInput['edges'] = []): string[] =>
+    resolveGraph({ version: 2, nodes, edges }, plugins).warnings;
+
+  it('warns of a view with no input bound, which shows nothing', () => {
+    const nodes = [
+      { id: 'shop', plugin: 'shop' },
+      { id: 'view', plugin: 'shop-view', disabled: true },
+    ];
+    expect(warnings(nodes)).toEqual(['node view: a view with no input bound shows nothing']);
+    expect(warnings(nodes, [{ from: 'shop', to: 'view.shop' }])).toEqual([]);
+  });
+
+  it('warns of a person no player is bound to, which plays for no one', () => {
+    const nodes = [
+      { id: 'alice', plugin: 'person' },
+      { id: 'quest', plugin: 'player' },
+    ];
+    expect(warnings(nodes.slice(0, 1))).toEqual([
+      'node alice: output port attention is bound to no player: it plays for no one',
+    ]);
+    expect(warnings(nodes, [{ from: 'alice.attention', to: 'quest.attention' }])).toEqual([]);
+  });
+});
