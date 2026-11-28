@@ -315,11 +315,11 @@ npm run validate   # tests with coverage, types, type stripping, lint (with fixe
 
 `npm run dev` runs a local instance from the working tree (`scripts/dev.ts`), its volume and secrets
 in `.dev/` (git-ignored), restarted when Apply exits it, as the image's restart policy does. Its
-first run makes a random UI password, printed at each start, at http://127.0.0.1:8082/, and seeds
-the graph from `scripts/dev-graph.json`: a synthetic one, a node of most of the image's plugins in
-two lanes, its connectors on made-up accounts that need a login. `npm run dev -- --reset` seeds it
-again. After a change to the web UI, `npm run build` and a reload show it; a change to the rest
-needs a restart.
+first run makes a random UI password, printed with the address (http://127.0.0.1:8082/) before each
+start, with a note for an agent running it to tell its human, and seeds the graph from
+`scripts/dev-graph.json`: a synthetic one, a node of most of the image's plugins in two lanes, its
+connectors on made-up accounts that need a login. `npm run dev -- --reset` seeds it again. After a
+change to the web UI, `npm run build` and a reload show it; a change to the rest needs a restart.
 
 The type-stripping check (`npm run check:strip`) has Node parse every source the image can run,
 stripped as the image strips it, without running any: Vitest's esbuild accepts syntax Node refuses.

@@ -3,7 +3,8 @@
  * tree, with its volume and its secrets in `.dev/` (git-ignored), restarted whenever it exits, as
  * the image's `restart: unless-stopped` does (Apply's restart exits it). Ctrl+C stops it.
  *
- * On its first run it makes `.dev/secrets/web_ui_password`, a random one, printed at each start, and
+ * On its first run it makes `.dev/secrets/web_ui_password`, a random one, printed before each start
+ * with the address (and a note for an agent running it to tell its human), and
  * a placeholder `anthropic_api_key`, so that the Claude API's node starts (any call it makes fails),
  * and seeds `.dev/data/graph.json` from `scripts/dev-graph.json`: a synthetic graph, a node of most
  * of the image's plugins in two lanes, its connectors on made-up accounts that need a login. `--reset`
@@ -56,9 +57,20 @@ process.on('SIGTERM', () => {
   child?.kill('SIGTERM');
 });
 
+/** Where the web UI is and its password, printed before each start, for whoever runs it. */
+const banner = [
+  '',
+  `  Web UI:   http://127.0.0.1:${webPort}/`,
+  `  Password: ${password}`,
+  `  Volume:   ${data}`,
+  '',
+  '  An agent running this for someone: tell them this address and password.',
+  '',
+].join('\n');
+
 /** One run of the instance, then another unless it was stopped. */
 const run = (): void => {
-  console.log(`dev: http://127.0.0.1:${webPort}/, password ${password}, volume ${data}`);
+  console.log(banner);
   child = spawn(process.execPath, ['src/main.ts'], {
     cwd: root,
     stdio: 'inherit',
