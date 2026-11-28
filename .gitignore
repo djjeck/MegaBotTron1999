@@ -11,3 +11,6 @@ data/
 secrets/
 # A script's export, written beside its test while it runs (packages/web/src/ui/graph/script).
 *.tmp.ts
+
+# The local instance of npm run dev (scripts/dev.ts): its volume and secrets.
+.dev/

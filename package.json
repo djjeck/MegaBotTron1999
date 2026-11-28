@@ -21,6 +21,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "build": "npm run build --workspace @megabottron1999/web",
+    "dev": "node scripts/dev.ts",
     "ci": "npm run format:check && npm run lint && npm run typecheck && npm run check:strip && npm run test:coverage && npm run build",
     "validate": "npm run test:coverage && npm run typecheck && npm run check:strip && npm run lint:fix && npm run lint && npm run format:check && npm run build"
   },

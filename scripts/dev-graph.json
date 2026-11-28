@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "nodes": [
+    { "id": "tg", "plugin": "telegram-bot", "account": "telegram-bot:questbot" },
+    { "id": "me", "plugin": "telegram-user", "account": "telegram:alice" },
+    { "id": "llm", "plugin": "anthropic", "account": "anthropic:api" },
+    { "id": "llm-view", "plugin": "anthropic-view", "group": "Ops" },
+    { "id": "person", "plugin": "attention", "group": "Quest" },
+    { "id": "person-view", "plugin": "attention-view", "group": "Quest" },
+    {
+      "id": "coll",
+      "plugin": "collection",
+      "group": "Quest",
+      "config": { "fields": [{ "name": "name", "type": "text" }] }
+    },
+    { "id": "notice", "plugin": "owner-notice", "group": "Ops" },
+    { "id": "calc", "plugin": "script", "group": "Ops" },
+    { "id": "page", "plugin": "view", "group": "Ops", "disabled": true }
+  ],
+  "edges": [
+    { "from": "llm.interface", "to": "llm-view.connector" },
+    { "from": "person.interface", "to": "person-view.person" },
+    { "from": "notice.chat", "to": "tg.chat" }
+  ]
+}
