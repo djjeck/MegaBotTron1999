@@ -71,7 +71,7 @@
  *
  * It declares no chat command (two instances would clash on its name): its read `status` gives its
  * chat, its commands, its last play and its next (its next step in a sitting, else its person's
- * next sitting), which its node's widget and page (Plays) show (D112). Each step is published as
+ * next sitting), which its node's widget and its view (`player-view`, Plays) show (D112, D177). Each step is published as
  * `player.step`, with its node's id, and printed; its plays go in the owner's summary (D92).
  */
 import {

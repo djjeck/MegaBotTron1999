@@ -79,7 +79,7 @@ describe('a view plugin’s manifest (D170)', () => {
     });
   });
 
-  it('refuses a view of another kind, a section from no interface input, a view with a page', () => {
+  it('refuses a view of another kind, a section from no interface input, a view with a page (D178)', () => {
     expect(() => parseManifest(view({ kinds: ['stats'] }))).toThrow(
       'view: only a view declares one'
     );
@@ -95,7 +95,7 @@ describe('a view plugin’s manifest (D170)', () => {
     ).toThrow('ledger is not among its interface inputs');
     expect(() =>
       parseManifest(view({ page: { title: 'x', sections: [{ show: 'counter', read: 'x' }] } }))
-    ).toThrow('a view is its own page');
+    ).toThrow('a node page is no longer read (D178)');
   });
 });
 

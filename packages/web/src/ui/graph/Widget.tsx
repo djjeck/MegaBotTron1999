@@ -1,5 +1,5 @@
 /**
- * A node's widget and its page's sections, drawn (docs/bot-os.md D112): the line its card shows
+ * A node's widget and a section in full, drawn (docs/bot-os.md D112, D170): the line its card shows
  * (`WidgetLine`), and a section in full (`WidgetSection`): fields as a list of terms, a count, a
  * list, a table, an amount out of its total as a bar, or a time as how long until it. What each
  * shows is the plugin's declaration and its read's output; nothing here knows a plugin. On a page,
@@ -69,7 +69,7 @@ export function WidgetLine(props: {
   );
 }
 
-/** A section of a node's page, in full, from its read's output. */
+/** A section in full (a view's leaf, D170), from its read's output. */
 export function WidgetSection(props: {
   widget: Widget;
   reads: readonly MemberView[];
@@ -115,7 +115,7 @@ export function WidgetSection(props: {
 export const emptyOf = (w: { empty?: string | undefined }): string => w.empty ?? 'Nothing yet';
 
 /**
- * A section's body, from its read's output: a node page's, and a view's leaves of the same kinds
+ * A section's body, from its read's output: a view's leaves of these kinds
  * (D170), a table's drawer opened as the view says (`opening`).
  */
 export function SectionBody(props: {

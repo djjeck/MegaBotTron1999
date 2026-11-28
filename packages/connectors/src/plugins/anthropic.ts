@@ -13,7 +13,8 @@
  * A model connector (bot-os.md D117, its manifest's `model`): it logs every call itself, whoever
  * calls (`anthropic.call`: the calling node, the model, the tokens and the cost in USD from its
  * price table, `PRICES`, a model without one logged with its cost unknown and a warning), and keeps the
- * last 24 hours by calling node and by model (`spend.ts`), on its card, its page and its panel.
+ * last 24 hours by calling node and by model (`spend.ts`), on its card, its panel and its view
+ * (`anthropic-view`, D177).
  *
  * A service connector (bot-os.md D148, its manifest's `chat: false`): its account has no chat, so
  * its node has no chat-in output and no chat-out input, only its `interface`.

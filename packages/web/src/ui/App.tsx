@@ -12,8 +12,8 @@
  * now serves another app than the page runs (`stale.ts`, an upgrade while the page stayed open):
  * a banner then says so, with a button that reloads the page (#74).
  * Every page is reached by the URL's hash (`#/admin`); a page added here is a line of `PAGES`. A
- * node's own page (D112), declared by its plugin, is `#/node/<id>`, in no menu, opened from its
- * node's panel; its widget is on its card. Old routes keep leading somewhere: an admin section's (`#/graph-history`) to
+ * node's widget is on its card; its own page is gone (D178), its old link (`#/node/<id>`) opening
+ * the node in the editor. Old routes keep leading somewhere: an admin section's (`#/graph-history`) to
  * it, scrolled to the section; one whose features moved into the editor (`#/plugins`,
  * `#/resources`) to the editor, the side sheet it names open.
  */
@@ -29,7 +29,6 @@ import { ADMIN_SECTIONS, AdminPage } from './pages/AdminPage.tsx';
 import { DriftPage } from './pages/DriftPage.tsx';
 import { EventsPage } from './pages/EventsPage.tsx';
 import { ModulesPage } from './pages/ModulesPage.tsx';
-import { NodePage } from './pages/NodePage.tsx';
 import { ViewPage } from './pages/ViewPage.tsx';
 import { appChanged } from './stale.ts';
 
@@ -69,17 +68,6 @@ export const PAGES: Page[] = [
 ];
 
 /**
- * A node's full page (D112), at `#/node/<id>`: in no menu, opened from its node's panel; the
- * node's id is the route's section.
- */
-export const NODE_PAGE: Page = {
-  route: 'node',
-  title: 'Node page',
-  wide: false,
-  page: (p) => <NodePage {...p} />,
-};
-
-/**
  * The old routes of what moved into the editor (D111), and the side sheet each opens, if one: the
  * instance's switches are on the map's bar, an account and a plugin on its node.
  */
@@ -92,16 +80,15 @@ export const MOVED: Readonly<Record<string, Sheet | undefined>> = {
 };
 
 /**
- * The page a route leads to, and its section: a node's page (`node/<id>`) to it, its id the
- * section; an admin section's old route to it, and one whose features moved into the editor to the
- * editor.
+ * The page a route leads to, and its section: a node (`graph/<id>`, or a node page's old
+ * `node/<id>`) to the editor, the node selected; an admin section's old route to it, and one whose
+ * features moved into the editor to the editor.
  */
 export function resolve(path: string): { page: Page; section?: string } {
   const [route = '', ...rest] = path.split('/');
-  if (route === NODE_PAGE.route && rest.length > 0)
-    return { page: NODE_PAGE, section: decodeURIComponent(rest.join('/')) };
-  // A node of the graph, opened in the editor (`graph/<id>`): a view's links to its nodes (D170).
-  if (route === 'graph' && rest.length > 0)
+  // A node of the graph, opened in the editor (`graph/<id>`): a view's links to its nodes (D170);
+  // and a node page's old link (`node/<id>`), the page gone since D178.
+  if ((route === 'graph' || route === 'node') && rest.length > 0)
     return { page: PAGES[0] as Page, section: `node/${decodeURIComponent(rest.join('/'))}` };
   const page = PAGES.find((p) => p.route === route);
   if (page !== undefined) return { page };

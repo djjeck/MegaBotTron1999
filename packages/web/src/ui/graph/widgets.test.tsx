@@ -1,19 +1,10 @@
 // @vitest-environment happy-dom
-// A node's widget on its card and its page (D112): drawn from its plugin's declaration and its
-// read's output alone.
+// A node's widget on its card (D112): drawn from its plugin's declaration and its read's output
+// alone. Its page is gone (D178).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  MemberView,
-  NodeView,
-  PluginControl,
-  Status,
-  Widget,
-  WidgetPage,
-} from '#src/ui/api.ts';
-import { App, resolve } from '#src/ui/App.tsx';
-import { NodePage } from '#src/ui/pages/NodePage.tsx';
-import { fakeApi } from '#test/fake-api.ts';
+import type { MemberView, NodeView, PluginControl, Status, Widget } from '#src/ui/api.ts';
+import { resolve } from '#src/ui/App.tsx';
 import { fakeCore } from '#test/fake-core.ts';
 import { AVAILABLE, status, VIEW } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
@@ -232,18 +223,10 @@ describe('a section of a node’s page', () => {
   });
 });
 
-/** The actor's view, declaring a widget and a page, and the live status giving the widget's value. */
+/** The actor's view, declaring a widget, and the live status giving the widget's value. */
 const WIDGET: Widget = { show: 'counter', read: 'status', path: 'count', label: 'Counted' };
-const PAGE: WidgetPage = {
-  title: 'Counts',
-  sections: [
-    { show: 'counter', read: 'status', path: 'count', label: 'Counted' },
-    { show: 'keyValue', read: 'status', label: 'All' },
-    { show: 'table', read: 'day', input: { day: 2 }, columns: ['what'] },
-  ],
-};
 const declares = <T extends { plugin: string }>(v: T): T =>
-  v.plugin === 'actor' ? { ...v, widget: WIDGET, page: PAGE } : v;
+  v.plugin === 'actor' ? { ...v, widget: WIDGET } : v;
 const VIEWED = { ...VIEW, nodes: VIEW.nodes.map(declares) };
 const live = (actor: Partial<PluginControl> = {}): Status => ({
   ...status(),
@@ -255,7 +238,7 @@ const live = (actor: Partial<PluginControl> = {}): Status => ({
 });
 
 describe('a node’s widget in the editor', () => {
-  it('is drawn on its card while it runs, and its panel opens its page', async () => {
+  it('is drawn on its card while it runs, and its panel offers no page (D178)', async () => {
     fakeCore({
       available: AVAILABLE.map(declares),
       routes: { 'GET /graph/view': [200, VIEWED], 'GET /status': [200, live()] },
@@ -267,17 +250,11 @@ describe('a node’s widget in the editor', () => {
     );
     fireEvent.click(card);
     const details = await screen.findByLabelText('details of actor-a');
-    expect(
-      within(details).getByRole('link', { name: 'Open its page: Counts' }).getAttribute('href')
-    ).toBe('#/node/actor-a');
-    // Its page, deprecated (D177), moved into a view node of the draft, bound to it.
-    expect(within(details).getByText(/Node pages are deprecated/u)).toBeDefined();
-    fireEvent.click(within(details).getByRole('button', { name: 'Move its page into a view' }));
-    expect(await screen.findByLabelText('node actor-a-view', {}, slow)).toBeDefined();
-    expect(screen.getByText(/actor-a's page moved into actor-a-view/u)).toBeDefined();
+    expect(within(details).queryByRole('link', { name: /Open its page/u })).toBeNull();
+    expect(within(details).queryByRole('button', { name: /Move its page/u })).toBeNull();
   });
 
-  it('is not drawn, nor its page offered, while its node does not run', async () => {
+  it('is not drawn while its node does not run', async () => {
     fakeCore({
       available: AVAILABLE.map(declares),
       routes: {
@@ -290,63 +267,18 @@ describe('a node’s widget in the editor', () => {
     await waitFor(() => expect(within(card).getByText('inactive')).toBeDefined());
     expect(within(card).queryByLabelText('its widget')).toBeNull();
     fireEvent.click(card);
-    const details = await screen.findByLabelText('details of actor-a');
-    expect(within(details).queryByRole('link', { name: /Open its page/u })).toBeNull();
+    expect(await screen.findByLabelText('details of actor-a')).toBeDefined();
   });
 });
 
-describe('a node’s page', () => {
-  it('is reached at #/node/<id>, in no menu', () => {
-    expect(resolve('node/turn-a')).toMatchObject({ page: { route: 'node' }, section: 'turn-a' });
-    expect(resolve('node/a%2Fb').section).toBe('a/b');
+describe('a node page’s old link (D178)', () => {
+  it('opens the node in the editor', () => {
+    expect(resolve('node/turn-a')).toMatchObject({
+      page: { route: 'graph' },
+      section: 'node/turn-a',
+    });
+    expect(resolve('node/a%2Fb').section).toBe('node/a/b');
     // `node` alone names no node: the home page.
-    expect(resolve('node').page.route).toBe('graph');
-  });
-
-  it('draws its sections from its reads, each asked once, and again every few seconds', async () => {
-    let count = 3;
-    const api = fakeApi({
-      'GET /graph/view': [200, VIEWED],
-      'GET /plugins/actor-a/state/status': () => [200, { count: count++ }],
-      'GET /plugins/actor-a/state/day?day=2': [500, { error: 'no ledger' }],
-    });
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(<NodePage loggedOut={loggedOut} section="actor-a" />);
-    expect(await screen.findByRole('heading', { name: 'Counts actor-a' })).toBeDefined();
-    await waitFor(() =>
-      expect(screen.getByRole('region', { name: 'Counted' }).textContent).toBe('Counted3')
-    );
-    expect(screen.getByRole('region', { name: 'All' }).textContent).toBe('Allcount3');
-    expect(screen.getByRole('region', { name: 'day' }).textContent).toBe('dayno ledger');
-    expect(api.calls.filter((c) => c === 'GET /plugins/actor-a/state/status')).toHaveLength(1);
-    vi.advanceTimersByTime(5_000);
-    await waitFor(() =>
-      expect(screen.getByRole('region', { name: 'Counted' }).textContent).toBe('Counted4')
-    );
-    expect(screen.getByRole('link', { name: '← Graph' }).getAttribute('href')).toBe('#/graph');
-  });
-
-  it('says so for a node that does not run or declares no page', async () => {
-    fakeApi({ 'GET /graph/view': [200, VIEW] });
-    render(<NodePage loggedOut={loggedOut} section="actor-a" />);
-    expect(await screen.findByText('actor-a declares no page.')).toBeDefined();
-    cleanup();
-    render(<NodePage loggedOut={loggedOut} section="gone" />);
-    expect(await screen.findByText('No node gone runs: apply the graph first.')).toBeDefined();
-  });
-
-  it('opens from the address bar, logged in', async () => {
-    fakeApi({
-      'GET /session': [200, { authenticated: true }],
-      'GET /instance': [500, {}],
-      'GET /graph/view': [200, VIEWED],
-      'GET /plugins/actor-a/state/status': [200, { count: 1 }],
-      'GET /plugins/actor-a/state/day?day=2': [200, [{ what: 'rope' }]],
-    });
-    window.location.hash = '#/node/actor-a';
-    render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Node page', level: 1 })).toBeDefined();
-    expect(await screen.findByRole('table', { name: 'day' })).toBeDefined();
-    window.location.hash = '';
+    expect(resolve('node')).toEqual({ page: expect.objectContaining({ route: 'graph' }) });
   });
 });

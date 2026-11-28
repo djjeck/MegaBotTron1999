@@ -1,5 +1,5 @@
 /**
- * What a node page's table draws in a row beyond text (docs/bot-os.md D157): a picture, and a
+ * What a table (a view's, or a widget's) draws in a row beyond text (docs/bot-os.md D157): a picture, and a
  * button per row action.
  *
  * - **A picture** (a column `show: 'image'`): a file of the node's own (`from: 'files'`, served as

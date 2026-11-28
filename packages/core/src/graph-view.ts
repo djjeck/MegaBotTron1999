@@ -35,7 +35,7 @@ import {
   type OutputPort,
   PORT_TYPE_INFO,
 } from './ports.ts';
-import { type View, type Widget, type WidgetPage } from './widgets.ts';
+import { type View, type Widget } from './widgets.ts';
 
 /** The graph file, in the data volume. */
 export const GRAPH_FILE = 'graph.json';
@@ -350,9 +350,8 @@ export interface PluginView {
    * `botCommands` of the node its `input` binds, and its chat-out `output` that sends them.
    */
   configPlays?: { key: string; input: string; output: string };
-  /** Its node's widget, drawn on its card, and its full page, opened from its panel (D112). */
+  /** Its node's widget, drawn on its card (D112). */
   widget?: Widget;
-  page?: WidgetPage;
   /** A view's (D170): its title, selector and sections, each read from one of its inputs. */
   view?: View;
 }
@@ -545,7 +544,6 @@ export function describePlugin(m: Manifest): PluginView {
     ...(m.botUsername === undefined ? {} : { botUsername: m.botUsername }),
     ...(m.configPlays === undefined ? {} : { configPlays: { ...m.configPlays } }),
     ...(m.widget === undefined ? {} : { widget: structuredClone(m.widget) }),
-    ...(m.page === undefined ? {} : { page: structuredClone(m.page) }),
     ...(m.view === undefined ? {} : { view: structuredClone(m.view) }),
   };
 }

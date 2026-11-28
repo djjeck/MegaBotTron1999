@@ -45,7 +45,7 @@ function refused(more: Record<string, unknown>): string {
   }
 }
 
-describe('a widget and a page in the manifest', () => {
+describe('a widget in the manifest', () => {
   it('takes sections of every kind, made from its reads', () => {
     const page = {
       title: 'Ledger',
@@ -63,12 +63,13 @@ describe('a widget and a page in the manifest', () => {
         { show: 'keyValue', read: 'status', path: 'loose.deep.er' },
       ],
     };
+    // Each of a node page's old sections stands as its widget.
+    for (const w of page.sections) expect(parseManifest({ ...base, widget: w }).widget).toEqual(w);
     const widget = { show: 'until', read: 'status', path: 'next', label: 'Next' };
-    const m = parseManifest({ ...base, widget, page });
+    const m = parseManifest({ ...base, widget });
     expect(m.widget).toEqual(widget);
-    expect(m.page).toEqual(page);
-    // The editor is told both (GET /available, and each node's view).
-    expect(describePlugin(m)).toMatchObject({ widget, page });
+    // The editor is told it (GET /available, and each node's view).
+    expect(describePlugin(m)).toMatchObject({ widget });
   });
 
   it('refuses a read it does not declare, a bad input and a path its output has not', () => {
@@ -88,10 +89,9 @@ describe('a widget and a page in the manifest', () => {
       'widget.path: expected a dotted path'
     );
     expect(refused({ widget: { show: 'pie', read: 'status' } })).toContain('widget.show');
-    expect(
-      refused({ page: { title: 'L', sections: [{ show: 'list', read: 'status', path: 'gold' }] } })
-    ).toContain('page.sections.0.path: gold is not a list or a map');
-    expect(refused({ page: { title: 'L', sections: [] } })).toContain('page.sections');
+    expect(refused({ widget: { show: 'list', read: 'status', path: 'gold' } })).toContain(
+      'widget.path: gold is not a list or a map'
+    );
   });
 
   it('refuses a value of a kind its section cannot show, and fields its items have not', () => {
@@ -252,16 +252,11 @@ const cards = {
 };
 
 const table = (more: Record<string, unknown>) => ({
-  page: {
-    title: 'Cards',
-    sections: [
-      {
-        show: 'table',
-        read: 'cards',
-        columns: ['place', 'prompt', { path: 'picture', label: 'Picture', show: 'image' }],
-        ...more,
-      },
-    ],
+  widget: {
+    show: 'table',
+    read: 'cards',
+    columns: ['place', 'prompt', { path: 'picture', label: 'Picture', show: 'image' }],
+    ...more,
   },
 });
 
@@ -295,7 +290,7 @@ describe('a table’s pictures and row actions (D157)', () => {
         ],
       }),
     });
-    const section = m.page?.sections[0] as Widget & { show: 'table' };
+    const section = m.widget as Widget & { show: 'table' };
     // Phase 1's `show` and `from`, read as `format` and `source` (D170).
     expect(section.columns[2]).toEqual({
       path: 'picture',
@@ -320,25 +315,23 @@ describe('a table’s pictures and row actions (D157)', () => {
   it('refuses an action not declared, a key or a constant its input refuses, a row path the rows have not', () => {
     const why = (actions: unknown[]) => cardsRefused(table({ actions }));
     expect(why([{ label: 'Go', action: 'fly' }])).toContain(
-      'page.sections.0.actions.0.action: fly is not among its actions (interface.actions)'
+      'widget.actions.0.action: fly is not among its actions (interface.actions)'
     );
     expect(why([{ label: 'Go', action: 'repaint', input: { colour: 'red' } }])).toContain(
-      'page.sections.0.actions.0.input.colour: the action repaint takes no colour'
+      'widget.actions.0.input.colour: the action repaint takes no colour'
     );
     expect(why([{ label: 'Go', action: 'repaint', input: { what: 'poster' } }])).toContain(
-      'page.sections.0.actions.0.input.what: the action repaint refuses "poster"'
+      'widget.actions.0.input.what: the action repaint refuses "poster"'
     );
     expect(why([{ label: 'Go', action: 'repaint', input: { place: '$row.town' } }])).toContain(
-      'page.sections.0.actions.0.input.place: its rows have no town'
+      'widget.actions.0.input.place: its rows have no town'
     );
     expect(why([{ label: 'Go', action: 'repaint', input: { place: '$rows' } }])).toContain(
       'expected $row.<path>, as $row.place'
     );
     expect(
       why([{ label: 'Go', action: 'rehost', input: { host: 'x' }, current: { host: '$row.host' } }])
-    ).toContain(
-      'page.sections.0.actions.0.current.host: host is given by input: the owner picks none'
-    );
+    ).toContain('widget.actions.0.current.host: host is given by input: the owner picks none');
     expect(why([{ label: 'Go', action: 'rehost', current: { host: '$row.who' } }])).toContain(
       'its rows have no who'
     );
@@ -349,7 +342,7 @@ describe('a table’s pictures and row actions (D157)', () => {
     expect(why([{ label: 'Go', action: 'repaint', input: { place: '$row' } }])).toBe('');
     // A picture column's path is checked as any column's.
     expect(cardsRefused(table({ columns: [{ path: 'photo', show: 'image' }] }))).toContain(
-      'page.sections.0.columns.0: the read cards has no photo'
+      'widget.columns.0: the read cards has no photo'
     );
   });
 
@@ -358,7 +351,7 @@ describe('a table’s pictures and row actions (D157)', () => {
       ...cards,
       ...table({ columns: ['place', { path: 'ads', label: 'Ads', show: 'carousel' }] }),
     });
-    expect((m.page?.sections[0] as Widget & { show: 'table' }).columns[1]).toEqual({
+    expect((m.widget as Widget & { show: 'table' }).columns[1]).toEqual({
       path: 'ads',
       label: 'Ads',
       format: 'carousel',
@@ -369,10 +362,10 @@ describe('a table’s pictures and row actions (D157)', () => {
       cardsRefused(table({ columns: [{ path: 'face', show: 'carousel', from: 'media' }] }))
     ).toBe('');
     expect(cardsRefused(table({ columns: [{ path: 'picture', show: 'carousel' }] }))).toContain(
-      'page.sections.0.columns.0: picture is not a list of pictures'
+      'widget.columns.0: picture is not a list of pictures'
     );
     expect(cardsRefused(table({ columns: [{ path: 'photos', show: 'carousel' }] }))).toContain(
-      'page.sections.0.columns.0: the read cards has no photos'
+      'widget.columns.0: the read cards has no photos'
     );
     expect(cardsRefused(table({ columns: [{ path: 'ads', show: 'slideshow' }] }))).not.toBe('');
   });
@@ -399,35 +392,12 @@ describe('a table’s pictures and row actions (D157)', () => {
   });
 });
 
-describe('a node page, deprecated (D177)', () => {
-  it('is read still, and the graph warns of each node whose plugin has one', async () => {
-    const { resolveGraph } = await import('./graph.ts');
-    const paged = parseManifest({
-      id: 'ledger',
-      kinds: ['stats'],
-      description: 'A ledger',
-      interface: {
-        state: { status: { help: 'Its gold', output: z.object({ gold: z.number() }) } },
-      },
-      page: { title: 'Gold', sections: [{ show: 'counter', read: 'status', path: 'gold' }] },
-    });
-    const plain = parseManifest({ id: 'plain', kinds: ['stats'], description: 'Plain' });
-    const r = resolveGraph(
-      {
-        version: 2,
-        nodes: [
-          { id: 'ledger', plugin: 'ledger' },
-          { id: 'plain', plugin: 'plain' },
-        ],
-        edges: [],
-      },
-      new Map([
-        ['ledger', paged],
-        ['plain', plain],
-      ])
+describe('a node page, refused (D178)', () => {
+  it('refuses a manifest that declares one, saying its sections go in a view', () => {
+    expect(
+      refused({ page: { title: 'Gold', sections: [{ show: 'counter', read: 'status' }] } })
+    ).toContain(
+      'page: a node page is no longer read (D178): put its sections in a view, a plugin of kind view that declares them in view, each from an interface input bound to this node (docs/views.md)'
     );
-    expect(r.warnings).toEqual([
-      "node ledger: its plugin ledger's page is deprecated: move it into a view (its panel in the editor offers to)",
-    ]);
   });
 });

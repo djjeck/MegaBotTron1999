@@ -1,5 +1,5 @@
 /**
- * A node's widget and page in words (docs/bot-os.md D112): the value a section shows, from its
+ * A node's widget and a view's leaves in words (docs/bot-os.md D112, D170): the value a section shows, from its
  * read's output, its labels, from what the section says or else its read's schema, and the one
  * line its node's card shows. Pure, so that the card, the page and the tests share it; the web UI
  * draws what the plugin declares and knows nothing of what it is (D49).

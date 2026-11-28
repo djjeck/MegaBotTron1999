@@ -6,7 +6,7 @@
  * choices: each one's value at `value` (the item itself for none), its label at `label` (its value
  * for none). A value that is not among them (gone since) stays, shown as it is. The action still
  * checks what it gets. Drawn by `SchemaForm` wherever a form knows its node: a row action's
- * form on a node's page, an action called from its panel.
+ * form in a view, an action called from its panel.
  */
 import { useEffect, useState } from 'react';
 import type { OptionsSource } from '#src/ui/api.ts';

@@ -18,7 +18,6 @@ import {
 import {
   layoutIssues,
   optionsIssues,
-  pageSchema,
   type View,
   viewCounts,
   viewLeaves,
@@ -380,10 +379,10 @@ export const manifestSchema = z
      */
     widget: widgetSchema.optional(),
     /**
-     * Its node's full page (D112): a title and its sections, made from its reads, for what does
-     * not fit on its card, opened from its node's panel.
+     * A node page (D112), no longer read (D178): taken here only to be refused, saying where its
+     * sections go now, a view plugin's `view` (D170).
      */
-    page: pageSchema.optional(),
+    page: z.unknown().optional(),
     /**
      * A view's (D170): its title, its selector and its sections, each read from the node bound to
      * one of its interface inputs. Served at `/v/<path>/`, the node's `path` or its id.
@@ -396,24 +395,17 @@ export const manifestSchema = z
     if (m.widget !== undefined)
       for (const i of widgetIssues(m.widget, reads, actions))
         ctx.addIssue({ code: 'custom', path: ['widget', ...i.path], message: i.message });
-    m.page?.sections.forEach((s, n) => {
-      for (const i of widgetIssues(s, reads, actions))
-        ctx.addIssue({
-          code: 'custom',
-          path: ['page', 'sections', n, ...i.path],
-          message: i.message,
-        });
-    });
+    if (m.page !== undefined)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['page'],
+        message:
+          'a node page is no longer read (D178): put its sections in a view, a plugin of kind view that declares them in view, each from an interface input bound to this node (docs/views.md)',
+      });
     // A view's sections read the nodes on its interface inputs (D170).
     if (m.view !== undefined) {
       if (!m.kinds.includes('view'))
         ctx.addIssue({ code: 'custom', path: ['view'], message: 'only a view declares one' });
-      if (m.page !== undefined)
-        ctx.addIssue({
-          code: 'custom',
-          path: ['page'],
-          message: 'a view is its own page: declare its sections in view',
-        });
       const from = (port: string, at: (string | number)[]): void => {
         const input = Object.hasOwn(m.inputs, port) ? m.inputs[port] : undefined;
         if (input?.type !== 'interface')

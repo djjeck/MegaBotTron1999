@@ -1,5 +1,5 @@
 /**
- * A node's widget and page (bot-os.md P16, D11, D112; docs/bot-os-api.md §2, Widgets and pages):
+ * A node's widget and a view's sections (bot-os.md P16, D11, D112, D170; docs/bot-os-api.md §2):
  * what a plugin declares that the web UI draws of its node, from its typed reads (P11), with no
  * code of the plugin's in the UI and no game in the shell (D49). A **widget** is one section, drawn
  * in a line on its node's card in the graph editor; a **page**, a title and its sections, drawn in
@@ -181,7 +181,7 @@ const inputPort = z
   .string()
   .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, 'expected an input port’s name');
 
-/** A row's drawer's title, fields and actions (D170): what a node page's drawer may hold. */
+/** A row's drawer's title, fields and actions (D170):  what a widget's table's drawer may hold. */
 const detailBase = {
   /** Its title: a path of the row. */
   title: path.optional(),
@@ -446,12 +446,6 @@ export const widgetSchema = z.discriminatedUnion(
   kinds(LEAF_KINDS)
 );
 
-/** A page: its title, and its sections, in order. */
-export const pageSchema = z.strictObject({
-  title: z.string().min(1),
-  sections: z.array(widgetSchema).min(1),
-});
-
 /**
  * In a view's section (D170): the page's selected value, in a read's input or a row action's
  * (`{ player: '$selector' }`).
@@ -642,8 +636,6 @@ export type WidgetField = z.output<typeof column>;
 export type RowAction = z.output<typeof rowAction>;
 /** A row's drawer (D170): a view's, its sections too. */
 export type Detail = z.output<typeof viewDetail>;
-/** A plugin's full page. */
-export type WidgetPage = z.output<typeof pageSchema>;
 
 /** Whether a section is a layout (D170): tabs, a grid or a card. */
 export const isLayout = (s: ViewSection): s is ViewTabs | ViewGrid | ViewCard =>

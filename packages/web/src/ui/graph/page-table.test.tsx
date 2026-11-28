@@ -1,16 +1,17 @@
 // @vitest-environment happy-dom
 /**
- * A node page's table (docs/bot-os.md D157, #77): a picture from the node's files beside its row,
- * and buttons that run the node's actions with the row's values, the owner picking the rest in the
- * shared form (a host from a read's options, the row's own preselected). The page is described by
- * the core itself from a made-up `postcard`'s manifest, as `GET /graph/view` serves it.
+ * A table's pictures and row actions (docs/bot-os.md D157, #77), in a view (D170; a node page's
+ * until D178): a picture from the node's files beside its row, and buttons that run the node's
+ * actions with the row's values, the owner picking the rest in the shared form (a host from a
+ * read's options, the row's own preselected). The view is described by the core itself from a
+ * made-up `postcard`'s manifest and its view's, as `GET /graph/view` serves them.
  */
 import { describeNodes, parseManifest } from '@megabottron1999/core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { GraphViewData } from '#src/ui/api.ts';
-import { NodePage } from '#src/ui/pages/NodePage.tsx';
+import { ViewPage } from '#src/ui/pages/ViewPage.tsx';
 import { fakeApi } from '#test/fake-api.ts';
 import { PORT_TYPES } from '#test/graph-view.ts';
 import { optionsOf } from './OptionsField.tsx';
@@ -64,11 +65,19 @@ const manifest = parseManifest({
       },
     },
   },
-  page: {
+});
+
+const cardsView = parseManifest({
+  id: 'postcard-view',
+  kinds: ['view'],
+  description: 'Its cards',
+  inputs: { postcard: { type: 'interface', plugin: 'postcard', optional: true } },
+  view: {
     title: 'Cards',
     sections: [
       {
         show: 'table',
+        from: 'postcard',
         read: 'cards',
         label: 'Cards',
         columns: [
@@ -99,14 +108,23 @@ const manifest = parseManifest({
 
 const graph: GraphViewData['graph'] = {
   version: 2,
-  nodes: [{ id: 'postcard', plugin: 'postcard' }],
-  edges: [],
+  nodes: [
+    { id: 'postcard', plugin: 'postcard' },
+    { id: 'home', plugin: 'postcard-view', path: 'cards' },
+  ],
+  edges: [{ from: 'postcard.interface', to: 'home.postcard', type: 'interface' }],
 };
 const VIEW = JSON.parse(
   JSON.stringify({
     graph,
     portTypes: PORT_TYPES,
-    nodes: describeNodes([{ id: 'postcard', manifest }], graph),
+    nodes: describeNodes(
+      [
+        { id: 'postcard', manifest },
+        { id: 'home', manifest: cardsView },
+      ],
+      graph
+    ),
   })
 ) as GraphViewData;
 
@@ -146,7 +164,7 @@ const posts = (api: ReturnType<typeof fakeApi>, action: string): string[] =>
 describe('a node page’s table (D157)', () => {
   it('shows a row’s pictures, from its files and its media, each opening whole', async () => {
     serve();
-    render(<NodePage loggedOut={() => {}} section="postcard" />);
+    render(<ViewPage loggedOut={() => {}} section="cards" />);
     const table = await screen.findByRole('table', { name: 'Cards' });
     const picture = await within(table).findByRole('img', { name: 'Picture of harbour' });
     expect(picture.getAttribute('src')).toBe('api/plugins/postcard/files/card-abc.png');
@@ -172,7 +190,7 @@ describe('a node page’s table (D157)', () => {
       ),
     });
     vi.stubGlobal('confirm', () => true);
-    render(<NodePage loggedOut={() => {}} section="postcard" />);
+    render(<ViewPage loggedOut={() => {}} section="cards" />);
     const ads = await screen.findByRole('group', { name: 'Ads of harbour' });
     const shown = (): string | null =>
       within(ads).getByRole('img').closest('a')?.getAttribute('href') ?? null;
@@ -208,7 +226,7 @@ describe('a node page’s table (D157)', () => {
     const api = serve();
     const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     vi.stubGlobal('confirm', confirm);
-    render(<NodePage loggedOut={() => {}} section="postcard" />);
+    render(<ViewPage loggedOut={() => {}} section="cards" />);
     const button = await screen.findByRole('button', { name: 'Re-roll harbour' });
     fireEvent.click(button);
     expect(confirm).toHaveBeenCalledWith('Re-roll this picture?');
@@ -235,7 +253,7 @@ describe('a node page’s table (D157)', () => {
       'POST /plugins/postcard/actions/repaint': () => ((gone = true), [200, { removed: true }]),
     });
     vi.stubGlobal('confirm', () => true);
-    render(<NodePage loggedOut={() => {}} section="postcard" />);
+    render(<ViewPage loggedOut={() => {}} section="cards" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Re-roll harbour' }));
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Re-roll harbour' })).toBeNull()
@@ -255,14 +273,14 @@ describe('a node page’s table (D157)', () => {
   it('says why an action refused', async () => {
     serve([409, { error: 'the painter is busy' }]);
     vi.stubGlobal('confirm', () => true);
-    render(<NodePage loggedOut={() => {}} section="postcard" />);
+    render(<ViewPage loggedOut={() => {}} section="cards" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Re-roll market' }));
     expect(await screen.findByText('the painter is busy')).toBeDefined();
   });
 
   it('opens a form for what the owner picks: a choice of a read’s options, the row’s own preselected', async () => {
     const api = serve();
-    render(<NodePage loggedOut={() => {}} section="postcard" />);
+    render(<ViewPage loggedOut={() => {}} section="cards" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Rehost harbour' }));
     const form = screen.getByRole('group', { name: 'Rehost harbour' });
     // The row gives `place`: only `host` is the owner's.

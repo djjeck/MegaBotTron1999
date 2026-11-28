@@ -574,7 +574,6 @@ export {
   type LeafAt,
   optionsSchema,
   type OptionsSource,
-  pageSchema,
   type ReadLeaf,
   ROW_REF,
   type RowAction,
@@ -607,7 +606,6 @@ export {
   WIDGET_PATH,
   type WidgetField,
   widgetIssues,
-  type WidgetPage,
   widgetSchema,
   type WidgetShow,
 } from './widgets.ts';

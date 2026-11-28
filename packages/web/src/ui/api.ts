@@ -63,7 +63,6 @@ import type {
   ViewSelector,
   Widget,
   WidgetField,
-  WidgetPage,
 } from '@megabottron1999/core';
 
 export type {
@@ -126,7 +125,6 @@ export type {
   ViewSelector,
   Widget,
   WidgetField,
-  WidgetPage,
 };
 
 /** What the graph view draws, as `GET /graph/view` gives it; null before the load. */

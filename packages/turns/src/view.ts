@@ -10,7 +10,7 @@
  *   output adds one (D80). The members its sections use are added to their input (`state.<read>`,
  *   `actions.<action>`), so that it binds only to a node that offers them.
  * - **Its page** is its config's `title`, `selector` and `sections`, in a view's format (the
- *   sections of a node page, each with the input it reads, `from`): checked against the manifest of
+ *   sections of a widget, each with the input it reads, `from`): checked against the manifest of
  *   the node each input is bound to, as the graph's check does every view's.
  * - It runs nothing: the web UI reads its bound nodes through the control API.
  */
