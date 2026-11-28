@@ -18,29 +18,14 @@ person with no player (D179).
 
 ## Phase 2: Kinds drawn
 
-**Status**: ⬜ Not Started
+**Status**: 🔄 In Progress
 
 **Goal**: Each card shows its kind by an icon and a tint, with a legend and a filter on the map.
 
-### 2.1 A card's kind, drawn ⬜
+### 2.1 A card's kind, drawn ✅
 
-**Goal**: An SVG icon set of the kinds (and the card's other symbols), a tint per kind, D64's states
-over it, the card's head redesigned within its fixed height.
-
-**Tasks**:
-
-- ⬜ `kindOf(view)`: its first kind, a connector a chat or a service one (`chat: false`)
-- ⬜ An inline SVG icon per kind, one stroke and weight; `⚠`, `✗` and `$` move to the set
-- ⬜ A tint per kind, low in chroma beside the ports' colours, in light and dark
-- ⬜ The connector's in and out cards told apart without a side bar
-- ⬜ Greyed and stopped cards keep their reason readable (4.5:1); stopped and refused look apart
-- ⬜ Only exceptions badged: a running node carries no badge
-
-**Acceptance Criteria**:
-
-- Every kind reads apart in a colour-blind simulation, by its icon alone too
-- Checked in a running instance, light and dark
-- `npm run validate` passes
+An icon and a tint per kind, the card's symbols in one SVG set, only exceptions badged, the check's
+marks ringed apart from a stop (D180).
 
 ### 2.2 The legend and the filter ⬜
 

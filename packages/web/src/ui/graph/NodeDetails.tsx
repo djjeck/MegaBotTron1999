@@ -55,6 +55,7 @@ import { withDefaults } from './defaults.ts';
 import type { PortChange } from './draft.ts';
 import { edgeKey, endOf, instanceOf } from './draft.ts';
 import { NodeFiles } from './Files.tsx';
+import { Icon } from './Icon.tsx';
 import { MemberCall, NodeStatus, SettingsInForce } from './NodeControls.tsx';
 import { heardTypes, Payloads } from './Payloads.tsx';
 import type { PlayPlace } from './plays.ts';
@@ -1007,8 +1008,8 @@ export function NodeDetails(props: {
       {stop === undefined ? null : (
         <div className={`stop-note${props.cleared ? ' cleared' : ''}`} role="note">
           <p>
-            <span className="warning-icon" role="img" aria-label="warning">
-              ⚠
+            <span className="warning-icon">
+              <Icon name="stopped" label="a stop" />
             </span>{' '}
             <strong>Stopped</strong> by{' '}
             {stop.source === 'safety'

@@ -30,7 +30,9 @@ describe('GraphPage', () => {
     fakeCore();
     const { container } = render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const actor = await screen.findByLabelText('node actor-a', {}, slow);
-    expect(within(actor).getAllByText('actor')).toHaveLength(2);
+    // Its plugin named, and its kind drawn by its icon (D179).
+    expect(within(actor).getByText('actor').className).toBe('plugin');
+    expect(within(actor).getByRole('img', { name: 'actor' })).toBeDefined();
     await waitFor(() => expect(within(actor).getByText('running')).toBeDefined(), slow);
     expect(actor.className).not.toContain('state-');
     const parser = screen.getByLabelText('node parser');
@@ -118,7 +120,7 @@ describe('GraphPage', () => {
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const parser = await screen.findByLabelText('node parser', {}, slow);
     await waitFor(() => expect(parser.className).toContain('state-stopped'), slow);
-    expect(within(parser).getByRole('img', { name: 'warning' })).toBeDefined();
+    expect(within(parser).getByRole('img', { name: 'a stop' })).toBeDefined();
     expect(within(parser).getByText('drift on parser')).toBeDefined();
     const actor = screen.getByLabelText('node actor-a');
     expect(actor.className).toContain('state-inactive');
@@ -327,7 +329,7 @@ describe('GraphPage', () => {
     // Drawn stopped: red tones, a warning icon, and why.
     const actor = screen.getByLabelText('node actor-a');
     await waitFor(() => expect(actor.className).toContain('state-stopped'));
-    expect(within(actor).getByRole('img', { name: 'warning' })).toBeDefined();
+    expect(within(actor).getByRole('img', { name: 'a stop' })).toBeDefined();
     expect(within(actor).getByText('killed by the owner')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Kill selected (1)' })).toBeDefined();
     // Its stop cleared in its details: a change of the draft, reviewed, then applied.

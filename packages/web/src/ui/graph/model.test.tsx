@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// A model connector (D117): a `$` on its card, and what it spent in the costs.
+// A model connector (D117): a coin on its card, and what it spent in the costs.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,9 +60,9 @@ const PLUGINS = [
 ];
 
 describe('a model connector (D117)', () => {
-  it('is marked with a $ on its card; another node is not', () => {
+  it('is marked with a coin on its card; another node is not', () => {
     card({ ...CHAT, model: true });
-    expect(screen.getByRole('img', { name: 'a model: it spends money' }).textContent).toBe('$');
+    expect(screen.getByRole('img', { name: 'a model: it spends money' }).tagName).toBe('svg');
     cleanup();
     card(CHAT);
     expect(screen.queryByRole('img', { name: 'a model: it spends money' })).toBeNull();

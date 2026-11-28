@@ -523,7 +523,7 @@ describe('the graph editor', () => {
     // Its node, its port and its edge in the warning's style, never the refusal's.
     await waitFor(() => expect(actor.className).toContain('warned'));
     expect(actor.className).not.toContain('refused');
-    expect(within(actor).getByText(`⚠ ${text}`)).toBeDefined();
+    expect(within(actor).getByText(text).className).toBe('warning');
     expect(within(actor).getByTestId('port in chat').className).toContain('warned');
     expect(within(actor).getByTestId('port in chat').getAttribute('title')).toContain(`⚠ ${text}`);
     expect(screen.getByText('2 warnings')).toBeDefined();

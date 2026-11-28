@@ -110,7 +110,7 @@ describe('a connector’s account, on its cards and in its panel', () => {
     const badge = await within(card).findByText('closed', {}, slow);
     expect(badge.getAttribute('title')).toBe('its connection: closed: refused');
     // Whom it is logged in as, from its login (D120): what the owner recognises.
-    expect(within(card).getByTitle('logged in as @ExampleBot').textContent).toBe(' @ExampleBot');
+    expect(within(card).getByTitle('logged in as @ExampleBot').textContent).toBe('@ExampleBot');
     expect(within(screen.getByLabelText('node actor-a')).queryByText('closed')).toBeNull();
     fireEvent.click(card);
     const details = await screen.findByLabelText('details of chat');

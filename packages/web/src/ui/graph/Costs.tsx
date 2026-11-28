@@ -12,6 +12,7 @@
  */
 import { useState } from 'react';
 import type { NodeCost, PluginControl, Spend } from '#src/ui/api.ts';
+import { Icon } from './Icon.tsx';
 
 /** A node's row: its cost, the CPU of its worker or its handlers' time, and the rest. */
 export interface CostRow {
@@ -107,7 +108,10 @@ export function CostLine({ cost }: { cost: Ranked }) {
       {row.spend === undefined ? null : (
         <>
           <br />
-          <span className="badge model">$</span> {spent(row.spend)} over the last 24 hours
+          <span className="model-cost">
+            <Icon name="model" label="spent" />
+          </span>{' '}
+          {spent(row.spend)} over the last 24 hours
         </>
       )}
     </>

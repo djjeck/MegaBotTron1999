@@ -1,21 +1,23 @@
 /**
  * One node of the graph editor: a plugin instance, its inputs on the left and its outputs on
- * the right, each port drawn in its type's shape and colour (`PORT_TYPE_INFO`), and its state
- * (D64): running, with its parser's drift; **disabled** in the draft, greyed; **stopped** (a safety
- * stop, drift, the owner's kill or stop), in red tones with a warning icon and its reason;
- * **inactive** for a node it needs that is down, greyed with its reason; failed, with why;
- * **loading** while the plugins load, and **failed to load** for a node whose plugin did not load,
- * with the package or module named and its error (D143); or not running (added, or not applied
- * yet). An edge is dragged from an output to an input; a node or a
- * port the check refuses is marked, with why; one it warns of (D89), in the warning's own colour,
- * with what. A connector is drawn as two cards, its in card and
- * its out card (`cards.ts`, D60): each is titled with its side, and shows itself selected while
- * its twin is. A node that keeps a state (D72) shows a line of it, from its pins. A connector's
- * cards show its account's connection (D111): connected, connecting or closed, with its step. A
- * node whose plugin declares a widget (D112) shows it in a line while it runs, its card a line
- * taller for it whatever its state, so that the map does not move as nodes start and stop. A
- * model connector, which spends money on each call, is marked with a `$` (D117). A connector that
- * logs in says whom as, beside its connection (`@ExampleBot`, D120).
+ * the right, each port drawn in its type's shape and colour (`PORT_TYPE_INFO`). Its kind (D179) is
+ * drawn by an icon, and its card tinted by it (`kinds.ts`, `Icon.tsx`), so that the map shows what
+ * each node does. Its state (D64) is drawn over its kind, and only an exception is badged (a
+ * running node, a connected account, carry none, said only to a screen reader): **disabled** in the
+ * draft, greyed; **stopped** (a safety stop, drift, the owner's kill or stop), in red stripes with a
+ * stop sign and its reason; **inactive** for a node it needs that is down, greyed with its reason;
+ * failed, with why; **loading** while the plugins load, and **failed to load** for a node whose
+ * plugin did not load, with the package or module named and its error (D143); or not running
+ * (added, or not applied yet). An edge is dragged from an output to an input; a node or a port the
+ * check refuses is ringed, apart from its card, with why; one it warns of (D89), in the warning's
+ * own colour, with what. A connector is drawn as two cards, its in card and its out card
+ * (`cards.ts`, D60): each is titled with its side, and its icon, and shows itself selected while its
+ * twin is. A node that keeps a state (D72) shows a line of it, from its pins. A connector's cards
+ * show its account's connection (D111) when it is not connected: connecting or closed, with its
+ * step. A node whose plugin declares a widget (D112) shows it in a line while it runs, its card a
+ * line taller for it whatever its state, so that the map does not move as nodes start and stop. A
+ * model connector, which spends money on each call, is marked with a coin (D117). A connector that
+ * logs in says whom as (`@ExampleBot`, D120).
  */
 import type { Node, NodeProps } from '@xyflow/react';
 import { Handle, Position } from '@xyflow/react';
@@ -29,10 +31,15 @@ import type {
 } from '#src/ui/api.ts';
 import type { CardSide } from './cards.ts';
 import { cardTitle } from './cards.ts';
+import { Icon } from './Icon.tsx';
+import { KIND_INFO, kindOf } from './kinds.ts';
 import { WidgetLine } from './Widget.tsx';
 
 /** The phase of a connector that needs a login (the core's `NEEDS_LOGIN`, D116). */
 const NEEDS_LOGIN = 'needs login';
+
+/** A connector's in and out cards (D60), each marked by its own icon. */
+const SIDE_HELP = { in: 'its chats in', out: 'its messages out' } as const;
 
 export interface PluginNodeData extends Record<string, unknown> {
   view: NodeView;
@@ -183,45 +190,62 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
   const shown = selected || data.twinSelected === true;
   const inputs = Object.entries(view.inputs);
   const outputs = Object.entries(view.outputs);
+  const kind = kindOf(view);
+  // Only exceptions are badged: a running node, a connected account, a parser with nothing unread
+  // of late (its total aside), none.
+  const running = state.look === '' && state.badge === 'running';
+  const drifting = drift !== undefined && (drift.tripped || drift.recent > 0);
   return (
     <div
-      className={`plugin-node${state.look === '' ? '' : ` state-${state.look.replace(' ', ' state-')}`}${shown ? ' selected' : ''}${problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : ''}${side === undefined ? '' : ` card-${side}`}`}
+      className={`plugin-node${kind === undefined ? '' : ` kind-${kind}`}${state.look === '' ? '' : ` state-${state.look.replace(' ', ' state-')}`}${shown ? ' selected' : ''}${problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : ''}${side === undefined ? '' : ` card-${side}`}`}
       style={{ height: nodeHeight(view) }}
       aria-label={`node ${title}`}
       aria-disabled={greyed}
     >
       <div className="head">
-        {view.model === true ? (
-          <span
-            className="badge model"
-            role="img"
-            aria-label="a model: it spends money"
-            title="A model: each call costs money. Watch its state, and its last 24 hours."
-          >
-            $
-          </span>
-        ) : null}
-        <strong>{title}</strong>
-        {view.plugin === view.id ? null : <span className="muted"> {view.plugin}</span>}
-        <div className="muted small">{view.kinds.join(', ')}</div>
-        <div>
-          <span
-            className={`badge ${state.badge.replaceAll(' ', '-')}`}
-            {...(state.why === undefined ? {} : { title: state.why })}
-          >
-            {state.look === 'stopped' ? (
-              <span className="warning-icon" role="img" aria-label="warning">
-                ⚠{' '}
-              </span>
-            ) : null}
-            {state.badge}
-          </span>
-          {drift === undefined ? null : (
+        <div className="title-line">
+          {kind === undefined ? null : (
+            <span className="kind-chip" title={`${KIND_INFO[kind].label}: ${KIND_INFO[kind].help}`}>
+              <Icon name={kind} label={KIND_INFO[kind].label} />
+            </span>
+          )}
+          <strong className="title">{title}</strong>
+          {side === undefined ? null : (
+            <span className="side" title={SIDE_HELP[side]}>
+              <Icon name={side} label={SIDE_HELP[side]} />
+            </span>
+          )}
+          {view.plugin === view.id ? null : <span className="plugin">{view.plugin}</span>}
+          {view.model === true ? (
+            <span
+              className="model-cost"
+              title="A model: each call costs money. Watch its state, and its last 24 hours."
+            >
+              <Icon name="model" label="a model: it spends money" />
+            </span>
+          ) : null}
+        </div>
+        <div className="badges">
+          {running ? (
+            <span className="visually-hidden">{state.badge}</span>
+          ) : (
+            <span
+              className={`badge ${state.badge.replaceAll(' ', '-')}`}
+              {...(state.why === undefined ? {} : { title: state.why })}
+            >
+              {state.look === 'stopped' ? <Icon name="stopped" label="a stop" /> : null}
+              {state.badge}
+            </span>
+          )}
+          {drift === undefined ? null : drifting ? (
             <span className={`badge ${drift.tripped ? 'failed' : 'drift'}`} title="drift (P5)">
               drift {drift.recent}/{drift.unread}
             </span>
-          )}
-          {connection === undefined ? null : (
+          ) : null}
+          {connection === undefined ? null : connection.state === 'connected' &&
+            connection.phase !== NEEDS_LOGIN ? (
+            <span className="visually-hidden">connected</span>
+          ) : (
             <span
               className={`badge ${connection.phase === NEEDS_LOGIN ? 'needs-login' : connection.state}`}
               title={`its connection: ${connection.phase}${connection.detail === undefined ? '' : `: ${connection.detail}`}`}
@@ -231,20 +255,19 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
             </span>
           )}
           {as === undefined ? null : (
-            <span className="as small" title={`logged in as ${as}`}>
-              {' '}
+            <span className="as" title={`logged in as ${as}`}>
               {as}
             </span>
           )}
         </div>
         {state.why === undefined || state.badge === 'not running' ? (
           live?.summary === undefined ? null : (
-            <div className="state-summary small" title={live.summary}>
+            <div className="state-summary" title={live.summary}>
               {live.summary}
             </div>
           )
         ) : (
-          <div className="state-why small" title={state.why}>
+          <div className="state-why" title={state.why}>
             {state.why}
           </div>
         )}
@@ -254,12 +277,12 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
           <WidgetLine widget={view.widget} reads={view.interface.reads} value={live.widget} />
         )}
         {problems.length > 0 ? (
-          <div className="error small" title={problems.join('\n')}>
-            ✗ {problems[0]}
+          <div className="error" title={problems.join('\n')}>
+            <Icon name="refused" /> {problems[0]}
           </div>
         ) : warnings.length > 0 ? (
-          <div className="warning small" title={warnings.join('\n')}>
-            ⚠ {warnings[0]}
+          <div className="warning" title={warnings.join('\n')}>
+            <Icon name="warning" /> {warnings[0]}
           </div>
         ) : null}
       </div>

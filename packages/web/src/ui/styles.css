@@ -758,58 +758,209 @@ main.wide > .page {
   font-size: 0.85rem;
 }
 
+/*
+ * A node's card (PluginNode.tsx). Its kind (D179) tints it and colours its icon, low in chroma
+ * beside the ports' colours: a hue per kind, its ink at 3:1 or more on its chip. Two type steps, the
+ * title's and the rest's. Its state (D64) is drawn over its kind, the check's marks (D89) around it.
+ */
 .plugin-node {
+  --kind-h: 0;
+  --kind-c: 0;
+  --kind-l: 0.5;
+  --kind: oklch(var(--kind-l) var(--kind-c) var(--kind-h));
+  --card-muted: color-mix(in oklab, var(--fg) 68%, var(--bg));
   position: relative;
   width: 220px;
   box-sizing: border-box;
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--bg);
+  background: color-mix(in oklab, var(--kind) 5%, var(--bg));
   color: var(--fg);
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+@media (prefers-color-scheme: dark) {
+  .plugin-node {
+    --kind-l: 0.78;
+  }
+}
+
+.plugin-node.kind-chat {
+  --kind-h: 250;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-service {
+  --kind-h: 205;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-parser {
+  --kind-h: 295;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-actor {
+  --kind-h: 340;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-stats {
+  --kind-h: 165;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-agent {
+  --kind-h: 95;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-simulator {
+  --kind-h: 20;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-view {
+  --kind-h: 130;
+  --kind-c: 0.1;
+}
+
+.plugin-node.kind-attention {
+  --kind-h: 55;
+  --kind-c: 0.1;
 }
 
 .plugin-node.selected {
   outline: 2px solid var(--accent);
 }
 
-/* A connector's two cards (D60): the edge its chats leave by, or arrive at, marked in its colour. */
-.plugin-node.card-in {
-  border-right: 3px solid #2f7ed8;
+.icon {
+  flex: none;
+  vertical-align: -0.125em;
 }
 
-.plugin-node.card-out {
-  border-left: 3px solid #8a4fd1;
+/* Its title line: its kind's icon, its id (and side), its plugin, a model's coin. */
+.plugin-node .title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
-/* A node's states (D64). Disabled, or inactive for a node it needs that is down: greyed. */
+.plugin-node .kind-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--kind) 14%, var(--bg));
+  color: var(--kind);
+  font-size: 0.875rem;
+}
+
+.plugin-node .title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.plugin-node .side {
+  display: inline-flex;
+  flex: none;
+  color: var(--card-muted);
+}
+
+.plugin-node .plugin {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--card-muted);
+}
+
+/* A model connector spends money on each call (D117). */
+.plugin-node .model-cost {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  font-size: 0.9375rem;
+}
+
+/* Only exceptions are badged. */
+.plugin-node .badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+.plugin-node .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: inherit;
+}
+
+.plugin-node .as {
+  color: var(--card-muted);
+}
+
+.plugin-node .state-why,
+.plugin-node .state-summary {
+  margin-top: 0.15rem;
+}
+
+.plugin-node .state-why {
+  color: var(--card-muted);
+}
+
+/* A node's states (D64). Disabled, or inactive for a node it needs that is down: greyed, its kind
+   left grey too, its reason still readable. */
 .plugin-node.state-disabled,
 .plugin-node.state-inactive {
+  --kind-c: 0;
   border: 1px dashed var(--muted);
-  background: color-mix(in srgb, var(--muted) 14%, var(--bg));
+  background: color-mix(in oklab, var(--muted) 8%, var(--bg));
 }
 
-.plugin-node.state-disabled .head,
+.plugin-node.state-disabled .title,
 .plugin-node.state-disabled .port-name,
-.plugin-node.state-inactive .head,
+.plugin-node.state-inactive .title,
 .plugin-node.state-inactive .port-name {
-  opacity: 0.6;
+  color: var(--card-muted);
 }
 
-/* Stopped by exception: red tones, a warning icon, and its reason. */
+/* Stopped by exception: red stripes, a stop sign, and its reason. */
 .plugin-node.state-stopped {
   border: 2px solid var(--bad);
   background: repeating-linear-gradient(
     -45deg,
-    color-mix(in srgb, var(--bad) 8%, var(--bg)),
-    color-mix(in srgb, var(--bad) 8%, var(--bg)) 8px,
-    color-mix(in srgb, var(--bad) 16%, var(--bg)) 8px,
-    color-mix(in srgb, var(--bad) 16%, var(--bg)) 16px
+    color-mix(in srgb, var(--bad) 5%, var(--bg)),
+    color-mix(in srgb, var(--bad) 5%, var(--bg)) 8px,
+    color-mix(in srgb, var(--bad) 11%, var(--bg)) 8px,
+    color-mix(in srgb, var(--bad) 11%, var(--bg)) 16px
   );
 }
 
 .plugin-node.state-stopped .state-why {
+  color: var(--bad);
+}
+
+/* Its stop cleared in the draft: still stopped until the Apply. */
+.plugin-node.state-stopped.state-cleared {
+  border-style: dashed;
+}
+
+.state-why {
   color: var(--bad);
 }
 
@@ -929,14 +1080,13 @@ main.wide > .page {
 }
 
 /* A model connector spends money on each call (D117). */
-.badge.model {
+.model-cost {
   color: var(--warn);
-  font-weight: bold;
 }
 
 .port-name {
   position: absolute;
-  font-size: 0.75rem;
+  font-size: inherit;
   line-height: 22px;
   white-space: nowrap;
 }
@@ -1031,9 +1181,11 @@ ul.problems {
   padding-left: 1.2rem;
 }
 
+/* The check's marks (D89), around the card and apart from its state: a ring, a gap from its edge. */
 .plugin-node.refused {
-  border-color: var(--bad);
-  box-shadow: 0 0 0 2px var(--bad);
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 5px var(--bad);
 }
 
 .react-flow__handle.port.refused {
@@ -1948,9 +2100,9 @@ ul.warnings {
 }
 
 .plugin-node.warned {
-  border-color: var(--warn);
-  border-style: dashed;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 40%, transparent);
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 5px var(--warn);
 }
 
 .plugin-node .head .warning {
