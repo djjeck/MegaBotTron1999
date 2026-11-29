@@ -7,8 +7,9 @@
  *
  * - **Add a node** from the plugins the instance offers (`GET /available`), choosing its id and its
  *   instance: fresh, or kept already. It starts disabled, for the owner to set it up first (D64),
- *   and selected, its panel open on it; each of its required ports that one port of the draft
- *   alone serves starts wired to it, a chat-out edge a dry run (D135, `wireRequired`).
+ *   and selected, its panel open on it; each port, required or optional, that one port of the draft
+ *   alone serves starts wired, both ways: its own, and the others' it alone serves, a chat-out edge
+ *   a dry run (D135, D182, `wireAdded`).
  * - **Wire it**: an edge dragged from an output to an input; a chat-in edge's chats, or a chat-out
  *   edge's chats and commands, set in its panel; a new chat-out edge is a dry run until the owner
  *   sends for real (D64). Every change is checked by the core as the load would
@@ -114,7 +115,7 @@ import {
   updateEdge,
   updateNode,
   viewOf,
-  wireRequired,
+  wireAdded,
   withServed,
 } from './draft.ts';
 import { DraggedEdge } from './DraggedEdge.tsx';
@@ -1074,9 +1075,9 @@ export function GraphPage({
     // starts disabled, for the owner to set it up first (D64).
     const config = withDefaults(plugins.get(n.plugin)?.configSchema, undefined);
     const node = { ...n, disabled: true };
-    // Each required port of it that one port of the draft alone serves, wired (D135): a chat-out
+    // Each port that one port of the draft alone serves, wired, both ways (D135, D182): a chat-out
     // edge a dry run, as a drag makes it.
-    const { graph, wired } = wireRequired(
+    const { graph, wired } = wireAdded(
       addNode(draft ?? EMPTY_GRAPH, Object.keys(config).length === 0 ? node : { ...node, config }),
       n.id,
       nodeView,

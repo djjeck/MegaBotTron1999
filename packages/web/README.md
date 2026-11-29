@@ -142,28 +142,29 @@ the server that guards them.
   typed. Once the draft changes a connector's chats, a reminder beside them says that the edges
   which should read a chat need it ticked too (P6: the edges filter again), naming the chat-in edges
   with a `reads` list that miss a chat added or still read one removed, each a link that opens its
-  panel. A connector not running yet says to apply first. A new node starts **disabled**, each of
-  its required ports that one port of the draft alone serves already wired to it (`wireRequired`,
-  docs/bot-os.md D135: with one `attention` node, a new `player` gets its `attention` edge), and a
-  new chat-out edge a **dry run**: its rhombus hollow and its part from the rhombus to the connector
-  greyed and dashed; its panel's **Dry-run / Send for real** switch, and a node's **Enabled**
-  switch, are changes of the draft, applied with Apply. A node's config and settings are forms made
-  from its schemas (a connector's account is nothing to type: its node's id, read-only under
-  **Advanced**, docs/bot-os.md D119), each field's description as its help, a connector's shared
-  tuning (`commandIntervalS`, `unansweredAt`, `unansweredAtBy`, `liveGraceS`) folded under
-  **Tuning**, and a connector not yet logged in told to log in first (D122); a new node's config
-  starts filled with its schema's defaults, and an opened node shows its unset ones filled in,
-  written with its first change (`defaults.ts`) (`SchemaForm.tsx`, `NodeDetails.tsx`), an enum whose
-  schema labels its values (`choices`, docs/bot-os.md D127) as radio buttons by those labels, a
-  field shown only while a sibling has the value its `shownWhen` names, and taken away when a change
-  makes it not apply, a config key that names a secret a choice of the secrets' names, a sensitive
-  one (docs/bot-os.md D124) said set or not, replaced typed unseen or cleared, never shown
-  (`SensitiveField.tsx`), a connector's secrets listed under its config, each by name, whether it is
-  provided (`GET /secrets`) and where it comes from (a Docker secret), never its value, a list of
-  strings or numbers as rows of plain fields with add (+) and remove buttons, and a record of plain
-  values (the reactor's `when`) as rows of a key and a value, its type picked where several are
-  allowed (`ListFields.tsx`); JSON is typed only for what none of these draws; a list of objects (a
-  collection's `fields`) as a form per item, added, moved up or down and removed; a text whose
+  panel. A connector not running yet says to apply first. A new node starts **disabled**, wired both
+  ways (`wireAdded`, docs/bot-os.md D135, D182): each port, required or optional, still unbound,
+  that one port of the draft alone serves, its own and the others' it alone serves (with one
+  `attention` node, a new `player` gets its `attention` edge; a telegram account added feeds a
+  reader of none yet), and a new chat-out edge a **dry run**: its rhombus hollow and its part from
+  the rhombus to the connector greyed and dashed; its panel's **Dry-run / Send for real** switch,
+  and a node's **Enabled** switch, are changes of the draft, applied with Apply. A node's config and
+  settings are forms made from its schemas (a connector's account is nothing to type: its node's id,
+  read-only under **Advanced**, docs/bot-os.md D119), each field's description as its help, a
+  connector's shared tuning (`commandIntervalS`, `unansweredAt`, `unansweredAtBy`, `liveGraceS`)
+  folded under **Tuning**, and a connector not yet logged in told to log in first (D122); a new
+  node's config starts filled with its schema's defaults, and an opened node shows its unset ones
+  filled in, written with its first change (`defaults.ts`) (`SchemaForm.tsx`, `NodeDetails.tsx`), an
+  enum whose schema labels its values (`choices`, docs/bot-os.md D127) as radio buttons by those
+  labels, a field shown only while a sibling has the value its `shownWhen` names, and taken away
+  when a change makes it not apply, a config key that names a secret a choice of the secrets' names,
+  a sensitive one (docs/bot-os.md D124) said set or not, replaced typed unseen or cleared, never
+  shown (`SensitiveField.tsx`), a connector's secrets listed under its config, each by name, whether
+  it is provided (`GET /secrets`) and where it comes from (a Docker secret), never its value, a list
+  of strings or numbers as rows of plain fields with add (+) and remove buttons, and a record of
+  plain values (the reactor's `when`) as rows of a key and a value, its type picked where several
+  are allowed (`ListFields.tsx`); JSON is typed only for what none of these draws; a list of objects
+  (a collection's `fields`) as a form per item, added, moved up or down and removed; a text whose
   schema says `long` as a larger box; and a **media** (a property whose schema says `media`, the
   core's `mediaSchema` or `mediaField(limits)`, docs/bot-os.md D155, found however the schema wraps
   it: behind a `$ref` into the form's definitions, or in an `allOf`, `anyOf` or `oneOf` branch,

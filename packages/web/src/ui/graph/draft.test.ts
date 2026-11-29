@@ -33,7 +33,7 @@ import {
   updateEdge,
   updateNode,
   viewOf,
-  wireRequired,
+  wireAdded,
   withServed,
 } from './draft.ts';
 
@@ -781,7 +781,7 @@ describe('an edge dragged (#4)', () => {
   });
 });
 
-describe('a node added, wired (D135)', () => {
+describe('a node added, wired both ways (D135, D182)', () => {
   const port = (p: Record<string, unknown>): PortView =>
     ({ optional: false, label: `${String(p['type'])} port`, ...p }) as PortView;
   const view = (
@@ -842,6 +842,19 @@ describe('a node added, wired (D135)', () => {
         }
       ),
       view('reactor', { on: port({ type: 'events', config: 'on' }) }, {}),
+      view(
+        'reader',
+        {
+          chat: port({ type: 'chat-in', optional: true }),
+          game: port({ type: 'events', namespace: 'game', optional: true }),
+        },
+        {}
+      ),
+      view(
+        'player-view',
+        { player: port({ type: 'interface', plugin: 'player', members: [], optional: true }) },
+        {}
+      ),
     ].map((v) => [v.plugin, v])
   );
   const portsOf = (n: { plugin: string }) => all.get(n.plugin);
@@ -851,14 +864,15 @@ describe('a node added, wired (D135)', () => {
     edges: [],
   });
   const added = (g: Graph, id: string, plugin: string) =>
-    wireRequired(addNode(g, { id, plugin, disabled: true }), id, portsOf, all);
+    wireAdded(addNode(g, { id, plugin, disabled: true }), id, portsOf, all);
 
-  it('binds each required port the one port of the draft serves, a chat-out edge a dry run', () => {
+  it('binds each port the one port of the draft serves, optional too, a chat-out edge a dry run', () => {
     const g = graph(['me', 'telegram-user'], ['bob', 'attention'], ['game', 'turn-parser']);
     const { graph: out, wired } = added(g, 'player', 'player');
     expect(wired).toEqual([
       { from: 'game.interface', to: 'player.parser', type: 'interface' },
       { from: 'bob.attention', to: 'player.attention', type: 'attention' },
+      { from: 'bob.attention', to: 'player.moods', type: 'attention' },
       // Its chat unnamed, for the owner to pick; sent nowhere until the owner says so.
       { from: 'player.chat', to: 'me.chat', type: 'chat-out', dryRun: true },
     ]);
@@ -878,6 +892,10 @@ describe('a node added, wired (D135)', () => {
     expect(added(two, 'player', 'player').wired).toEqual([
       { from: 'game.interface', to: 'player.parser', type: 'interface' },
     ]);
+    // Two telegram accounts and an IRC one: a reader of any network is the owner's to wire.
+    expect(added(graph(['me', 'telegram-user'], ['irc', 'irc']), 'reader', 'reader').wired).toEqual(
+      []
+    );
     expect(added(graph(['irc', 'irc']), 'player', 'player').wired).toEqual([]);
     // An events input whose namespace is not known yet is the check's to say, never guessed.
     expect(added(graph(['game', 'turn-parser']), 'reactor', 'reactor').wired).toEqual([]);
@@ -885,7 +903,7 @@ describe('a node added, wired (D135)', () => {
     const unknown = added(graph(['bob', 'attention']), 'ghost', 'ghost');
     expect(unknown.wired).toEqual([]);
     expect(unknown.graph.edges).toEqual([]);
-    expect(wireRequired(EMPTY_GRAPH, 'none', portsOf, all)).toEqual({
+    expect(wireAdded(EMPTY_GRAPH, 'none', portsOf, all)).toEqual({
       graph: EMPTY_GRAPH,
       wired: [],
     });
@@ -896,10 +914,38 @@ describe('a node added, wired (D135)', () => {
       ...graph(['me', 'telegram-user'], ['bob', 'attention'], ['player', 'player']),
       edges: [
         { from: 'bob.attention', to: 'player.attention', type: 'attention' },
+        { from: 'bob.attention', to: 'player.moods', type: 'attention' },
         { from: 'player.chat', to: 'me.chat', type: 'chat-out', sends: ['@QuestBot'] },
       ],
     };
-    expect(wireRequired(g, 'player', portsOf, all)).toEqual({ graph: g, wired: [] });
+    expect(wireAdded(g, 'player', portsOf, all)).toEqual({ graph: g, wired: [] });
+  });
+
+  it('wires the ports of the others that the node added alone serves', () => {
+    // A reader and a player wait, unwired; a telegram account added feeds the reader's chat and
+    // takes the player's sends, a dry run.
+    const g = graph(['quest', 'reader'], ['player', 'player'], ['pv', 'player-view']);
+    const { wired } = added(g, 'me', 'telegram-user');
+    expect(wired).toEqual([
+      { from: 'me.chat', to: 'quest.chat', type: 'chat-in' },
+      { from: 'player.chat', to: 'me.chat', type: 'chat-out', dryRun: true },
+    ]);
+    // A parser added: its events reach the reader, its interface the player; the player's view
+    // already had its player, the one there is, unwired by the owner: it stays so.
+    const parsed = added(g, 'game', 'turn-parser').wired;
+    expect(parsed).toEqual([
+      { from: 'game.events', to: 'quest.game', type: 'events' },
+      { from: 'game.interface', to: 'player.parser', type: 'interface' },
+    ]);
+  });
+
+  it('never brings back an edge the owner removed: the port has a choice now', () => {
+    // The reader read the one account, until the owner removed the edge; a second account added
+    // makes two, and the reader stays unwired.
+    const g = graph(['me', 'telegram-user'], ['quest', 'reader']);
+    expect(added(g, 'other', 'telegram-user').wired).toEqual([]);
+    // Nor does a node that serves none of them wire what another serves.
+    expect(added(g, 'bob', 'attention').wired).toEqual([]);
   });
 });
 

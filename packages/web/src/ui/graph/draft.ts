@@ -694,14 +694,25 @@ function surelyServes(output: PortView, input: PortView): boolean {
 type Ported = Pick<PluginView, 'inputs' | 'outputs'>;
 
 /**
- * A node just added, wired (docs/bot-os.md D135): each of its required ports left unbound, an
- * input not `optional` or a chat-out output not `optional` (those the check refuses unbound), bound
- * to the one port of another node of the draft that serves it (`surelyServes`), when there is
- * exactly one; with none or several, left for the owner to wire. Each edge is made as a drag would
- * make it (`edgeOf`): a chat-out edge, to a connector, starts a dry run (D64), naming no chat its
- * node's config does not. The edges made, in the order of its inputs, then its outputs.
+ * The end of an edge of its type that takes one edge, and so picks the other: a sender's chat-out
+ * output (a connector's chat-out input takes any number); every other type's input (an output feeds
+ * any number). An events or commands input may take several, but picks as one does here.
  */
-export function wireRequired(
+const picksFrom = (type: PortView['type']): 'in' | 'out' => (type === 'chat-out' ? 'out' : 'in');
+
+/**
+ * A node just added, wired (docs/bot-os.md D135, amended by D182), both ways: each port of the
+ * draft that picks its edge (`picksFrom`), required or optional, still unbound, is bound to the
+ * one port of another node that serves it (`surelyServes`), when there is exactly one and the
+ * node added is at one end: its own ports, from the others; the others' (a reader's chat-in, a
+ * sender's chat-out, a view's interface), from it. With none or several, left for the owner to
+ * wire; a port that had a choice before has two now, so an edge the owner removed does not come
+ * back. Each edge is made as a drag would make it (`edgeOf`): a chat-out edge, to a connector,
+ * starts a dry run (D64), naming no chat its node's config does not, and so does a commands edge,
+ * in the connector's owner's chat. The edges made: the node's own (its inputs', then its
+ * outputs'), then the others', in the graph's order.
+ */
+export function wireAdded(
   g: Graph,
   id: string,
   portsOf: (n: GraphNode) => Ported | undefined,
@@ -709,43 +720,42 @@ export function wireRequired(
   /** The nodes whose ports their config declares, by id (`POST /graph/check`'s `views`, D74). */
   views: Readonly<Record<string, PluginView>> = {}
 ): { graph: Graph; wired: GraphEdge[] } {
-  const node = g.nodes.find((n) => n.id === id);
-  const own = node === undefined ? undefined : portsOf(node);
-  if (own === undefined) return { graph: g, wired: [] };
-  const others = g.nodes.flatMap((n) => {
-    const ports = n.id === id ? undefined : portsOf(n);
+  const all = g.nodes.flatMap((n) => {
+    const ports = portsOf(n);
     return ports === undefined ? [] : [{ id: n.id, ports }];
   });
+  if (!all.some((n) => n.id === id)) return { graph: g, wired: [] };
+  // The added node first, so that its own ports are wired before the others'.
+  const ordered = [...all.filter((n) => n.id === id), ...all.filter((n) => n.id !== id)];
   let out = g;
   const wired: GraphEdge[] = [];
-  const bind = (c: Parameters<typeof edgeOf>[0]): void => {
-    const edge = edgeOf(c, plugins, out, views);
-    out = connect(out, edge);
-    wired.push(edge);
-  };
-  for (const [port, input] of Object.entries(own.inputs)) {
-    if (input.optional || out.edges.some((e) => e.to === `${id}.${port}`)) continue;
-    const serving = others.flatMap((o) =>
-      Object.entries(o.ports.outputs)
-        .filter(([, output]) => surelyServes(output, input))
-        .map(([name]) => ({ node: o.id, port: name }))
-    );
-    const [one] = serving;
-    if (serving.length === 1 && one !== undefined)
-      bind({ source: one.node, sourceHandle: one.port, target: id, targetHandle: port });
-  }
-  for (const [port, output] of Object.entries(own.outputs)) {
-    if (output.type !== 'chat-out' || output.optional) continue;
-    if (out.edges.some((e) => e.from === `${id}.${port}`)) continue;
-    const taking = others.flatMap((o) =>
-      Object.entries(o.ports.inputs)
-        .filter(([, input]) => surelyServes(output, input))
-        .map(([name]) => ({ node: o.id, port: name }))
-    );
-    const [one] = taking;
-    if (taking.length === 1 && one !== undefined)
-      bind({ source: id, sourceHandle: port, target: one.node, targetHandle: one.port });
-  }
+  const bound = (node: string, side: 'in' | 'out', port: string): boolean =>
+    out.edges.some((e) => (side === 'in' ? e.to : e.from) === `${node}.${port}`);
+  for (const picker of ordered)
+    for (const side of ['in', 'out'] as const) {
+      const own = side === 'in' ? picker.ports.inputs : picker.ports.outputs;
+      for (const [port, p] of Object.entries(own)) {
+        if (picksFrom(p.type) !== side || bound(picker.id, side, port)) continue;
+        // The ports of the other nodes that serve it: outputs for an input, inputs for an output.
+        const serving = all.flatMap((o) =>
+          o.id === picker.id
+            ? []
+            : Object.entries(side === 'in' ? o.ports.outputs : o.ports.inputs)
+                .filter(([, q]) => (side === 'in' ? surelyServes(q, p) : surelyServes(p, q)))
+                .map(([name]) => ({ node: o.id, port: name }))
+        );
+        const [one] = serving;
+        if (serving.length !== 1 || one === undefined) continue;
+        if (picker.id !== id && one.node !== id) continue;
+        const c =
+          side === 'in'
+            ? { source: one.node, sourceHandle: one.port, target: picker.id, targetHandle: port }
+            : { source: picker.id, sourceHandle: port, target: one.node, targetHandle: one.port };
+        const edge = edgeOf(c, plugins, out, views);
+        out = connect(out, edge);
+        wired.push(edge);
+      }
+    }
   return { graph: out, wired };
 }
 

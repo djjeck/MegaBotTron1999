@@ -747,8 +747,8 @@ the draft applied with Apply (a restart); nothing raises a state at runtime. **A
 (`core.send`, outcome `dry-run`, counted in the account's rate as a send) and never sent; the plugin
 sees it sent (§4.6). It covers messages only: a model's calls stop when its node is disabled. In the
 editor a new node starts disabled, for the owner to set its config first, and a new chat-out edge
-starts a dry run, one the editor wires itself (a new node's required port that one port of the draft
-alone serves, bot-os.md D135) included.
+starts a dry run, one the editor wires itself (a port of a new node, or one it alone serves, that
+one port of the draft serves, bot-os.md D135, D182) included.
 
 **Where the graph comes from.** `CoreOptions.graph` is the instance's graph; without it, the core
 makes the default one from the plugins registered, in their order: a node per plugin, its id the
@@ -2503,36 +2503,38 @@ bottom bar says the instance's release, how long it has run and its memory (`GET
 **States and dry runs** (bot-os.md D64, §2.1): a node is drawn greyed while disabled in the draft
 (its panel's **Enabled** switch), in red tones with a warning icon and its reason while stopped,
 greyed with the node it needs while inactive (from `GET /status`); a stopped node's panel says why,
-when and by what, with **Clear stop**. A node added starts disabled, each of its required ports (an
-input, or a chat-out output, not optional) that exactly one port of another node serves wired to it
-(bot-os.md D135; with none or several, left for the owner), and a chat-out or a commands edge drawn,
-or so wired, starts a dry run: its rhombus hollow and its part from the rhombus to the connector
-greyed and dashed, its panel's **Dry-run / Send for real** switch setting `dryRun`. All of these are
-changes of the draft, listed in the review (a stop cleared as "Stops cleared") and made by Apply. A
-connector is drawn as two cards (`cards.ts`, bot-os.md D60), one node in the graph all the same (a
-service connector, with no chat, D148, as one card, as any other node): its **in** card
-(`telegram-user · in`) at the left, with its chat-in output and its other ports, and its **out**
-card (`telegram-user · out`) in a column of its own at the right, with its chat-out input, where the
-senders' edges end. Each card is placed on its own; selecting either selects the node and opens its
-panel (the other card shows itself selected too); removing it removes both, after a confirmation
-that names them. The split lives in the editor's view alone: the graph file holds one node. Each
-edge has a rhombus at its midpoint in its port type's colour (`PortEdge.tsx`, React Flow's
-`EdgeLabelRenderer`), a button named after the edge (`edge irc.chat → dice.channel`) that selects it
-and opens its panel, by a click or the keyboard. Its review shows the diff and two actions: Apply,
-`PUT /graph/file`, then `POST /plugins/<id>/clear-stop` for each stop cleared, then `POST /restart`
-(none if the core refuses the graph, which the review says, nor if the saved graph is what runs
-already and no stop was cleared), and Revert, the draft back to the saved graph; a banner offers
-Apply (`POST /restart`) when the saved file differs from what runs (`differs`). After a restart the
-page waits on `GET /session` for the new process (another `boot` id), and comes back to the page,
-still logged in. One or several running nodes selected can be killed, each by
-`POST /plugins/<id>/kill`: stopped, until their stops are cleared. Its **Text** tab shows the draft
-printed (the check's `text`), read-only, with a copy button (`#/graph-text` opens it), and its
-**Costs** tab the nodes by cost. The rollback is not the editor's: it is the **History** page's
-(`#/admin`, once Admin; `#/graph-history` leads there too), the one thing that page keeps, having no
-node (bot-os.md D111), which lists the versions newest first (time, summary, start, the last that
-ran marked "last good"), shows one opened in two tabs, **Changes** (the review's diff from the saved
-graph to it) and **As text** (the line diff), and rolls back to it after a confirmation repeating
-the diff, then restarts as Apply does.
+when and by what, with **Clear stop**. A node added starts disabled, wired both ways (bot-os.md
+D135, D182): each port that picks its edge (an input; a chat-out output), required or optional,
+unbound, that exactly one port of another node serves, is wired when the node added is at one end
+(its own ports, and the others' that it alone serves; with none or several, left for the owner), and
+a chat-out or a commands edge drawn, or so wired, starts a dry run: its rhombus hollow and its part
+from the rhombus to the connector greyed and dashed, its panel's **Dry-run / Send for real** switch
+setting `dryRun`. All of these are changes of the draft, listed in the review (a stop cleared as
+"Stops cleared") and made by Apply. A connector is drawn as two cards (`cards.ts`, bot-os.md D60),
+one node in the graph all the same (a service connector, with no chat, D148, as one card, as any
+other node): its **in** card (`telegram-user · in`) at the left, with its chat-in output and its
+other ports, and its **out** card (`telegram-user · out`) in a column of its own at the right, with
+its chat-out input, where the senders' edges end. Each card is placed on its own; selecting either
+selects the node and opens its panel (the other card shows itself selected too); removing it removes
+both, after a confirmation that names them. The split lives in the editor's view alone: the graph
+file holds one node. Each edge has a rhombus at its midpoint in its port type's colour
+(`PortEdge.tsx`, React Flow's `EdgeLabelRenderer`), a button named after the edge
+(`edge irc.chat → dice.channel`) that selects it and opens its panel, by a click or the keyboard.
+Its review shows the diff and two actions: Apply, `PUT /graph/file`, then
+`POST /plugins/<id>/clear-stop` for each stop cleared, then `POST /restart` (none if the core
+refuses the graph, which the review says, nor if the saved graph is what runs already and no stop
+was cleared), and Revert, the draft back to the saved graph; a banner offers Apply (`POST /restart`)
+when the saved file differs from what runs (`differs`). After a restart the page waits on
+`GET /session` for the new process (another `boot` id), and comes back to the page, still logged in.
+One or several running nodes selected can be killed, each by `POST /plugins/<id>/kill`: stopped,
+until their stops are cleared. Its **Text** tab shows the draft printed (the check's `text`),
+read-only, with a copy button (`#/graph-text` opens it), and its **Costs** tab the nodes by cost.
+The rollback is not the editor's: it is the **History** page's (`#/admin`, once Admin;
+`#/graph-history` leads there too), the one thing that page keeps, having no node (bot-os.md D111),
+which lists the versions newest first (time, summary, start, the last that ran marked "last good"),
+shows one opened in two tabs, **Changes** (the review's diff from the saved graph to it) and **As
+text** (the line diff), and rolls back to it after a confirmation repeating the diff, then restarts
+as Apply does.
 
 **A script node** (bot-os.md D76, D78, §5) has its ports in a form in its panel (its events inputs,
 their namespace picked in a list of those offered or typed, a new one with none until picked, its
