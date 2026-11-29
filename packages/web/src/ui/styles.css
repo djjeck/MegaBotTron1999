@@ -2393,26 +2393,338 @@ ul.problems {
   white-space: nowrap;
 }
 
-ul.plugins {
-  list-style: none;
+/* Add a node (Palette.tsx, AddNode.tsx; #97): each plugin drawn as its cards are, a tile in its card
+   kind's colour with its icon, its kind's label in the kind's ink on its body (graph-editor.md §2). */
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.panel-head h2 {
+  flex: 1 1 auto;
+}
+
+.panel-head .close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
   padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.panel-head .close:hover {
+  background: var(--surface2);
+  color: var(--fg);
+}
+
+.palette-search {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 0.7rem;
+  border: 1.5px solid var(--line2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.palette-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.details .palette-search input[type='search'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+}
+
+.palette section {
+  margin: 1rem 0 0;
+}
+
+.palette h3 {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.details ul.plugins,
+ul.plugins {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 button.plugin {
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
   width: 100%;
-  text-align: left;
-  margin: 0.25rem 0;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: none;
+  margin: 0;
+  padding: 0.5rem 0.55rem;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: transparent;
   color: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
 button.plugin:hover {
+  border-color: var(--k-rim);
+  background: color-mix(in srgb, var(--k-body) 55%, var(--bg));
+}
+
+button.plugin:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.plugin-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--k-edge);
+  border-radius: 10px;
+  background: var(--k-band);
+  box-shadow: 0 2px 0 var(--k-edge);
+  color: #ffffff;
+  font-size: 22px;
+}
+
+.plugin-tile .initial {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.plugin-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.plugin-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.plugin-text small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.kind-tag {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border-radius: 6px;
+  background: var(--k-body);
+  color: var(--k-ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* The form, for the plugin picked: its tile, larger, and the fields in the editor's tokens. */
+.add-node .plugin-tile {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 26px;
+}
+
+.add-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-title h2 {
+  overflow-wrap: anywhere;
+}
+
+.add-node .lede {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.add-node form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.add-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.add-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.add-node input:not([type='radio']),
+.add-node select {
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 0.6rem;
+  border: 1.5px solid var(--line2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.add-node input:not([type='radio']):focus-visible,
+.add-node select:focus-visible {
+  outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.add-node small {
+  font-size: 0.78rem;
+}
+
+.instance-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.instance-choice legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+
+.instance-choice .option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border: 1.5px solid var(--line2);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.instance-choice .option > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.instance-choice .option input {
+  margin: 0.2rem 0 0;
+  accent-color: var(--accent);
+}
+
+.instance-choice .option.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.instance-choice .option.off {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.add-node .instance-choice > input:not([type='radio']),
+.add-node .instance-choice > select {
+  margin: 0 0 0.2rem 1.6rem;
+  width: calc(100% - 1.6rem);
+}
+
+.add-problem {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-left: 4px solid var(--bad);
+  border-radius: 6px;
+  background: var(--bad-soft);
+}
+
+.add-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Add: the live button in the UI's family, the primary blue (graph-editor.md §5). */
+.add-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 36px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 0.9rem;
+  border-radius: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.add-actions button.live {
+  border: 1.5px solid var(--kind-attention-edge);
+  background: var(--kind-attention-band);
+  box-shadow: 0 3px 0 var(--kind-attention-edge);
+  color: #ffffff;
+}
+
+.add-actions button.live:disabled {
+  border-color: var(--grey-rim);
+  background: var(--grey-body);
+  box-shadow: none;
+  color: var(--grey-im);
+  cursor: default;
+}
+
+.add-actions button.ghost {
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--fg);
+}
+
+.add-actions button.ghost:hover {
+  background: var(--surface2);
+}
+
+.add-after {
+  margin: 0;
+  font-size: 0.8rem;
 }
 
 .empty-state {

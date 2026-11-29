@@ -34,7 +34,11 @@ describe('the graph editor', () => {
       within(first)
         .getAllByRole('button')
         .map((b) => b.textContent)
-    ).toEqual(['chata chat network', 'Every plugin']);
+    ).toEqual(['chat chat connectora chat network', 'Every plugin']);
+    // Drawn as its cards will be: in its kind's colour, with its icon (#97).
+    expect(within(first).getByRole('button', { name: /^chat/u }).className).toBe(
+      'plugin kind-chat'
+    );
     fireEvent.click(within(first).getByRole('button', { name: /^chat/u }));
     const add = await screen.findByLabelText('add chat');
     expect((within(add).getByLabelText('node id') as HTMLInputElement).value).toBe('chat');

@@ -257,6 +257,14 @@ D60).
   it. Hidden nodes still count in the lanes' health bars.
 - **No minimap** (the owner's call): Fit the map and the lanes' labels take you anywhere.
 - Zoom controls bottom left, with the zoom in percent; Add a node bottom right, in the primary blue.
+- **Add a node** opens the list of plugins, in the panel beside the map (#97): a filter field first
+  (by id, kind or description; Enter adds the one left, Escape closes), then the plugins by the
+  image and each module, connectors first. Each is drawn as its cards are: a 40 px tile in its card
+  kind's `band`, its `edge` border and base, with the card's icon in white, its id, its kind's label
+  in `ink` on `body`, and its description on two lines; a kind with no colour gets a grey tile with
+  its initial. The form for the plugin picked repeats the tile and the label, then the node's id and
+  its instance, fresh or kept, as two choices; **Add** is live in the primary blue, Cancel a ghost
+  back to the list. The empty graph's first step lists its connectors the same way.
 
 ## 10. Accessibility
 

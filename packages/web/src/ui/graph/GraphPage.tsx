@@ -147,7 +147,7 @@ import {
 import type { Placed } from './layout.ts';
 import { CARD_WIDTH, layout, swimlanes } from './layout.ts';
 import { NodeDetails } from './NodeDetails.tsx';
-import { Palette } from './Palette.tsx';
+import { Palette, PluginButton } from './Palette.tsx';
 import { payloadLine } from './Payloads.tsx';
 import { boundCommands, followedBy, followPlays, playPlace } from './plays.ts';
 import type { PluginNodeData, PluginNodeType } from './PluginNode.tsx';
@@ -1653,11 +1653,7 @@ export function GraphPage({
               <ul className="plugins">
                 {connectors.map((p) => (
                   <li key={p.id}>
-                    <button type="button" className="plugin" onClick={() => setPanel(p)}>
-                      <strong>{p.id}</strong>
-                      <br />
-                      <small>{p.description}</small>
-                    </button>
+                    <PluginButton plugin={p} pick={() => setPanel(p)} />
                   </li>
                 ))}
               </ul>

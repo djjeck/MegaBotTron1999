@@ -1,15 +1,20 @@
 /**
- * A node added to the draft (D55, bot-os-api.md §2.2): its id, and the instance whose kept state it
- * runs on, one of two:
+ * A node added to the draft (D55, bot-os-api.md §2.2; #97): its plugin drawn as in the list, its
+ * tile and kind, then its id, and the instance whose kept state it runs on, one of two:
  *
  * - **fresh**: a new instance, by default named as the node, made at its first start;
  * - **existing**: an instance of the same plugin kept already (`GET /instances`), with whether a
  *   node uses it and when one last did.
+ *
+ * Add is the panel's live button (graph-editor.md §5); Cancel goes back to the list.
  */
 import type { FormEvent } from 'react';
 import { useState } from 'react';
 import type { AvailablePlugin, InstanceInfo } from '#src/ui/api.ts';
 import { freeId, idProblem, NODE_ID } from './draft.ts';
+import { Icon } from './Icon.tsx';
+import { kindOf } from './kinds.ts';
+import { kindLabel, PluginTile } from './Palette.tsx';
 
 const when = (t: number | undefined): string =>
   t === undefined ? 'never' : new Date(t).toISOString().slice(0, 16).replace('T', ' ');
@@ -58,29 +63,43 @@ export function AddNode(props: {
     props.add({ id, plugin: plugin.id, instance });
   };
 
+  const keptNote =
+    ofPlugin.length === 0
+      ? 'none kept'
+      : `${ofPlugin.length} kept, ${free.length === 0 ? 'none' : free.length} free`;
+
   return (
-    <aside className="details" aria-label={`add ${plugin.id}`}>
-      <h2>Add {plugin.id}</h2>
-      <p>
-        {plugin.description} <span className="muted">({plugin.kinds.join(', ')})</span>
-      </p>
-      <form onSubmit={submit}>
-        <div className="field">
-          <label>
-            Node id
-            <input aria-label="node id" value={id} onChange={(e) => setId(e.target.value.trim())} />
-          </label>
+    <aside className="details add-node" aria-label={`add ${plugin.id}`}>
+      <div className={`panel-head kind-${kindOf(plugin) ?? 'none'}`}>
+        <PluginTile plugin={plugin} />
+        <div className="add-title">
+          <h2>Add {plugin.id}</h2>
+          <span className="kind-tag">{kindLabel(plugin)}</span>
+          {plugin.module === undefined ? null : (
+            <span className="muted"> from module {plugin.module}</span>
+          )}
         </div>
-        <fieldset>
-          <legend>Its instance: the state it keeps</legend>
-          <label className="choice">
+      </div>
+      <p className="lede">{plugin.description}</p>
+      <form onSubmit={submit}>
+        <label className="add-field">
+          <span className="add-label">Node id</span>
+          <input aria-label="node id" value={id} onChange={(e) => setId(e.target.value.trim())} />
+          <small className="muted">How the graph names it: lower-case words and dashes.</small>
+        </label>
+        <fieldset className="instance-choice">
+          <legend className="add-label">Its instance: the state it keeps</legend>
+          <label className={kind === 'fresh' ? 'option on' : 'option'}>
             <input
               type="radio"
               name="instance"
               checked={kind === 'fresh'}
               onChange={() => setKind('fresh')}
             />
-            A fresh one
+            <span>
+              <strong>A fresh one</strong>
+              <small className="muted">made at its first start</small>
+            </span>
           </label>
           {kind === 'fresh' ? (
             <input
@@ -89,7 +108,15 @@ export function AddNode(props: {
               onChange={(e) => setFresh(e.target.value.trim())}
             />
           ) : null}
-          <label className="choice">
+          <label
+            className={[
+              'option',
+              kind === 'existing' ? 'on' : '',
+              ofPlugin.length === 0 ? 'off' : '',
+            ]
+              .filter((c) => c !== '')
+              .join(' ')}
+          >
             <input
               type="radio"
               name="instance"
@@ -97,8 +124,10 @@ export function AddNode(props: {
               disabled={ofPlugin.length === 0}
               onChange={() => setKind('existing')}
             />
-            One kept of {plugin.id}{' '}
-            {ofPlugin.length === 0 ? <span className="muted">(none)</span> : null}
+            <span>
+              <strong>One kept of {plugin.id}</strong>
+              <small className="muted">{keptNote}</small>
+            </span>
           </label>
           {kind === 'existing' ? (
             <select
@@ -116,13 +145,20 @@ export function AddNode(props: {
             </select>
           ) : null}
         </fieldset>
-        {problem === undefined ? null : <p className="error">{problem}</p>}
-        <button type="submit" disabled={problem !== undefined}>
-          Add {id}
-        </button>
-        <button type="button" onClick={props.cancel}>
-          Cancel
-        </button>
+        {problem === undefined ? null : <p className="error add-problem">{problem}</p>}
+        <div className="add-actions">
+          <button type="submit" className="live" disabled={problem !== undefined}>
+            <Icon name="plus" />
+            Add {id}
+          </button>
+          <button type="button" className="ghost" onClick={props.cancel}>
+            Cancel
+          </button>
+        </div>
+        <p className="muted add-after">
+          It joins the draft disabled, for you to set it up first, each port that one node alone can
+          serve already wired.
+        </p>
       </form>
     </aside>
   );
