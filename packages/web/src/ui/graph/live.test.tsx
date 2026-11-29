@@ -107,10 +107,13 @@ describe('a connector’s account, on its cards and in its panel', () => {
     fakeCore({ routes: { 'GET /accounts': [200, ACCOUNTS] } });
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const card = await screen.findByLabelText('node chat · in', {}, slow);
-    const badge = await within(card).findByText('closed', {}, slow);
-    expect(badge.getAttribute('title')).toBe('its connection: closed: refused');
-    // Whom it is logged in as, from its login (D120): what the owner recognises.
-    expect(within(card).getByTitle('logged in as @ExampleBot').textContent).toBe('@ExampleBot');
+    const pill = await within(card).findByText('closed', {}, slow);
+    expect(pill.getAttribute('title')).toBe('its connection: closed: refused');
+    expect(pill.className).toBe('pill tone-warn');
+    // Whom it is logged in as, from its login (D120): what the owner recognises, on its screen.
+    expect(within(card).getByRole('group', { name: 'its screen' }).textContent).toBe(
+      'Logged in as@ExampleBot'
+    );
     expect(within(screen.getByLabelText('node actor-a')).queryByText('closed')).toBeNull();
     fireEvent.click(card);
     const details = await screen.findByLabelText('details of chat');

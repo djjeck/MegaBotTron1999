@@ -18,7 +18,7 @@
 export const COLUMN_GAP = 320;
 export const ROW_GAP = 40;
 /** A card's width (`.plugin-node` in styles.css). */
-export const CARD_WIDTH = 220;
+export const CARD_WIDTH = 264;
 /** A lane's room for its label above its cards, its padding around them, and the gap between two. */
 export const LANE_HEAD = 40;
 export const LANE_PAD = 20;

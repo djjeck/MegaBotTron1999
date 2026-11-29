@@ -1,9 +1,10 @@
 # The graph editor's design (D181)
 
-**Status: proposed, to build in six phases (§12).** This document, its tokens and its pictures are
-the target the graph editor (`packages/web/src/ui/graph/`) is to reach. It amends D60, D64, D69,
-D112, D133, D179 and D180 where it says so (§13). Where a picture and this text disagree, the text
-wins; where the text and [`tokens.json`](tokens.json) disagree on a value, the tokens win.
+**Status: phase 1 of 6 built (the tokens and the card); to build in six phases (§12).** This
+document, its tokens and its pictures are the target the graph editor (`packages/web/src/ui/graph/`)
+is to reach. It amends D60, D64, D69, D112, D133, D179 and D180 where it says so (§13). Where a
+picture and this text disagree, the text wins; where the text and [`tokens.json`](tokens.json)
+disagree on a value, the tokens win.
 
 The editor's purpose stays D111's: _spot the architecture at a glance_. What changes is the look and
 what a card offers. A node is drawn as a game piece: a card in its kind's colour, with its kind's

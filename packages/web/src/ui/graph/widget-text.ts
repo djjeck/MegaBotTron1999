@@ -1,8 +1,8 @@
 /**
- * A node's widget and a view's leaves in words (docs/bot-os.md D112, D170): the value a section shows, from its
- * read's output, its labels, from what the section says or else its read's schema, and the one
- * line its node's card shows. Pure, so that the card, the page and the tests share it; the web UI
- * draws what the plugin declares and knows nothing of what it is (D49).
+ * A node's widget and a view's leaves in words (docs/bot-os.md D112, D170): the value a section
+ * shows, from its read's output, and its labels, from what the section says or else its read's
+ * schema. Pure, so that the card (`readout.ts`), the page and the tests share it; the web UI draws
+ * what the plugin declares and knows nothing of what it is (D49).
  */
 import type { JsonSchema, MemberView, Widget, WidgetField } from '#src/ui/api.ts';
 import { duration } from '#src/ui/hooks.ts';
@@ -138,60 +138,4 @@ export function totalOf(w: Widget & { show: 'progress' }, output: unknown): numb
   if (typeof w.of === 'number') return w.of;
   const v = at(output, w.of);
   return typeof v === 'number' ? v : undefined;
-}
-
-/** `label: text`, or the text alone for no label. */
-const labelled = (label: string | undefined, text: string): string =>
-  label === undefined ? text : `${label}: ${text}`;
-
-/** How many items a card's line names before `+N`. */
-const ON_CARD = 3;
-
-/**
- * The one line a node's card shows of its widget, from its read's output, at `now`: its fields
- * (`Gold: 40 · Who: alice`), a count (`12 Items`), a list's first items, a table's rows counted, an
- * amount out of its total (`Quest: 3/10`), or how long until a time (`Next turn: in 12m 5s`; a
- * string that is no time, as it is).
- */
-export function widgetLine(
-  w: Widget,
-  reads: readonly MemberView[],
-  output: unknown,
-  now: number
-): string {
-  const label = sectionLabel(w, reads);
-  const v = at(output, w.path);
-  switch (w.show) {
-    case 'keyValue': {
-      const fields = fieldsOf(w, reads, v, w.fields);
-      if (fields.length === 0) return labelled(label, words(v));
-      const shown = fields
-        .slice(0, ON_CARD)
-        .map((f) => `${f.label}: ${words(at(v, f.path))}`)
-        .join(' · ');
-      return label === undefined ? shown : `${label} — ${shown}`;
-    }
-    case 'counter': {
-      const n = countOf(v);
-      return label === undefined ? words(n) : `${words(n)} ${label}`;
-    }
-    case 'list': {
-      const items = itemsOf(v) ?? [];
-      const names = items.slice(0, ON_CARD).map((i) => words(at(i, w.item)));
-      const more = items.length > ON_CARD ? ` +${items.length - ON_CARD}` : '';
-      return labelled(label, items.length === 0 ? 'none' : `${names.join(', ')}${more}`);
-    }
-    case 'table': {
-      const n = itemsOf(v)?.length ?? 0;
-      return `${n} ${label ?? (n === 1 ? 'row' : 'rows')}`;
-    }
-    case 'progress':
-      return labelled(label, `${words(v)}/${words(totalOf(w, output))}`);
-    case 'until': {
-      const t = timeOf(v);
-      // A word in place of a time (an `attention` that plans none, D138) is shown as it is.
-      if (t === undefined) return labelled(label, typeof v === 'string' && v !== '' ? v : '—');
-      return labelled(label, relative(t, now));
-    }
-  }
 }

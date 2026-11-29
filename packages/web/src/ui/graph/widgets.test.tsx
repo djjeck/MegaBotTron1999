@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-// A node's widget on its card (D112): drawn from its plugin's declaration and its read's output
-// alone. Its page is gone (D178).
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// A node's widget on its card (D112): its screen's readout (D181), drawn from its plugin's
+// declaration and its read's output alone. Its page is gone (D178).
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MemberView, NodeView, PluginControl, Status, Widget } from '#src/ui/api.ts';
 import { resolve } from '#src/ui/App.tsx';
@@ -9,9 +9,10 @@ import { fakeCore } from '#test/fake-core.ts';
 import { AVAILABLE, status, VIEW } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { GraphPage } from './GraphPage.tsx';
-import { nodeHeight, WIDGET_ROW } from './PluginNode.tsx';
-import { WidgetLine, WidgetSection } from './Widget.tsx';
-import { countOf, relative, timeOf, widgetLine, words } from './widget-text.ts';
+import { nodeHeight } from './PluginNode.tsx';
+import { countdown, widgetReadout } from './readout.ts';
+import { WidgetSection } from './Widget.tsx';
+import { countOf, relative, timeOf, words } from './widget-text.ts';
 
 let restore: () => void;
 beforeEach(() => {
@@ -67,91 +68,118 @@ const OUT = {
   ],
 };
 
-const line = (w: Widget, out: unknown = OUT): string => widgetLine(w, READS, out, NOW);
+const readout = (w: Widget, out: unknown = OUT) => widgetReadout(w, READS, out, NOW);
 
-describe('a widget’s line on its card', () => {
-  it('says each kind in a line, labelled by the section or its read’s schema', () => {
-    expect(line({ show: 'keyValue', read: 'status', fields: ['gold', 'who'] })).toBe(
-      'Gold: 40 · who: alice'
-    );
+describe('a widget’s readout on its card’s screen (D181)', () => {
+  it('shows each kind as a caption, a value and a line, labelled by the section or its schema', () => {
+    expect(readout({ show: 'keyValue', read: 'status', fields: ['gold', 'who'] })).toEqual({
+      caption: 'Gold',
+      value: '40',
+      as: 'number',
+      line: 'who alice',
+    });
     expect(
-      line({
+      readout({
         show: 'keyValue',
         read: 'status',
         label: 'Ledger',
         fields: [{ path: 'who', label: 'Who' }],
       })
-    ).toBe('Ledger — Who: alice');
-    expect(line({ show: 'keyValue', read: 'status', path: 'gold' })).toBe('Gold: 40');
-    expect(line({ show: 'keyValue', read: 'status' }, { a: 1 })).toBe('a: 1');
-    expect(line({ show: 'counter', read: 'status', path: 'bag', label: 'Items' })).toBe('4 Items');
-    expect(line({ show: 'counter', read: 'status', path: 'gold' })).toBe('40 Gold');
-    expect(line({ show: 'counter', read: 'status' }, 7)).toBe('7');
-    expect(line({ show: 'list', read: 'status', path: 'bag', item: 'item' })).toBe(
-      'bag: rope, lamp, map +1'
-    );
-    expect(line({ show: 'list', read: 'status', path: 'bag', item: 'item' }, { bag: [] })).toBe(
-      'bag: none'
-    );
-    expect(line({ show: 'table', read: 'status', path: 'bag', columns: ['item'] })).toBe('4 bag');
-    expect(line({ show: 'table', read: 'status', columns: ['x'] }, [{ x: 1 }])).toBe('1 row');
-    expect(line({ show: 'progress', read: 'status', path: 'gold', of: 'cap' })).toBe(
-      'Gold: 40/100'
-    );
-    expect(line({ show: 'until', read: 'status', path: 'next' })).toBe('Next turn: in 12m 5s');
-    expect(line({ show: 'until', read: 'status', path: 'next' }, {})).toBe('Next turn: —');
-    // A word in place of a time, as it is (an attention that plans none, D138).
+    ).toEqual({ caption: 'Who', value: 'alice', as: 'number' });
+    expect(readout({ show: 'keyValue', read: 'status', path: 'gold' })).toEqual({
+      caption: 'Gold',
+      value: '40',
+      as: 'number',
+    });
+    expect(readout({ show: 'keyValue', read: 'status' }, { a: 'a long sentence' })).toEqual({
+      caption: 'a',
+      value: 'a long sentence',
+      as: 'text',
+    });
+    expect(readout({ show: 'keyValue', read: 'status', fields: [] })).toMatchObject({
+      as: 'text',
+    });
+    expect(readout({ show: 'counter', read: 'status', path: 'bag', label: 'Items' })).toEqual({
+      caption: 'Items',
+      value: '4',
+      as: 'number',
+    });
+    expect(readout({ show: 'counter', read: 'status' }, 1902)).toEqual({
+      value: '1,902',
+      as: 'number',
+    });
+    expect(readout({ show: 'list', read: 'status', path: 'bag', item: 'item' })).toEqual({
+      caption: 'bag',
+      value: '4',
+      as: 'number',
+      line: 'rope, lamp, map',
+    });
+    expect(readout({ show: 'list', read: 'status', path: 'bag' }, { bag: [] })).toEqual({
+      caption: 'bag',
+      value: '0',
+      as: 'number',
+    });
+    expect(readout({ show: 'table', read: 'status', path: 'bag', columns: ['item'] })).toEqual({
+      caption: 'bag',
+      value: '4',
+      as: 'number',
+    });
+    expect(readout({ show: 'table', read: 'status', columns: ['x'] }, [{ x: 1 }])).toEqual({
+      caption: 'Rows',
+      value: '1',
+      as: 'number',
+    });
+    expect(readout({ show: 'progress', read: 'status', path: 'gold', of: 'cap' })).toEqual({
+      caption: 'Gold',
+      value: '40 / 100',
+      as: 'number',
+      bar: 0.4,
+    });
     expect(
-      line({ show: 'until', read: 'status', path: 'next' }, { next: 'follows your play' })
-    ).toBe('Next turn: follows your play');
+      readout({ show: 'progress', read: 'status', path: 'who', of: 'cap' })
+    ).not.toHaveProperty('bar');
+    // A countdown, as a clock counts; past, how long ago; a word in its place, as it is (D138).
+    expect(readout({ show: 'until', read: 'status', path: 'next' })).toEqual({
+      caption: 'Next turn',
+      value: '12:05',
+      as: 'countdown',
+      line: '12:12 UTC',
+    });
     expect(
-      line(
+      readout(
         { show: 'until', read: 'status', path: 'next' },
         { next: new Date(NOW - 3_600_000).toISOString() }
       )
-    ).toBe('Next turn: 1h 0m ago');
-    expect(relative(NOW, NOW)).toBe('in 0s');
-    // A nullable value's label is its schema's, inside the null or around it.
+    ).toEqual({ caption: 'Next turn', value: '1h 0m ago', as: 'text', line: '11:00 UTC' });
     expect(
-      line(
-        { show: 'keyValue', read: 'status', fields: ['silver', 'bank', 'gold.x'] },
-        { silver: 2, bank: true }
-      )
-    ).toBe('Silver: 2 · In the bank: true · x: —');
+      readout({ show: 'until', read: 'status', path: 'next' }, { next: 'follows your play' })
+    ).toEqual({ caption: 'Next turn', value: 'follows your play', as: 'text' });
+    // Nothing at its path: the section's own word for it.
+    expect(readout({ show: 'until', read: 'status', path: 'next' }, {})).toEqual({
+      caption: 'Next turn',
+      value: 'Nothing yet',
+      as: 'text',
+    });
+    expect(readout({ show: 'counter', read: 'status', path: 'gold', empty: 'None' }, {})).toEqual({
+      caption: 'Gold',
+      value: 'None',
+      as: 'text',
+    });
+    expect(countdown(NOW + 3_723_000, NOW)).toBe('1:02:03');
+    expect(countdown(NOW - 5_000, NOW)).toBe('0:00');
+    expect(relative(NOW, NOW)).toBe('in 0s');
     expect(countOf('many')).toBeUndefined();
     expect(timeOf({})).toBeUndefined();
     expect(timeOf('not a date')).toBeUndefined();
     expect(words(null)).toBe('—');
   });
 
-  it('draws a bar for an amount out of its total, and moves a time as the clock does', () => {
-    vi.useFakeTimers({ now: NOW });
-    const { rerender } = render(
-      <WidgetLine
-        widget={{ show: 'progress', read: 'status', path: 'gold', of: 'cap' }}
-        reads={READS}
-        value={OUT}
-      />
-    );
-    const bar = screen.getByRole('progressbar', { name: 'Gold' }) as HTMLProgressElement;
-    expect([bar.value, bar.max]).toEqual([40, 100]);
-    rerender(
-      <WidgetLine
-        widget={{ show: 'until', read: 'status', path: 'next' }}
-        reads={READS}
-        value={OUT}
-      />
-    );
-    expect(screen.getByLabelText('its widget').textContent).toBe('Next turn: in 12m 5s');
-    act(() => vi.advanceTimersByTime(5_000));
-    expect(screen.getByLabelText('its widget').textContent).toBe('Next turn: in 12m 0s');
-  });
-
-  it('makes its node’s card a line taller', () => {
+  it('leaves its node’s card as tall as without one: every card has a screen', () => {
     const view = VIEW.nodes.find((n) => n.id === 'actor-a') as NodeView;
-    expect(nodeHeight({ ...view, widget: { show: 'counter', read: 'status' } })).toBe(
-      nodeHeight(view) + WIDGET_ROW
-    );
+    const counted: NodeView = { ...view, widget: { show: 'counter', read: 'status' } };
+    expect(nodeHeight(counted)).toBe(nodeHeight(view));
+    // Its head, a row per port on its fuller side (one at least), and its tray.
+    expect(nodeHeight({ inputs: {}, outputs: {} })).toBe(104 + 22 + 44);
   });
 });
 
@@ -246,7 +274,7 @@ describe('a node’s widget in the editor', () => {
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const card = await screen.findByLabelText('node actor-a', {}, slow);
     await waitFor(() =>
-      expect(within(card).getByLabelText('its widget').textContent).toBe('3 Counted')
+      expect(within(card).getByRole('group', { name: 'its screen' }).textContent).toBe('Counted3')
     );
     fireEvent.click(card);
     const details = await screen.findByLabelText('details of actor-a');
@@ -264,8 +292,10 @@ describe('a node’s widget in the editor', () => {
     });
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const card = await screen.findByLabelText('node actor-a', {}, slow);
-    await waitFor(() => expect(within(card).getByText('inactive')).toBeDefined());
-    expect(within(card).queryByLabelText('its widget')).toBeNull();
+    await waitFor(() => expect(within(card).getByText('Inactive')).toBeDefined());
+    expect(within(card).getByRole('group', { name: 'its screen' }).textContent).not.toContain(
+      'Counted'
+    );
     fireEvent.click(card);
     expect(await screen.findByLabelText('details of actor-a')).toBeDefined();
   });

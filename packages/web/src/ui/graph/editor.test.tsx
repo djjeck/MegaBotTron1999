@@ -324,9 +324,9 @@ describe('the graph editor', () => {
       })
     );
     const node = screen.getByLabelText('node actor-a');
-    await waitFor(() => expect(node.className).toContain('state-disabled'));
-    expect(within(node).getByText('disabled')).toBeDefined();
-    expect(within(node).getByText('from the next Apply')).toBeDefined();
+    // Running still: it stops at the next Apply, which its tab says.
+    await waitFor(() => expect(node.className).toContain('state-disabling'));
+    expect(within(node).getByText('Disables on Apply')).toBeDefined();
     fireEvent.click(within(details).getByRole('switch', { name: 'enabled' }));
     await waitFor(() => expect(core.checked.at(-1)?.nodes[2]).not.toHaveProperty('disabled'));
     // An edge selected by the rhombus at its midpoint: what it carries.

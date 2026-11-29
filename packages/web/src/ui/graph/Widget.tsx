@@ -1,6 +1,6 @@
 /**
- * A node's widget and a section in full, drawn (docs/bot-os.md D112, D170): the line its card shows
- * (`WidgetLine`), and a section in full (`WidgetSection`): fields as a list of terms, a count, a
+ * A section in full, drawn (docs/bot-os.md D112, D170; a node's card shows its widget as a readout,
+ * `readout.ts`), `WidgetSection`: fields as a list of terms, a count, a
  * list, a table, an amount out of its total as a bar, or a time as how long until it. What each
  * shows is the plugin's declaration and its read's output; nothing here knows a plugin. On a page,
  * a table's picture columns show thumbnails (a carousel's, one at a time, D163), and its row
@@ -22,7 +22,6 @@ import {
   timeOf,
   totalOf,
   utc,
-  widgetLine,
   words,
 } from './widget-text.ts';
 
@@ -43,29 +42,6 @@ function Bar(props: { value: unknown; total: number | undefined; label: string }
   if (typeof value !== 'number' || total === undefined || total <= 0) return null;
   return (
     <progress aria-label={props.label} value={Math.min(Math.max(value, 0), total)} max={total} />
-  );
-}
-
-/** The one line a node's card shows of its widget: a line, cut short, whole on hover. */
-export function WidgetLine(props: {
-  widget: Widget;
-  reads: readonly MemberView[];
-  value: unknown;
-}) {
-  const { widget: w, reads, value } = props;
-  const now = useNow(w.show === 'until');
-  const text = widgetLine(w, reads, value, now);
-  return (
-    <div className="widget-line small" title={text} aria-label="its widget">
-      {w.show === 'progress' ? (
-        <Bar
-          value={at(value, w.path)}
-          total={totalOf(w, value)}
-          label={sectionLabel(w, reads) ?? w.read}
-        />
-      ) : null}
-      <span>{text}</span>
-    </div>
   );
 }
 

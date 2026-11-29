@@ -65,7 +65,7 @@ instance does not start.
 | `state`           | `{ version, migrations }`: the schema version of its store and the steps from each older one (§4.2)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `drift`           | The parser's threshold for an unrecoverable rate of unread messages (§4.7)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `interface`       | What it offers people, commands and agents (P11): `commands` (chat commands: name, help, arguments), `actions` (typed calls that change something: zod input and output) and `state` (typed reads, by name: zod output; **a read is synchronous**: it answers at once, from what its plugin holds, and one that returns a promise is refused, bot-os.md D176). The web UI, the chat commands and the agent interface are all made from these descriptions, and nothing else                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `widget`          | Optional: its node's widget (bot-os.md D112), one section made from one of its reads, drawn in a line on each of its nodes' cards (below, Widgets)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `widget`          | Optional: its node's widget (bot-os.md D112), one section made from one of its reads, drawn as the readout on each of its nodes' cards (below, Widgets; bot-os.md D181)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `page`            | Refused since bot-os.md D178: a node page's sections go in a view (§2, Views), a plugin of kind `view`, each from an interface input bound to the node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `view`            | A view's (bot-os.md D170): `{ title, selector?, sections }`, each section a page's with the interface input it reads (`from`); served at `/v/<path>/` (below, Views)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `node`            | Optional: each node's own manifest, from its config and its id, for a plugin whose ports its node's config declares (below, bot-os.md D74)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -137,10 +137,12 @@ against the schema, and the control API takes it from the query
 
 **Widgets** (bot-os.md P16, D11, D112; `packages/core/src/widgets.ts`). A plugin may declare what
 the web UI draws of each of its nodes on the map, made from its own reads (`interface.state`), with
-no code of its own in the UI: a **widget**, one section drawn in a line on its node's card in the
-graph editor (so keep it to what the owner wants at a glance: the map is for the architecture). It
-is its nodes', not its plugin's: each node shows what its own instance's reads answer. What does not
-fit there goes in a **view** (below, D170): a node page (`page`, D112) is refused since D178, with
+no code of its own in the UI: a **widget**, one section drawn as the readout on its node's card in
+the graph editor (a caption, a big value and a line: a count, a countdown, an amount with its bar, a
+field and the next two, D181) (so keep it to what the owner wants at a glance: the map is for the
+architecture). It is its nodes', not its plugin's: each node shows what its own instance's reads
+answer. What does not fit there goes in a **view** (below, D170): a node page (`page`, D112) is
+refused since D178, with
 `page: a node page is no longer read (D178): put its sections in a view, …`. A made-up game's
 ledger, for one:
 
@@ -2482,53 +2484,53 @@ its card's `commands` port says it in its title; a connector's panel, which plug
 serves. A commands edge drawn starts a dry run in its connector's owner's chat; dragged, a
 connector's commands output binds a plugin's commands input and no other port (`bindProblem`). A
 running connector's panel lists its queue. **A node's widget** (bot-os.md D112, §2, Widgets): a node
-whose plugin declares a widget shows it in a line on its card while it runs (`WidgetLine`,
-`widget-text.ts`), from `GET /status`'s `widget`; the rest is a view's (D170, D178), linked from the
-node's panel (**Open its view**) for each view that shows it. **What the Admin page showed of a node
-is on it** (bot-os.md D111): a connector's panel says as whom it runs, and its connection's state
-and step (`GET /accounts`), and its cards its connection's state; its account is nothing to type,
-shown read-only under **Advanced** at the panel's foot without the network its plugin implies
-(bot-os.md D119), with **Use its node's id** for a node whose graph names another; a node's panel,
-what it costs (its `cost`, its share of the whole, the top three marked), and while it runs its
-status (its `status`, not offered again among the reads), its settings in force, each set at once
-(`POST /settings`), and its reads and actions, called from forms made from their input schemas
-(`GET /plugins/<id>/state/<name>?<field>=<value>`, `POST /plugins/<id>/actions/<name>`), each answer
-or refusal under it. The map's bar heads with the instance's switches: on or off (`POST /off`,
-asking first, and `POST /on`) and **Kill all** (`POST /kill`, asking first); the bottom bar says the
-instance's release, how long it has run and its memory (`GET /instance`). **States and dry runs**
-(bot-os.md D64, §2.1): a node is drawn greyed while disabled in the draft (its panel's **Enabled**
-switch), in red tones with a warning icon and its reason while stopped, greyed with the node it
-needs while inactive (from `GET /status`); a stopped node's panel says why, when and by what, with
-**Clear stop**. A node added starts disabled, each of its required ports (an input, or a chat-out
-output, not optional) that exactly one port of another node serves wired to it (bot-os.md D135; with
-none or several, left for the owner), and a chat-out or a commands edge drawn, or so wired, starts a
-dry run: its rhombus hollow and its part from the rhombus to the connector greyed and dashed, its
-panel's **Dry-run / Send for real** switch setting `dryRun`. All of these are changes of the draft,
-listed in the review (a stop cleared as "Stops cleared") and made by Apply. A connector is drawn as
-two cards (`cards.ts`, bot-os.md D60), one node in the graph all the same (a service connector, with
-no chat, D148, as one card, as any other node): its **in** card (`telegram-user · in`) at the left,
-with its chat-in output and its other ports, and its **out** card (`telegram-user · out`) in a
-column of its own at the right, with its chat-out input, where the senders' edges end. Each card is
-placed on its own; selecting either selects the node and opens its panel (the other card shows
-itself selected too); removing it removes both, after a confirmation that names them. The split
-lives in the editor's view alone: the graph file holds one node. Each edge has a rhombus at its
-midpoint in its port type's colour (`PortEdge.tsx`, React Flow's `EdgeLabelRenderer`), a button
-named after the edge (`edge irc.chat → dice.channel`) that selects it and opens its panel, by a
-click or the keyboard. Its review shows the diff and two actions: Apply, `PUT /graph/file`, then
-`POST /plugins/<id>/clear-stop` for each stop cleared, then `POST /restart` (none if the core
-refuses the graph, which the review says, nor if the saved graph is what runs already and no stop
-was cleared), and Revert, the draft back to the saved graph; a banner offers Apply (`POST /restart`)
-when the saved file differs from what runs (`differs`). After a restart the page waits on
-`GET /session` for the new process (another `boot` id), and comes back to the page, still logged in.
-One or several running nodes selected can be killed, each by `POST /plugins/<id>/kill`: stopped,
-until their stops are cleared. Its **Text** tab shows the draft printed (the check's `text`),
-read-only, with a copy button (`#/graph-text` opens it), and its **Costs** tab the nodes by cost.
-The rollback is not the editor's: it is the **History** page's (`#/admin`, once Admin;
-`#/graph-history` leads there too), the one thing that page keeps, having no node (bot-os.md D111),
-which lists the versions newest first (time, summary, start, the last that ran marked "last good"),
-shows one opened in two tabs, **Changes** (the review's diff from the saved graph to it) and **As
-text** (the line diff), and rolls back to it after a confirmation repeating the diff, then restarts
-as Apply does.
+whose plugin declares a widget shows it as its card's readout while it runs (`readout.ts`,
+`widget-text.ts`, bot-os.md D181), from `GET /status`'s `widget`; the rest is a view's (D170, D178),
+linked from the node's panel (**Open its view**) for each view that shows it. **What the Admin page
+showed of a node is on it** (bot-os.md D111): a connector's panel says as whom it runs, and its
+connection's state and step (`GET /accounts`), and its cards its connection's state; its account is
+nothing to type, shown read-only under **Advanced** at the panel's foot without the network its
+plugin implies (bot-os.md D119), with **Use its node's id** for a node whose graph names another; a
+node's panel, what it costs (its `cost`, its share of the whole, the top three marked), and while it
+runs its status (its `status`, not offered again among the reads), its settings in force, each set
+at once (`POST /settings`), and its reads and actions, called from forms made from their input
+schemas (`GET /plugins/<id>/state/<name>?<field>=<value>`, `POST /plugins/<id>/actions/<name>`),
+each answer or refusal under it. The map's bar heads with the instance's switches: on or off
+(`POST /off`, asking first, and `POST /on`) and **Kill all** (`POST /kill`, asking first); the
+bottom bar says the instance's release, how long it has run and its memory (`GET /instance`).
+**States and dry runs** (bot-os.md D64, §2.1): a node is drawn greyed while disabled in the draft
+(its panel's **Enabled** switch), in red tones with a warning icon and its reason while stopped,
+greyed with the node it needs while inactive (from `GET /status`); a stopped node's panel says why,
+when and by what, with **Clear stop**. A node added starts disabled, each of its required ports (an
+input, or a chat-out output, not optional) that exactly one port of another node serves wired to it
+(bot-os.md D135; with none or several, left for the owner), and a chat-out or a commands edge drawn,
+or so wired, starts a dry run: its rhombus hollow and its part from the rhombus to the connector
+greyed and dashed, its panel's **Dry-run / Send for real** switch setting `dryRun`. All of these are
+changes of the draft, listed in the review (a stop cleared as "Stops cleared") and made by Apply. A
+connector is drawn as two cards (`cards.ts`, bot-os.md D60), one node in the graph all the same (a
+service connector, with no chat, D148, as one card, as any other node): its **in** card
+(`telegram-user · in`) at the left, with its chat-in output and its other ports, and its **out**
+card (`telegram-user · out`) in a column of its own at the right, with its chat-out input, where the
+senders' edges end. Each card is placed on its own; selecting either selects the node and opens its
+panel (the other card shows itself selected too); removing it removes both, after a confirmation
+that names them. The split lives in the editor's view alone: the graph file holds one node. Each
+edge has a rhombus at its midpoint in its port type's colour (`PortEdge.tsx`, React Flow's
+`EdgeLabelRenderer`), a button named after the edge (`edge irc.chat → dice.channel`) that selects it
+and opens its panel, by a click or the keyboard. Its review shows the diff and two actions: Apply,
+`PUT /graph/file`, then `POST /plugins/<id>/clear-stop` for each stop cleared, then `POST /restart`
+(none if the core refuses the graph, which the review says, nor if the saved graph is what runs
+already and no stop was cleared), and Revert, the draft back to the saved graph; a banner offers
+Apply (`POST /restart`) when the saved file differs from what runs (`differs`). After a restart the
+page waits on `GET /session` for the new process (another `boot` id), and comes back to the page,
+still logged in. One or several running nodes selected can be killed, each by
+`POST /plugins/<id>/kill`: stopped, until their stops are cleared. Its **Text** tab shows the draft
+printed (the check's `text`), read-only, with a copy button (`#/graph-text` opens it), and its
+**Costs** tab the nodes by cost. The rollback is not the editor's: it is the **History** page's
+(`#/admin`, once Admin; `#/graph-history` leads there too), the one thing that page keeps, having no
+node (bot-os.md D111), which lists the versions newest first (time, summary, start, the last that
+ran marked "last good"), shows one opened in two tabs, **Changes** (the review's diff from the saved
+graph to it) and **As text** (the line diff), and rolls back to it after a confirmation repeating
+the diff, then restarts as Apply does.
 
 **A script node** (bot-os.md D76, D78, §5) has its ports in a form in its panel (its events inputs,
 their namespace picked in a list of those offered or typed, a new one with none until picked, its

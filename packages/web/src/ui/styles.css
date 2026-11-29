@@ -1,12 +1,124 @@
+/*
+ * The tokens. The graph editor's (docs/design/tokens.css, bot-os.md D181) are the app's: its canvas,
+ * surfaces, lines, ink, accent and state colours, and each card kind's colour family (--kind-<kind>-*),
+ * with the grey (a node that does nothing), red (stopped or failed) and green families. Light by
+ * default, dark under prefers-color-scheme.
+ */
 :root {
   --bg: #fafaf9;
   --fg: #1c1917;
-  --muted: #78716c;
-  --line: #e7e5e4;
+  --muted: #6b6560;
+  --line: #e4e0db;
   --accent: #2563eb;
   --ok: #15803d;
   --warn: #b45309;
   --bad: #b91c1c;
+  --canvas: #f4f3f1;
+  --dot: #d6d1cb;
+  --surface: #ffffff;
+  --surface2: #f3f2ef;
+  --line2: #cdc7c0;
+  --accent-fg: #ffffff;
+  --accent-soft: #e8effd;
+  --warn-ink: #8a5a00;
+  --warn-soft: #fff4e5;
+  --bad-soft: #fdecec;
+  --draft: #475569;
+  --draft-soft: #eef1f5;
+  --events: #d35f00;
+  --wire: #8f8780;
+  --ann: #1c1917;
+  --ann-fg: #ffffff;
+  --kind-attention-band: #305eb7;
+  --kind-attention-body: #d6e9ff;
+  --kind-attention-edge: #214487;
+  --kind-attention-ink: #1e3a71;
+  --kind-attention-im: #3d5279;
+  --kind-attention-scr: #f6faff;
+  --kind-attention-rim: #214487;
+  --kind-attention-art: #305eb7;
+  --kind-attention-port: #305eb7;
+  --kind-chat-band: #00787a;
+  --kind-chat-body: #c8f1f1;
+  --kind-chat-edge: #005759;
+  --kind-chat-ink: #004a4b;
+  --kind-chat-im: #235d5d;
+  --kind-chat-scr: #f3fcfc;
+  --kind-chat-rim: #005759;
+  --kind-chat-art: #00787a;
+  --kind-chat-port: #00787a;
+  --kind-ai-band: #724aab;
+  --kind-ai-body: #ede1ff;
+  --kind-ai-edge: #53347e;
+  --kind-ai-ink: #462e69;
+  --kind-ai-im: #584974;
+  --kind-ai-scr: #fbf8ff;
+  --kind-ai-rim: #53347e;
+  --kind-ai-art: #724aab;
+  --kind-ai-port: #724aab;
+  --kind-parser-band: #447045;
+  --kind-parser-body: #ddeddd;
+  --kind-parser-edge: #305131;
+  --kind-parser-ink: #2a452b;
+  --kind-parser-im: #455846;
+  --kind-parser-scr: #f7fbf7;
+  --kind-parser-rim: #305131;
+  --kind-parser-art: #447045;
+  --kind-parser-port: #447045;
+  --kind-state-band: #446881;
+  --kind-state-body: #ddeaf4;
+  --kind-state-edge: #304b5e;
+  --kind-state-ink: #2a404f;
+  --kind-state-im: #465560;
+  --kind-state-scr: #f7fbfd;
+  --kind-state-rim: #304b5e;
+  --kind-state-art: #446881;
+  --kind-state-port: #446881;
+  --kind-actor-band: #9e366f;
+  --kind-actor-body: #ffdbed;
+  --kind-actor-edge: #742651;
+  --kind-actor-ink: #622344;
+  --kind-actor-im: #704258;
+  --kind-actor-scr: #fff7fb;
+  --kind-actor-rim: #742651;
+  --kind-actor-art: #9e366f;
+  --kind-actor-port: #9e366f;
+  --kind-view-band: #6b6157;
+  --kind-view-body: #ebe7e3;
+  --kind-view-edge: #4e463e;
+  --kind-view-ink: #423c35;
+  --kind-view-im: #56524d;
+  --kind-view-scr: #fbfaf9;
+  --kind-view-rim: #4e463e;
+  --kind-view-art: #6b6157;
+  --kind-view-port: #6b6157;
+  --grey-band: #78716c;
+  --grey-body: #efedea;
+  --grey-edge: #57534e;
+  --grey-ink: #44403c;
+  --grey-im: #5f5954;
+  --grey-scr: #faf9f7;
+  --grey-rim: #a8a29e;
+  --grey-art: #a8a29e;
+  --grey-port: #78716c;
+  --red-band: #a83634;
+  --red-body: #ffdcd7;
+  --red-edge: #7c2524;
+  --red-ink: #682321;
+  --red-im: #74433f;
+  --red-scr: #fff7f6;
+  --red-rim: #7c2524;
+  --red-art: #a83634;
+  --red-port: #a83634;
+  --go-band: #00792f;
+  --go-body: #d1f2d7;
+  --go-edge: #005820;
+  --go-ink: #004b1e;
+  --go-im: #345d3e;
+  --go-scr: #f5fdf6;
+  --go-rim: #005820;
+  --go-art: #00792f;
+  --go-port: #00792f;
   /* A chart's series (D174), in order. */
   --chart-1: #2563eb;
   --chart-2: #f59e0b;
@@ -24,13 +136,119 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #1c1917;
-    --fg: #f5f5f4;
-    --muted: #a8a29e;
-    --line: #44403c;
-    --accent: #60a5fa;
+    --fg: #f2f0ed;
+    --muted: #a39d97;
+    --line: #34312e;
+    --accent: #6ea8fe;
     --ok: #4ade80;
-    --warn: #fbbf24;
-    --bad: #f87171;
+    --warn: #f0b43c;
+    --bad: #f47171;
+    --canvas: #121110;
+    --dot: #2e2b28;
+    --surface: #1f1d1b;
+    --surface2: #282624;
+    --line2: #4a4541;
+    --accent-fg: #0b1220;
+    --accent-soft: #1c2a42;
+    --warn-ink: #f0b43c;
+    --warn-soft: #3a2c12;
+    --bad-soft: #3d1f1f;
+    --draft: #94a3b8;
+    --draft-soft: #252a31;
+    --events: #f67f2f;
+    --wire: #7a736c;
+    --ann: #f2f0ed;
+    --ann-fg: #121110;
+    --kind-attention-band: #335aa6;
+    --kind-attention-body: #1d2d4c;
+    --kind-attention-edge: #09152c;
+    --kind-attention-ink: #b1d2ff;
+    --kind-attention-im: #9cb2d8;
+    --kind-attention-scr: #121a2b;
+    --kind-attention-rim: #335aa6;
+    --kind-attention-art: #b1d2ff;
+    --kind-attention-port: #77a4f6;
+    --kind-chat-band: #007071;
+    --kind-chat-body: #003636;
+    --kind-chat-edge: #001c1c;
+    --kind-chat-ink: #94e1e0;
+    --kind-chat-im: #8bbcbb;
+    --kind-chat-scr: #071f1f;
+    --kind-chat-rim: #007071;
+    --kind-chat-art: #94e1e0;
+    --kind-chat-port: #35baba;
+    --kind-ai-band: #6a499b;
+    --kind-ai-body: #332647;
+    --kind-ai-edge: #1a1029;
+    --kind-ai-ink: #dac4ff;
+    --kind-ai-im: #b7a9d2;
+    --kind-ai-scr: #1d1728;
+    --kind-ai-rim: #6a499b;
+    --kind-ai-art: #dac4ff;
+    --kind-ai-port: #b191ea;
+    --kind-parser-band: #436844;
+    --kind-parser-body: #233224;
+    --kind-parser-edge: #0e190e;
+    --kind-parser-ink: #bedabd;
+    --kind-parser-im: #a5b7a4;
+    --kind-parser-scr: #151d15;
+    --kind-parser-rim: #436844;
+    --kind-parser-art: #bedabd;
+    --kind-parser-port: #89b189;
+    --kind-state-band: #446277;
+    --kind-state-body: #233038;
+    --kind-state-edge: #0e171e;
+    --kind-state-ink: #bed5e6;
+    --kind-state-im: #a5b3be;
+    --kind-state-scr: #151c20;
+    --kind-state-rim: #446277;
+    --kind-state-art: #bed5e6;
+    --kind-state-port: #89a9c1;
+    --kind-actor-band: #913968;
+    --kind-actor-body: #442032;
+    --kind-actor-edge: #260b19;
+    --kind-actor-ink: #ffb9d9;
+    --kind-actor-im: #d0a2b6;
+    --kind-actor-scr: #27141d;
+    --kind-actor-rim: #913968;
+    --kind-actor-art: #ffb9d9;
+    --kind-actor-port: #e181b0;
+    --kind-view-band: #645c53;
+    --kind-view-body: #312d29;
+    --kind-view-edge: #181613;
+    --kind-view-ink: #d6d0c8;
+    --kind-view-im: #b5b0ab;
+    --kind-view-scr: #1c1a18;
+    --kind-view-rim: #645c53;
+    --kind-view-art: #d6d0c8;
+    --kind-view-port: #aca399;
+    --grey-band: #57534e;
+    --grey-body: #262422;
+    --grey-edge: #141312;
+    --grey-ink: #d6d3d1;
+    --grey-im: #a8a29e;
+    --grey-scr: #1c1a19;
+    --grey-rim: #57534e;
+    --grey-art: #a8a29e;
+    --grey-port: #a8a29e;
+    --red-band: #9a3936;
+    --red-body: #47211e;
+    --red-edge: #290b0a;
+    --red-ink: #ffbab3;
+    --red-im: #d5a39e;
+    --red-scr: #291412;
+    --red-rim: #9a3936;
+    --red-art: #ffbab3;
+    --red-port: #eb827b;
+    --go-band: #067132;
+    --go-body: #14361d;
+    --go-edge: #021c09;
+    --go-ink: #a7e2b2;
+    --go-im: #97bc9d;
+    --go-scr: #0e1f12;
+    --go-rim: #067132;
+    --go-art: #a7e2b2;
+    --go-port: #62bb78;
     --chart-1: #60a5fa;
     --chart-2: #fbbf24;
     --chart-3: #34d399;
@@ -759,81 +977,189 @@ main.wide > .page {
 }
 
 /*
- * A node's card (PluginNode.tsx). Its kind (D179) tints it and colours its icon, low in chroma
- * beside the ports' colours: a hue per kind, its ink at 3:1 or more on its chip. Two type steps, the
- * title's and the rest's. Its state (D64) is drawn over its kind, the check's marks (D89) around it.
+ * A node's card (PluginNode.tsx; docs/design/graph-editor.md §3–§4, bot-os.md D181): drawn whole in
+ * its kind's colour family, which it sets as --k-* and draws with alone, grey for a kind with none.
+ * Its state is drawn over its kind (D64): grey and dashed for a node that does nothing, a red band
+ * and border for one stopped or failed; the draft's changes and the check's marks (D89) ring it,
+ * dashed, apart from its edge; selected, a solid ring, which wins.
  */
 .plugin-node {
-  --kind-h: 0;
-  --kind-c: 0;
-  --kind-l: 0.5;
-  --kind: oklch(var(--kind-l) var(--kind-c) var(--kind-h));
-  --card-muted: color-mix(in oklab, var(--fg) 68%, var(--bg));
+  --k-band: var(--grey-band);
+  --k-body: var(--grey-body);
+  --k-edge: var(--grey-edge);
+  --k-ink: var(--grey-ink);
+  --k-im: var(--grey-im);
+  --k-scr: var(--grey-scr);
+  --k-rim: var(--grey-rim);
+  --k-art: var(--grey-art);
+  --k-port: var(--grey-port);
+  --k-value: var(--fg);
   position: relative;
-  width: 220px;
+  width: 264px;
   box-sizing: border-box;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: color-mix(in oklab, var(--kind) 5%, var(--bg));
-  color: var(--fg);
-  font-size: 0.8125rem;
+  border: 2px solid var(--k-rim);
+  border-radius: 16px;
+  background: var(--k-body);
+  color: var(--k-ink);
+  box-shadow:
+    0 4px 0 var(--k-edge),
+    0 8px 18px rgb(0 0 0 / 16%);
+  font-size: 13px;
   line-height: 1.35;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-color-scheme: dark) {
   .plugin-node {
-    --kind-l: 0.78;
+    --k-value: var(--k-ink);
   }
 }
 
-.plugin-node.kind-chat {
-  --kind-h: 250;
-  --kind-c: 0.1;
+.plugin-node.kind-attention {
+  --k-band: var(--kind-attention-band);
+  --k-body: var(--kind-attention-body);
+  --k-edge: var(--kind-attention-edge);
+  --k-ink: var(--kind-attention-ink);
+  --k-im: var(--kind-attention-im);
+  --k-scr: var(--kind-attention-scr);
+  --k-rim: var(--kind-attention-rim);
+  --k-art: var(--kind-attention-art);
+  --k-port: var(--kind-attention-port);
 }
 
-.plugin-node.kind-service {
-  --kind-h: 205;
-  --kind-c: 0.1;
+.plugin-node.kind-chat {
+  --k-band: var(--kind-chat-band);
+  --k-body: var(--kind-chat-body);
+  --k-edge: var(--kind-chat-edge);
+  --k-ink: var(--kind-chat-ink);
+  --k-im: var(--kind-chat-im);
+  --k-scr: var(--kind-chat-scr);
+  --k-rim: var(--kind-chat-rim);
+  --k-art: var(--kind-chat-art);
+  --k-port: var(--kind-chat-port);
+}
+
+.plugin-node.kind-ai {
+  --k-band: var(--kind-ai-band);
+  --k-body: var(--kind-ai-body);
+  --k-edge: var(--kind-ai-edge);
+  --k-ink: var(--kind-ai-ink);
+  --k-im: var(--kind-ai-im);
+  --k-scr: var(--kind-ai-scr);
+  --k-rim: var(--kind-ai-rim);
+  --k-art: var(--kind-ai-art);
+  --k-port: var(--kind-ai-port);
 }
 
 .plugin-node.kind-parser {
-  --kind-h: 295;
-  --kind-c: 0.1;
-}
-
-.plugin-node.kind-actor {
-  --kind-h: 340;
-  --kind-c: 0.1;
+  --k-band: var(--kind-parser-band);
+  --k-body: var(--kind-parser-body);
+  --k-edge: var(--kind-parser-edge);
+  --k-ink: var(--kind-parser-ink);
+  --k-im: var(--kind-parser-im);
+  --k-scr: var(--kind-parser-scr);
+  --k-rim: var(--kind-parser-rim);
+  --k-art: var(--kind-parser-art);
+  --k-port: var(--kind-parser-port);
 }
 
 .plugin-node.kind-state {
-  --kind-h: 165;
-  --kind-c: 0.1;
+  --k-band: var(--kind-state-band);
+  --k-body: var(--kind-state-body);
+  --k-edge: var(--kind-state-edge);
+  --k-ink: var(--kind-state-ink);
+  --k-im: var(--kind-state-im);
+  --k-scr: var(--kind-state-scr);
+  --k-rim: var(--kind-state-rim);
+  --k-art: var(--kind-state-art);
+  --k-port: var(--kind-state-port);
 }
 
-.plugin-node.kind-agent {
-  --kind-h: 95;
-  --kind-c: 0.1;
-}
-
-.plugin-node.kind-simulator {
-  --kind-h: 20;
-  --kind-c: 0.1;
+.plugin-node.kind-actor {
+  --k-band: var(--kind-actor-band);
+  --k-body: var(--kind-actor-body);
+  --k-edge: var(--kind-actor-edge);
+  --k-ink: var(--kind-actor-ink);
+  --k-im: var(--kind-actor-im);
+  --k-scr: var(--kind-actor-scr);
+  --k-rim: var(--kind-actor-rim);
+  --k-art: var(--kind-actor-art);
+  --k-port: var(--kind-actor-port);
 }
 
 .plugin-node.kind-view {
-  --kind-h: 130;
-  --kind-c: 0.1;
+  --k-band: var(--kind-view-band);
+  --k-body: var(--kind-view-body);
+  --k-edge: var(--kind-view-edge);
+  --k-ink: var(--kind-view-ink);
+  --k-im: var(--kind-view-im);
+  --k-scr: var(--kind-view-scr);
+  --k-rim: var(--kind-view-rim);
+  --k-art: var(--kind-view-art);
+  --k-port: var(--kind-view-port);
 }
 
-.plugin-node.kind-attention {
-  --kind-h: 55;
-  --kind-c: 0.1;
+/* A node that does nothing (disabled, or inactive): grey, its border dashed, its art faded. */
+.plugin-node.look-grey {
+  --k-band: var(--grey-band);
+  --k-body: var(--grey-body);
+  --k-edge: var(--grey-edge);
+  --k-ink: var(--grey-ink);
+  --k-im: var(--grey-im);
+  --k-scr: var(--grey-scr);
+  --k-rim: var(--grey-rim);
+  --k-art: var(--grey-art);
+  --k-port: var(--grey-port);
+  --k-value: var(--grey-im);
+  border-style: dashed;
 }
 
+.plugin-node.look-grey .art {
+  opacity: 0.55;
+}
+
+/* Stopped or failed: a red band, border and art; its kind stays in its body. */
+.plugin-node.look-halted {
+  --k-band: var(--red-band);
+  --k-rim: var(--red-edge);
+  --k-edge: var(--red-edge);
+  --k-art: var(--red-art);
+}
+
+.plugin-node.state-cleared {
+  border-style: dashed;
+}
+
+/* Added, not applied yet: the draft's hatch over the card. */
+.plugin-node.added::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  background: repeating-linear-gradient(135deg, var(--draft-soft) 0 7px, transparent 7px 14px);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* One ring at a time: selected, the check's refusal, its warning, the draft's change. */
 .plugin-node.selected {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--accent);
+  outline-offset: 5px;
+}
+
+.plugin-node.refused {
+  outline: 2.5px dashed var(--bad);
+  outline-offset: 5px;
+}
+
+.plugin-node.warned {
+  outline: 2.5px dashed var(--warn);
+  outline-offset: 5px;
+}
+
+.plugin-node.draft {
+  outline: 2.5px dashed var(--draft);
+  outline-offset: 5px;
 }
 
 .icon {
@@ -841,167 +1167,303 @@ main.wide > .page {
   vertical-align: -0.125em;
 }
 
-/* Its title line: its kind's icon, its id (and side), its plugin, a model's coin. */
-.plugin-node .title-line {
+/* The band: its icon, its id (and side), its plugin, a model's coin, a pill for an exception. */
+.plugin-node .band {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 8px 0 10px;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 7px;
+  border-radius: 13px 13px 0 0;
+  background: var(--k-band);
+  color: #ffffff;
+  box-shadow:
+    inset 0 -2px 0 rgb(0 0 0 / 18%),
+    inset 0 1.5px 0 rgb(255 255 255 / 22%);
+  font-size: 18px;
+}
+
+.plugin-node .band .title {
+  flex: 0 1 auto;
   min-width: 0;
-}
-
-.plugin-node .kind-chip {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 1.375rem;
-  height: 1.375rem;
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--kind) 14%, var(--bg));
-  color: var(--kind);
-  font-size: 0.875rem;
-}
-
-.plugin-node .title {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 0.9375rem;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+}
+
+/* Its plugin takes what its id leaves: the id is cut short only when it fills the band alone. */
+.plugin-node .band .plugin {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.plugin-node .band .side,
+.plugin-node .band .model-cost {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
+  font-size: 15px;
+}
+
+/* A pill: an exception, in its tone. */
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1.5px solid var(--line2);
+  border-radius: 11px;
+  background: var(--surface2);
+  color: var(--muted);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 15%);
+  font-size: 11.5px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.pill .icon {
+  font-size: 13px;
+}
+
+.pill.tone-warn {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+
+.pill.tone-bad {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* The stage: a screen with one readout, and the art. */
+.plugin-node .screen {
+  position: absolute;
+  top: 38px;
+  left: 9px;
+  z-index: 1;
+  width: 162px;
+  height: 62px;
+  box-sizing: border-box;
+  padding: 3px 9px 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  border: 1.5px solid var(--k-rim);
+  border-radius: 10px;
+  background: var(--k-scr);
+  box-shadow: inset 0 2px 0 rgb(0 0 0 / 7%);
+}
+
+.plugin-node .screen.with-bar {
+  padding-bottom: 11px;
+}
+
+.plugin-node.look-halted .screen {
+  border-color: var(--red-band);
+  background-image: repeating-linear-gradient(135deg, var(--bad-soft) 0 6px, transparent 6px 12px);
+}
+
+.plugin-node .screen .caption,
+.plugin-node .screen .line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--k-im);
+  line-height: 1.2;
+}
+
+.plugin-node .screen .caption {
+  font-size: 11px;
   font-weight: 600;
 }
 
-.plugin-node .side {
-  display: inline-flex;
-  flex: none;
-  color: var(--card-muted);
+.plugin-node .screen .line {
+  font-size: 11.5px;
 }
 
-.plugin-node .plugin {
-  flex: 1 1 auto;
-  min-width: 0;
+.plugin-node .screen .value {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--card-muted);
+  color: var(--k-value);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
 }
 
-/* A model connector spends money on each call (D117). */
-.plugin-node .model-cost {
-  display: inline-flex;
-  flex: none;
-  margin-left: auto;
-  font-size: 0.9375rem;
+.plugin-node .screen .value.text {
+  font-size: 18px;
 }
 
-/* Only exceptions are badged. */
-.plugin-node .badges {
+/* Words too long for a line (a stop's reason): two smaller lines. */
+.plugin-node .screen .value.long,
+.plugin-node .screen .value.error {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 13px;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.plugin-node .screen .value.error {
+  color: var(--bad);
+  font-family: ui-monospace, monospace;
+  font-weight: 500;
+}
+
+.plugin-node .screen .value.countdown {
+  font-size: 28px;
+}
+
+.plugin-node .screen.with-line .value.countdown {
+  font-size: 24px;
+}
+
+.plugin-node .screen.with-line.with-bar .value.countdown {
+  font-size: 22px;
+}
+
+/* The check's problem, on the screen's last line. */
+.plugin-node .screen .error,
+.plugin-node .screen .warning {
   display: flex;
-  flex-wrap: wrap;
+  gap: 4px;
   align-items: center;
-  gap: 0.25rem;
-  margin-top: 0.25rem;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
-.plugin-node .badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin: 0;
-  font-size: inherit;
+.plugin-node .screen .warning {
+  color: var(--warn-ink);
 }
 
-.plugin-node .as {
-  color: var(--card-muted);
-}
-
-.plugin-node .state-why,
-.plugin-node .state-summary {
-  margin-top: 0.15rem;
-}
-
-.plugin-node .state-why {
-  color: var(--card-muted);
-}
-
-/* A node's states (D64). Disabled, or inactive for a node it needs that is down: greyed, its kind
-   left grey too, its reason still readable. */
-.plugin-node.state-disabled,
-.plugin-node.state-inactive {
-  --kind-c: 0;
-  border: 1px dashed var(--muted);
-  background: color-mix(in oklab, var(--muted) 8%, var(--bg));
-}
-
-.plugin-node.state-disabled .title,
-.plugin-node.state-disabled .port-name,
-.plugin-node.state-inactive .title,
-.plugin-node.state-inactive .port-name {
-  color: var(--card-muted);
-}
-
-/* Stopped by exception: red stripes, a stop sign, and its reason. */
-.plugin-node.state-stopped {
-  border: 2px solid var(--bad);
-  background: repeating-linear-gradient(
-    -45deg,
-    color-mix(in srgb, var(--bad) 5%, var(--bg)),
-    color-mix(in srgb, var(--bad) 5%, var(--bg)) 8px,
-    color-mix(in srgb, var(--bad) 11%, var(--bg)) 8px,
-    color-mix(in srgb, var(--bad) 11%, var(--bg)) 16px
-  );
-}
-
-.plugin-node.state-stopped .state-why {
+.plugin-node .screen .error {
   color: var(--bad);
 }
 
-/* Its stop cleared in the draft: still stopped until the Apply. */
-.plugin-node.state-stopped.state-cleared {
-  border-style: dashed;
+.plugin-node .screen .bar {
+  position: absolute;
+  right: 9px;
+  bottom: 5px;
+  left: 9px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--k-body);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 20%);
 }
 
-.state-why {
-  color: var(--bad);
+.plugin-node .screen .bar span {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--k-band);
 }
 
-/* Its stop cleared in the draft: still stopped until the Apply. */
-.plugin-node.state-stopped.state-cleared {
-  border-style: dashed;
+.plugin-node .screen .skeleton {
+  display: block;
+  width: 60%;
+  height: 8px;
+  margin: 3px 0;
+  border-radius: 4px;
+  background: var(--line);
 }
 
-.state-why {
+.plugin-node .screen .skeleton.wide {
+  width: 85%;
+  height: 14px;
+}
+
+.plugin-node .art {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--muted);
+  border-radius: 14px;
+  pointer-events: none;
 }
 
-/* A node's line of the state it keeps (D72), from its pins. */
-.state-summary {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
+.plugin-node .art .icon {
+  position: absolute;
+  top: 34px;
+  left: 172px;
+  color: var(--k-art);
+  font-size: 92px;
 }
 
-/* A node's widget (D112): one line on its card, cut short, whole on hover. */
-.widget-line {
-  display: flex;
+/* The tray, where the card's actions go: a fade, no line. */
+.plugin-node .tray {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 44px;
+  border-radius: 0 0 14px 14px;
+  background: linear-gradient(to bottom, transparent, var(--k-scr) 5px);
+  box-shadow: inset 0 3px 3px -3px rgb(0 0 0 / 16%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .plugin-node .tray {
+    background: linear-gradient(to bottom, transparent, var(--k-edge) 5px);
+    box-shadow: inset 0 3px 3px -3px rgb(0 0 0 / 50%);
+    opacity: 0.55;
+  }
+}
+
+/* The tab: what the next Apply will do to it, or that the check blocks it. */
+.plugin-node .tab {
+  position: absolute;
+  top: -14px;
+  left: 12px;
+  z-index: 2;
+  display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  overflow: hidden;
+  gap: 5px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1.5px dashed currentColor;
+  border-radius: 7px;
+  background: var(--draft-soft);
+  color: var(--draft);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 15%);
+  font-size: 11.5px;
+  font-weight: 750;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
-.widget-line span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.plugin-node .tab .icon {
+  font-size: 13px;
 }
 
-.widget-line progress {
-  flex: 0 0 3rem;
-  height: 0.5rem;
+.plugin-node .tab.tone-bad {
+  background: var(--bad-soft);
+  color: var(--bad);
 }
 
 /* A node's page (D112): its sections, each a read's value drawn as its plugin declares. */
@@ -1181,13 +1643,6 @@ ul.problems {
   padding-left: 1.2rem;
 }
 
-/* The check's marks (D89), around the card and apart from its state: a ring, a gap from its edge. */
-.plugin-node.refused {
-  box-shadow:
-    0 0 0 3px var(--bg),
-    0 0 0 5px var(--bad);
-}
-
 .react-flow__handle.port.refused {
   outline: 2px solid var(--bad);
   outline-offset: 2px;
@@ -1341,12 +1796,6 @@ button.plugin:hover {
   padding: 1rem 1.5rem;
   background: var(--bg);
   border-radius: 6px;
-}
-
-.plugin-node .head .error {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 section.drop {
@@ -2097,19 +2546,6 @@ svg.chat-kind {
 ul.warnings {
   color: var(--warn);
   padding-left: 1.2rem;
-}
-
-.plugin-node.warned {
-  box-shadow:
-    0 0 0 3px var(--bg),
-    0 0 0 5px var(--warn);
-}
-
-.plugin-node .head .warning {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: normal;
 }
 
 .react-flow__handle.port.warned {

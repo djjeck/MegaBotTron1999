@@ -30,11 +30,18 @@ describe('GraphPage', () => {
     fakeCore();
     const { container } = render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const actor = await screen.findByLabelText('node actor-a', {}, slow);
-    // Its plugin named, and its kind drawn by its icon (D179).
-    expect(within(actor).getByText('actor').className).toBe('plugin');
-    expect(within(actor).getByRole('img', { name: 'actor' })).toBeDefined();
+    // Its plugin named, and its kind drawn in its colour, said in words (D179, D181).
+    expect(actor.querySelector('.plugin')?.textContent).toBe('actor');
+    expect(actor.className).toContain('kind-actor');
+    expect(
+      within(actor)
+        .getAllByText('actor')
+        .map((e) => e.className)
+    ).toContain('visually-hidden');
+    // Running: no pill, said to a screen reader alone (D180).
     await waitFor(() => expect(within(actor).getByText('running')).toBeDefined(), slow);
-    expect(actor.className).not.toContain('state-');
+    expect(actor.className).toContain('state-running');
+    expect(actor.querySelector('.pill')).toBeNull();
     const parser = screen.getByLabelText('node parser');
     expect(within(parser).getByText('drift 1/2')).toBeDefined();
     // Each port in its type's shape and colour, inputs left and outputs right.
@@ -120,12 +127,17 @@ describe('GraphPage', () => {
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const parser = await screen.findByLabelText('node parser', {}, slow);
     await waitFor(() => expect(parser.className).toContain('state-stopped'), slow);
-    expect(within(parser).getByRole('img', { name: 'a stop' })).toBeDefined();
+    expect(parser.className).toContain('look-halted');
+    expect(within(parser).getByText('Stopped').className).toBe('pill tone-bad');
+    expect(within(parser).getByText('Drift stop')).toBeDefined();
     expect(within(parser).getByText('drift on parser')).toBeDefined();
     const actor = screen.getByLabelText('node actor-a');
     expect(actor.className).toContain('state-inactive');
+    expect(actor.className).toContain('look-grey');
     expect(actor.getAttribute('aria-disabled')).toBe('true');
-    expect(within(actor).getByText('needs parser (stopped)')).toBeDefined();
+    // The node it waits on, and why.
+    expect(within(actor).getByText('Waiting on').nextElementSibling?.textContent).toBe('parser');
+    expect(within(actor).getByText('parser is stopped')).toBeDefined();
     const edge = screen.getByRole('button', { name: 'edge actor-a.chat → chat.chat' });
     expect(edge.className).toContain('dry-run');
     expect(screen.getByTestId('dry run actor-a.chat → chat.chat')).toBeDefined();
@@ -147,15 +159,14 @@ describe('GraphPage', () => {
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const off = await screen.findByLabelText('node actor-a', {}, slow);
     await waitFor(() => expect(off.className).toContain('state-disabled'), slow);
-    expect(within(off).getByText('disabled')).toBeDefined();
-    expect(within(off).queryByText('from the next Apply')).toBeNull();
+    expect(within(off).getByText('Disabled')).toBeDefined();
+    expect(off.querySelector('.tab')).toBeNull();
     // Enabled in the draft: so drawn, until the Apply.
     fireEvent.click(off);
     const details = await screen.findByLabelText('details of actor-a');
     fireEvent.click(within(details).getByRole('switch', { name: 'enabled' }));
-    await waitFor(() => expect(off.className).not.toContain('state-disabled'));
-    expect(within(off).getByText('enabled')).toBeDefined();
-    expect(within(off).getByText('disabled until the next Apply')).toBeDefined();
+    await waitFor(() => expect(off.className).toContain('state-enabling'));
+    expect(within(off).getByText('Enables on Apply')).toBeDefined();
   });
 
   it('shows an events edge’s payloads: on its rhombus, in its panel and its node’s (#3)', async () => {
@@ -329,7 +340,8 @@ describe('GraphPage', () => {
     // Drawn stopped: red tones, a warning icon, and why.
     const actor = screen.getByLabelText('node actor-a');
     await waitFor(() => expect(actor.className).toContain('state-stopped'));
-    expect(within(actor).getByRole('img', { name: 'a stop' })).toBeDefined();
+    expect(within(actor).getByText('Stopped')).toBeDefined();
+    expect(within(actor).getByText('Stopped by the owner')).toBeDefined();
     expect(within(actor).getByText('killed by the owner')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Kill selected (1)' })).toBeDefined();
     // Its stop cleared in its details: a change of the draft, reviewed, then applied.

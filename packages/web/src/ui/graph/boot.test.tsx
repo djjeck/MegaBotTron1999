@@ -9,7 +9,7 @@ import { fakeCore } from '#test/fake-core.ts';
 import { status } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { GraphPage } from './GraphPage.tsx';
-import { stateOf } from './PluginNode.tsx';
+import { cardState } from './readout.ts';
 
 let restore: () => void;
 beforeEach(() => {
@@ -36,20 +36,24 @@ const booting = (phase: 'loading' | 'started', parser: Partial<PluginControl>): 
 describe('a node’s state as the plugins load (D143)', () => {
   it('draws loading, and failed to load with why', () => {
     const live = status().plugins[0] as PluginControl;
-    expect(stateOf({ ...live, state: 'loading' }, false)).toEqual({
-      look: 'loading',
-      badge: 'loading',
-      why: 'its plugin is loading',
+    expect(cardState({ ...live, state: 'loading' }, false)).toEqual({
+      name: 'loading',
+      look: 'kind',
+      pill: { text: 'Loading', tone: 'neutral', icon: 'spin' },
+      loading: true,
+      word: 'loading',
     });
-    expect(stateOf({ ...live, state: 'unloaded', reason: 'module dice failed' }, false)).toEqual({
-      look: 'failed',
-      badge: 'failed to load',
-      why: 'module dice failed',
+    expect(
+      cardState({ ...live, state: 'unloaded', reason: 'module dice failed' }, false)
+    ).toMatchObject({
+      name: 'failed',
+      look: 'halted',
+      lead: 'refused',
+      pill: { text: 'Failed', tone: 'bad' },
+      screen: { caption: 'Failed to load', value: 'module dice failed', as: 'error' },
+      word: 'failed to load',
     });
-    expect(stateOf({ ...live, state: 'unloaded' }, false)).toEqual({
-      look: 'failed',
-      badge: 'failed to load',
-    });
+    expect(cardState({ ...live, state: 'unloaded' }, false).screen?.value).toBe('no reason given');
   });
 
   it('says the plugins load, then names what failed to load on its node and in its panel', async () => {
@@ -72,7 +76,7 @@ describe('a node’s state as the plugins load (D143)', () => {
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     expect(await screen.findByText('Loading the plugins…', {}, slow)).toBeDefined();
     const card = await screen.findByLabelText('node parser', {}, slow);
-    expect(within(card).getByText('loading')).toBeDefined();
+    expect(within(card).getByText('Loading')).toBeDefined();
     const available = api.calls.filter((c) => c.startsWith('GET /available')).length;
     const checks = api.calls.filter((c) => c.startsWith('POST /graph/check')).length;
     phase = 'started';
@@ -84,12 +88,12 @@ describe('a node’s state as the plugins load (D143)', () => {
       '#/modules'
     );
     const failed = await within(screen.getByLabelText('node parser')).findByText(
-      'failed to load',
+      'Failed to load',
       {},
       slow
     );
-    expect(failed.getAttribute('title')).toContain('module dice failed');
-    expect(failed.className).toBe('badge failed-to-load');
+    expect(failed.className).toBe('caption');
+    expect(failed.nextElementSibling?.textContent).toContain('module dice failed');
     fireEvent.click(screen.getByLabelText('node parser'));
     const why = await screen.findByLabelText('why parser did not load', {}, slow);
     expect(why.textContent).toContain(`module dice: ${FAILURE.error}`);
