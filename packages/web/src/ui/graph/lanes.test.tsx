@@ -384,7 +384,7 @@ describe('the graph editor’s lanes', () => {
       expect(core.checked.at(-1)?.nodes.find((n) => n.id === 'actor-a')?.group).toBe('Players')
     );
     expect(await screen.findByRole('group', { name: 'lane Players' }, slow)).toBeDefined();
-    expect(screen.getByText('Changes not applied')).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Apply \d+ changes?$/u })).toBeDefined();
     // Moved into the draft's other group, then the new group's Set button, then none.
     fireEvent.change(group, { target: { value: 'Game' } });
     await waitFor(() =>
@@ -402,7 +402,7 @@ describe('the graph editor’s lanes', () => {
       expect(core.checked.at(-1)?.nodes.find((n) => n.id === 'actor-a')).not.toHaveProperty('group')
     );
     // Back to the saved graph: nothing to apply.
-    expect(screen.queryByText('Changes not applied')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Apply \d+ changes?$/u })).toBeNull();
     // A connector's panel says its group is ignored by the drawing.
     fireEvent.click(screen.getByLabelText('node chat · in'));
     const chat = await screen.findByLabelText('details of chat');

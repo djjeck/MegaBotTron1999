@@ -57,8 +57,8 @@ describe('the graph editor', () => {
     expect(screen.getByLabelText('node irc-main · in').className).toContain('selected');
     expect(screen.queryByRole('region', { name: 'first step' })).toBeNull();
     // Reviewed: the diff the core gives, then applied: saved, and restarted at once.
-    expect(screen.getByText('Changes not applied')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(screen.getByRole('button', { name: /^Apply \d+ changes?$/u })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     const review = await screen.findByRole('dialog', { name: 'review changes' });
     await waitFor(() => expect(within(review).getByText('irc-main')).toBeDefined());
     expect(within(review).getByRole('heading', { name: 'Nodes added' })).toBeDefined();
@@ -280,7 +280,7 @@ describe('the graph editor', () => {
       'refused: node actor-a: input port parser (interface of parser) is not bound'
     );
     expect(screen.getByLabelText('node parser').className).toContain('refused');
-    expect(screen.getByText('5 problems')).toBeDefined();
+    expect(screen.getByText(/^5 refusals block Apply$/u)).toBeDefined();
     expect(
       within(screen.getByLabelText('other problems')).getByText('graph: version: expected 1')
     ).toBeDefined();
@@ -431,16 +431,16 @@ describe('the graph editor', () => {
     await waitFor(() => expect(screen.queryByLabelText('node actor-a')).toBeNull());
     await waitFor(() => expect(core.checked.at(-1)?.edges).toEqual([]));
     // Reverted, once confirmed: the saved graph back. Closing the review keeps the draft.
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     let review = await screen.findByRole('dialog', { name: 'review changes' });
     fireEvent.click(within(review).getByRole('button', { name: 'Close, keeping the changes' }));
     expect(screen.queryByRole('dialog', { name: 'review changes' })).toBeNull();
     expect(screen.queryByLabelText('node actor-a')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     review = await screen.findByRole('dialog', { name: 'review changes' });
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'review changes' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     review = await screen.findByRole('dialog', { name: 'review changes' });
     confirm.mockReturnValue(false);
     fireEvent.click(within(review).getByRole('button', { name: 'Revert' }));
@@ -452,7 +452,7 @@ describe('the graph editor', () => {
     fireEvent.click(within(review).getByRole('button', { name: 'Revert' }));
     expect(await screen.findByLabelText('node actor-a', {}, slow)).toBeDefined();
     expect(screen.getByText('Reverted to the graph saved.')).toBeDefined();
-    expect(screen.queryByText('Changes not applied')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Apply \d+ changes?$/u })).toBeNull();
     // No rollback here: it is the admin page's, with the history.
     expect(screen.queryByRole('button', { name: 'Roll back' })).toBeNull();
   });
@@ -548,7 +548,7 @@ describe('the graph editor', () => {
     ).toBeDefined();
     // A change reviewed: the warnings said, and Apply offered; the save takes it.
     fireEvent.click(within(details).getByRole('switch', { name: 'enabled' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply \d+ changes?$/u }));
     const review = await screen.findByRole('dialog', { name: 'review changes' });
     expect(within(review).getByText('Warnings: it applies all the same')).toBeDefined();
     expect(within(within(review).getByLabelText('warnings')).getByText(text)).toBeDefined();
@@ -585,7 +585,7 @@ describe('the graph editor', () => {
     // The check refuses the draft: Apply is not offered, and the review says why.
     await remove('parser');
     await remove('actor-a');
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     const review = await screen.findByRole('dialog', { name: 'review changes' });
     await waitFor(() => expect(within(review).getByText('node chat: alone')).toBeDefined());
     expect(
@@ -605,7 +605,7 @@ describe('the graph editor', () => {
     ];
     fireEvent.click(within(review).getByRole('button', { name: 'Revert' }));
     await remove('parser');
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     const again = await screen.findByRole('dialog', { name: 'review changes' });
     core.api.routes['PUT /graph/file'] = [
       400,
@@ -765,7 +765,7 @@ describe('the graph editor', () => {
     expect(within(details).queryByText('default')).toBeNull();
     // Opened only: nothing to review.
     await waitFor(() => expect(core.checked.length).toBeGreaterThan(0));
-    expect(screen.queryByText('Changes not applied')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Apply \d+ changes?$/u })).toBeNull();
     expect(core.checked.at(-1)?.nodes[0]?.config).toEqual(core.file?.nodes[0]?.config);
   });
 

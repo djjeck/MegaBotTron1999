@@ -153,8 +153,11 @@ function needOf(
   return undefined;
 }
 
-/** Its health's bucket: running, needs the owner, stopped (or failed), off, or a pending change. */
-function bucketOf(m: DeckMember): keyof Deck['health'] {
+/**
+ * Its health's bucket: running, needs the owner, stopped (or failed), off, or a pending change; the
+ * legend's state filter reads it too.
+ */
+export function bucketOf(m: DeckMember): keyof Deck['health'] {
   if (m.state.look === 'halted') return 'stopped';
   if (m.state.look === 'grey') return 'off';
   if (m.problems.length > 0 || m.warnings.length > 0 || m.login) return 'needs';

@@ -57,16 +57,7 @@
  * lane's label zooms to it; resting on a node or a lane's label dims what it does not reach.
  */
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react';
-import {
-  Background,
-  Controls,
-  MiniMap,
-  Panel,
-  ReactFlow,
-  useEdgesState,
-  useNodesState,
-} from '@xyflow/react';
-import type { CSSProperties } from 'react';
+import { Background, Panel, ReactFlow, useEdgesState, useNodesState } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AccountControl,
@@ -92,9 +83,10 @@ import { AddNode } from './AddNode.tsx';
 import type { CardActions } from './card-actions.ts';
 import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
+import { FindNode, Legend, ZoomControls } from './Chrome.tsx';
 import { CostTable, ranking } from './Costs.tsx';
 import type { Deck } from './deck.ts';
-import { DECK_WIDTH, deckHeight, deckOf, deckPortId, memberOf } from './deck.ts';
+import { bucketOf, DECK_WIDTH, deckHeight, deckOf, deckPortId, memberOf } from './deck.ts';
 import type { DeckNodeType, StubNodeData, StubNodeType } from './DeckNode.tsx';
 import { DeckNode, StubNode } from './DeckNode.tsx';
 import { withDefaults } from './defaults.ts';
@@ -127,10 +119,12 @@ import {
 } from './draft.ts';
 import { DraggedEdge } from './DraggedEdge.tsx';
 import { EdgeDetails } from './EdgeDetails.tsx';
+import type { Filter, FilterKind } from './filter.ts';
+import { filterCount, hiddenBy, NO_FILTER } from './filter.ts';
 import { TextView } from './GraphText.tsx';
 import { Icon } from './Icon.tsx';
 import type { CardKind } from './kinds.ts';
-import { kindOf } from './kinds.ts';
+import { KIND_INFO, kindOf } from './kinds.ts';
 import type { LaneNodeType } from './LaneNode.tsx';
 import { LaneNode } from './LaneNode.tsx';
 import type { Hover } from './lanes.ts';
@@ -167,6 +161,9 @@ import { keepSame } from './stable.ts';
 import type { TrayDo } from './tray.ts';
 import { ZoomScale } from './ZoomScale.tsx';
 import '@xyflow/react/dist/style.css';
+
+/** Where this browser keeps the legend open or closed. */
+const LEGEND_KEY = 'mbt.graph.legend';
 
 const NODE_TYPES = { plugin: PluginNode, lane: LaneNode, deck: DeckNode, stub: StubNode };
 
@@ -221,19 +218,6 @@ const CHECK_AFTER_MS = 300;
 /** The side sheets, each opened by its tab on the map's right edge; a route may open one. */
 export const SHEETS = ['text', 'costs'] as const;
 export type Sheet = (typeof SHEETS)[number];
-
-/** A port's disc in the legend, in a tone's colour: an events one with its bolt, an optional one hollow. */
-function Sample(props: { tone: PortTone; optional?: boolean }) {
-  return (
-    <span
-      className={`port-sample${props.optional === true ? ' optional' : ''}`}
-      style={{ '--port': toneColour(props.tone) } as CSSProperties}
-      aria-hidden="true"
-    >
-      {props.tone === 'events' ? <Icon name="p-events" duo={1} stroke={2.6} /> : null}
-    </span>
-  );
-}
 
 export function GraphPage({
   loggedOut,
@@ -297,6 +281,23 @@ export function GraphPage({
   /** The lanes collapsed into decks, kept per browser, and the lane drilled into (D181, §8). */
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
   const [drilled, setDrilled] = useState<string>();
+  /** The legend's filter (D181, §9): kinds hidden, states shown alone; the legend open or not. */
+  const [filter, setFilter] = useState<Filter>(NO_FILTER);
+  const [legendOpen, setLegendOpen] = useState(() => {
+    try {
+      return localStorage.getItem(LEGEND_KEY) !== 'closed';
+    } catch {
+      return true;
+    }
+  });
+  const showLegend = useCallback((open: boolean) => {
+    setLegendOpen(open);
+    try {
+      localStorage.setItem(LEGEND_KEY, open ? 'open' : 'closed');
+    } catch {
+      // Kept for this visit only.
+    }
+  }, []);
   const laneAction = useCallback((name: string, what: 'collapse' | 'expand' | 'drill') => {
     if (what === 'drill') {
       setDrilled(name);
@@ -871,7 +872,48 @@ export function GraphPage({
     });
   }, [draft, views, placed, warned, setEdges, endsOf]);
 
-  // A hover dims what it does not reach (D69): the nodes and edges drawn with `dimmed`.
+  // Each node's kind and state as the legend's filter reads them (D181, §9), by node, every node
+  // counted, drawn or folded into a deck.
+  const nodeStates = useMemo(() => {
+    const disabled = new Set(
+      (draft?.nodes ?? []).filter((n) => n.disabled === true).map((n) => n.id)
+    );
+    return new Map(
+      views.map((v) => {
+        const m = memberOf(v, {
+          view: v,
+          live: live.get(v.id),
+          connection: accountOf.get(v.id)?.connection,
+          disabled: disabled.has(v.id),
+          cleared: clears.has(v.id),
+          problems: placed.nodes.get(v.id) ?? [],
+          warnings: warned.nodes.get(v.id) ?? [],
+        });
+        return [v.id, { kind: kindOf(v) ?? ('none' as const), state: bucketOf(m) }];
+      })
+    );
+  }, [draft, views, live, accountOf, clears, placed, warned]);
+  const legendCounts = useMemo(() => {
+    const kinds = new Map<FilterKind, number>();
+    const states = { needs: 0, stopped: 0, off: 0, pending: 0 };
+    for (const { kind, state } of nodeStates.values()) {
+      kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+      if (state !== 'running') states[state]++;
+    }
+    return { kinds, states };
+  }, [nodeStates]);
+  /** The nodes Find looks among: by id, plugin and kind. */
+  const findable = useMemo(
+    () =>
+      views.map((v) => {
+        const k = kindOf(v);
+        return { id: v.id, plugin: v.plugin, kind: k === undefined ? 'other' : KIND_INFO[k].label };
+      }),
+    [views]
+  );
+
+  // A hover dims what it does not reach (D69): the nodes and edges drawn with `dimmed`. A filter
+  // fades what it hides, in place, and its edges with it (D181, §9).
   const shown = useMemo(() => {
     const on = lit(
       hover,
@@ -882,20 +924,46 @@ export function GraphPage({
       })),
       edges
     );
-    if (on === undefined) return { nodes, edges };
+    const filtering = filterCount(filter) > 0;
+    const faded = new Set(
+      filtering
+        ? nodes
+            .filter((n) => {
+              if (n.type !== 'plugin') return false;
+              const st = nodeStates.get(nodeOfCard(n.id));
+              return st !== undefined && hiddenBy(filter, st.kind, st.state);
+            })
+            .map((n) => n.id)
+        : []
+    );
+    if (on === undefined && faded.size === 0) return { nodes, edges };
+    const classes = (base: string | undefined, dim: boolean, fade: boolean): string =>
+      [base ?? '', dim ? 'dimmed' : '', fade ? 'filtered' : ''].filter((c) => c !== '').join(' ');
     return {
-      nodes: nodes.map((n) => (on.nodes.has(n.id) ? n : { ...n, className: 'dimmed' })),
-      edges: edges.map((e) =>
-        on.edges.has(e.id)
-          ? e
-          : {
-              ...e,
-              className: `${e.className ?? ''} dimmed`,
-              data: { ...(e.data as PortEdgeData), dimmed: true },
+      nodes: nodes.map((n) => {
+        const dim = on !== undefined && !on.nodes.has(n.id);
+        const fade = faded.has(n.id);
+        return dim || fade
+          ? {
+              ...n,
+              className: classes(undefined, dim, fade),
+              ...(fade ? { selectable: false } : {}),
             }
-      ),
+          : n;
+      }),
+      edges: edges.map((e) => {
+        const dim = on !== undefined && !on.edges.has(e.id);
+        const fade = faded.has(e.source) || faded.has(e.target);
+        return dim || fade
+          ? {
+              ...e,
+              className: classes(e.className, dim, fade),
+              data: { ...(e.data as PortEdgeData), dimmed: dim || fade },
+            }
+          : e;
+      }),
     };
-  }, [hover, nodes, edges]);
+  }, [hover, nodes, edges, filter, nodeStates]);
   const hoverNode = useCallback(
     (_: unknown, n: Node) => setHover(n.type === 'plugin' ? { node: nodeOfCard(n.id) } : undefined),
     []
@@ -1120,6 +1188,20 @@ export function GraphPage({
   };
 
   /**
+   * Find (§9): selects a node, opening its panel, and says where it is drawn, for the map to pan
+   * to: its card, or its lane's deck; a node outside the lane drilled into goes up to the map first.
+   */
+  const findNode = (node: string): string | undefined => {
+    selectNode(node);
+    if (folding.hidden.has(node)) {
+      setDrilled(undefined);
+      return undefined;
+    }
+    const lane = folding.folded.get(node);
+    return lane === undefined ? node : deckId(lane);
+  };
+
+  /**
    * What a card's button does (D181, `tray.ts`): a live call now, its answer said and the node's
    * state read again; a change of the draft, as its panel makes it; its panel opened, or another's.
    */
@@ -1324,15 +1406,19 @@ export function GraphPage({
     );
   }
 
-  const selection = [...selected.nodes, ...selected.edges];
   const off = status.data?.off;
-  const needs =
-    off !== undefined ||
-    dirty ||
-    (check !== undefined && !check.ok) ||
-    warningCount > 0 ||
-    selection.length > 0 ||
-    folding.drill !== undefined;
+  const refusals = check?.ok === false ? check.problems.length : 0;
+  // What the next Apply makes: the diff from the saved file, and each stop cleared.
+  const diff = check?.diff;
+  const changeCount =
+    (diff === undefined
+      ? 0
+      : diff.nodes.added.length +
+        diff.nodes.removed.length +
+        diff.nodes.changed.length +
+        diff.edges.added.length +
+        diff.edges.removed.length +
+        diff.edges.changed.length) + clears.size;
 
   return (
     <div className="graph-page">
@@ -1432,132 +1518,119 @@ export function GraphPage({
             >
               <Background />
               <ZoomScale />
-              {/* Each lane in its colour; the cards in the minimap's own (D69). */}
-              <MiniMap
-                pannable
-                zoomable
-                position="top-right"
-                nodeColor={(n) =>
-                  n.type === 'lane' ? `rgb(${(n.data as { colour: string }).colour} / 35%)` : ''
-                }
-              />
-              {/* The map's bar: the instance's switches, then what the draft and the selection need. */}
-              {needs ? (
-                <Panel position="top-left" className="map-bar">
-                  {folding.drill === undefined ? null : (
-                    <nav className="crumbs" aria-label="where you are">
-                      <button type="button" onClick={() => setDrilled(undefined)}>
-                        <Icon name="back" stroke={2.4} /> Back to map
+              {/* The toolbar (§9): the instance, the draft, Find; drilled in, where it is. */}
+              <Panel position="top-left" className="map-bar">
+                {off === undefined ? null : (
+                  <span className="instance-switches" role="group" aria-label="the instance">
+                    <span className={`instance ${off ? 'off' : 'on'}`}>
+                      <span className="dot" aria-hidden="true" />
+                      Instance {off ? 'off' : 'on'}
+                    </span>
+                    {off ? (
+                      <button type="button" className="go" onClick={() => instanceSwitch('/on')}>
+                        <Icon name="power" stroke={2.4} /> Turn on
                       </button>
-                      <span className="muted">Map</span>
-                      <Icon name="chev-r" stroke={2.4} />
-                      <strong>{folding.drill}</strong>
-                      <span className="muted">
-                        {draft.nodes.filter((n) => n.group === folding.drill).length} nodes
-                      </span>
-                    </nav>
-                  )}
-                  {off === undefined ? null : (
-                    <span className="instance-switches" role="group" aria-label="the instance">
-                      <span className={`badge ${off ? 'off' : 'running'}`}>
-                        instance {off ? 'off' : 'on'}
-                      </span>
-                      {off ? (
-                        <button type="button" onClick={() => instanceSwitch('/on')}>
-                          Turn on
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            instanceSwitch(
-                              '/off',
-                              'Turn the instance off? Every running plugin stops what it does, until it is on again.'
-                            )
-                          }
-                        >
-                          Turn off
-                        </button>
-                      )}
+                    ) : (
                       <button
                         type="button"
-                        className="danger"
-                        title="Run every plugin’s safety stop"
                         onClick={() =>
-                          instanceSwitch('/kill', "Kill: run every plugin's safety stop?")
+                          instanceSwitch(
+                            '/off',
+                            'Turn the instance off? Every running plugin stops what it does, until it is on again.'
+                          )
                         }
                       >
-                        Kill all
+                        <Icon name="power" stroke={2.4} /> Turn off
                       </button>
-                    </span>
-                  )}
+                    )}
+                    <button
+                      type="button"
+                      className="danger"
+                      title="Run every plugin’s safety stop"
+                      onClick={() =>
+                        instanceSwitch('/kill', "Kill: run every plugin's safety stop?")
+                      }
+                    >
+                      <Icon name="kill" stroke={2.4} /> Kill all
+                    </button>
+                  </span>
+                )}
+                <span className="draft-group" role="group" aria-label="the draft">
                   {dirty ? (
                     <>
-                      <strong className="warn">Changes not applied</strong>
-                      <button type="button" className="primary" onClick={() => setPanel('review')}>
-                        Review changes
+                      <button
+                        type="button"
+                        className={`apply${refusals > 0 ? ' blocked' : ''}`}
+                        aria-label={`Apply ${changeCount} change${changeCount === 1 ? '' : 's'}`}
+                        title="Review the changes, then apply them"
+                        onClick={() => setPanel('review')}
+                      >
+                        <Icon name="apply" stroke={2.4} /> Apply
+                        <span className="count">{changeCount}</span>
+                      </button>
+                      <button type="button" className="ghost" onClick={() => revert(dirty)}>
+                        <Icon name="undo" stroke={2.4} /> Discard
                       </button>
                     </>
-                  ) : null}
-                  {check === undefined || check.ok ? null : (
-                    <span className="error">
-                      {check.problems.length} problem{check.problems.length === 1 ? '' : 's'}
+                  ) : (
+                    <span className="no-changes">
+                      <Icon name="check" stroke={2.4} /> No changes
                     </span>
                   )}
-                  {warningCount === 0 ? null : (
-                    <span
-                      className="warn"
-                      title={(check?.warnings ?? []).map((w) => w.text).join('\n')}
+                  {refusals === 0 ? null : (
+                    <button
+                      type="button"
+                      className="check-pill bad"
+                      title={(check?.problems ?? []).map((p) => p.text).join('\n')}
+                      onClick={() => setPanel('review')}
                     >
-                      {warningCount} warning{warningCount === 1 ? '' : 's'}
-                    </span>
-                  )}
-                  {selection.length === 0 ? null : (
-                    <span className="muted">Selected: {selection.join(', ')}</span>
-                  )}
-                  {killable.length === 0 ? null : (
-                    <button type="button" className="danger" onClick={() => kill(killable)}>
-                      Kill selected ({killable.length})
+                      <Icon name="refused" stroke={2.4} /> {refusals}{' '}
+                      {refusals === 1 ? 'refusal blocks' : 'refusals block'} Apply
                     </button>
                   )}
-                </Panel>
-              ) : null}
-              {/* The zoom controls above the legend, both at the bottom left, clear of each other. */}
+                  {warningCount === 0 ? null : (
+                    <button
+                      type="button"
+                      className="check-pill warn"
+                      title={(check?.warnings ?? []).map((w) => w.text).join('\n')}
+                      onClick={() => setPanel('review')}
+                    >
+                      <Icon name="warning" stroke={2.4} /> {warningCount} warning
+                      {warningCount === 1 ? '' : 's'}
+                    </button>
+                  )}
+                </span>
+                <FindNode nodes={findable} find={findNode} />
+                {killable.length === 0 ? null : (
+                  <button type="button" className="danger" onClick={() => kill(killable)}>
+                    Kill selected ({killable.length})
+                  </button>
+                )}
+                {folding.drill === undefined ? null : (
+                  <nav className="crumbs" aria-label="where you are">
+                    <button type="button" onClick={() => setDrilled(undefined)}>
+                      <Icon name="back" stroke={2.4} /> Back to map
+                    </button>
+                    <span className="muted">Map</span>
+                    <Icon name="chev-r" stroke={2.4} />
+                    <strong>{folding.drill}</strong>
+                    <span className="muted">
+                      {draft.nodes.filter((n) => n.group === folding.drill).length} nodes
+                    </span>
+                  </nav>
+                )}
+              </Panel>
+              {/* The zoom controls and the legend as the filter, at the bottom left (§9). */}
               <Panel position="bottom-left" className="map-corner">
-                <Controls
-                  showInteractive={false}
-                  orientation="horizontal"
-                  style={{ position: 'static', margin: 0 }}
+                <ZoomControls />
+                <Legend
+                  kinds={legendCounts.kinds}
+                  states={legendCounts.states}
+                  filter={filter}
+                  setFilter={setFilter}
+                  open={legendOpen}
+                  setOpen={showLegend}
                 />
-                <div className="legend" role="group" aria-label="legend">
-                  {/* The rules of the ports and wires (D181, graph-editor.md §6), in samples. */}
-                  <span
-                    className="legend-item"
-                    title="an output, and its wires, in its node's colour"
-                  >
-                    <Sample tone="actor" />
-                    <Sample tone="state" /> output: its node’s colour
-                  </span>
-                  <span className="legend-item" title="an input in the colour of the kind it needs">
-                    <Sample tone="chat" />
-                    <Sample tone="attention" /> input: the kind it needs
-                  </span>
-                  <span className="legend-item" title="an input that takes any node of its type">
-                    <Sample tone="grey" /> takes any
-                  </span>
-                  <span className="legend-item" title="events, both ways">
-                    <Sample tone="events" /> events
-                  </span>
-                  <span className="legend-item" title="an optional input: hollow">
-                    <Sample tone="chat" optional /> optional
-                  </span>
-                  <span
-                    className="legend-item"
-                    title="a chat-out edge that logs what it would send, or a commands edge what it would answer, and sends nothing"
-                  >
-                    <span className="rhombus-sample hollow" /> dry run
-                  </span>
-                </div>
               </Panel>
               <Panel position="bottom-right">
                 <button

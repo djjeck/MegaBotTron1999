@@ -347,7 +347,6 @@ describe('GraphPage', () => {
     fireEvent.click(screen.getByLabelText('node parser'), { metaKey: true });
     fireEvent.keyUp(document, { key: 'Meta' });
     const kill = await screen.findByRole('button', { name: 'Kill selected (2)' });
-    expect(screen.getByText('Selected: parser, actor-a')).toBeDefined();
     expect(screen.queryByLabelText(/^details of/u)).toBeNull();
     fireEvent.click(kill);
     expect(confirm).toHaveBeenCalledWith(
@@ -380,7 +379,7 @@ describe('GraphPage', () => {
     await waitFor(() => expect(actor.className).toContain('state-cleared'));
     fireEvent.click(within(details).getByRole('button', { name: 'Keep it stopped' }));
     fireEvent.click(within(details).getByRole('button', { name: 'Clear stop' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     const review = await screen.findByRole('dialog', { name: 'review changes' });
     expect(within(review).getByText('actor-a')).toBeDefined();
     expect(within(review).getByText('Stops cleared (started again)')).toBeDefined();
@@ -416,7 +415,7 @@ describe('GraphPage', () => {
     });
     vi.stubGlobal('confirm', () => true);
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
-    expect(await screen.findByText('instance off', {}, slow)).toBeDefined();
+    expect(await screen.findByText('Instance off', {}, slow)).toBeDefined();
     fireEvent.click(await screen.findByLabelText('node chat · in', {}, slow));
     const details = await screen.findByLabelText('details of chat');
     await waitFor(() => expect(within(details).getByRole('button', { name: 'Kill chat' })));

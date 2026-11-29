@@ -233,7 +233,7 @@ describe('the tray on the map', () => {
     );
     // Off again, and applied: no longer pending.
     fireEvent.click(within(card).getByRole('switch', { name: 'actor-a enabled' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
     const review = await screen.findByRole('dialog', { name: 'review changes' });
     await waitFor(() =>
       expect(

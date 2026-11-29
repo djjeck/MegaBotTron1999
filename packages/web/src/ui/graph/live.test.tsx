@@ -76,16 +76,16 @@ describe('the instance’s switches, on the map’s bar', () => {
     vi.stubGlobal('confirm', confirm);
     render(<GraphPage loggedOut={loggedOut} checkAfterMs={0} />);
     const bar = await screen.findByRole('group', { name: 'the instance' }, slow);
-    expect(within(bar).getByText('instance on')).toBeDefined();
+    expect(within(bar).getByText('Instance on')).toBeDefined();
     fireEvent.click(within(bar).getByRole('button', { name: 'Turn off' }));
     expect(api.calls).not.toContain('POST /off {}');
     confirm.mockReturnValue(true);
     fireEvent.click(within(bar).getByRole('button', { name: 'Turn off' }));
-    expect(await screen.findByText('instance off', {}, slow)).toBeDefined();
+    expect(await screen.findByText('Instance off', {}, slow)).toBeDefined();
     expect(screen.getByRole('status').textContent).toBe('off');
     fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('actor back'));
-    expect(await screen.findByText('instance on')).toBeDefined();
+    expect(await screen.findByText('Instance on')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Kill all' }));
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe('Killed: actor stopped')

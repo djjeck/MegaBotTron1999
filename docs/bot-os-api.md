@@ -2565,10 +2565,10 @@ React Flow group node and its cards its children, kept inside it: a card cannot 
 another lane. A node's panel sets its **Group**: none, one of the draft's, or **new group…**, named
 and set; a change of the draft, applied with Apply. A lane's label zooms to fit it; resting on a
 node dims what it does not reach, and resting on a lane's label dims everything outside it but the
-edges its cards are at and the connectors those reach; the minimap tints each lane in its colour. A
-lane's colour is the one of a fixed palette its name hashes to, or the next free one when a lane
-before it has it, so that no two lanes share one while the palette's eight last. A draft with no
-group is drawn with no lane.
+edges its cards are at and the connectors those reach. A lane collapses into one card, a deck, and
+is drilled into (bot-os.md D181). A lane's colour is the one of a fixed palette its name hashes to,
+or the next free one when a lane before it has it, so that no two lanes share one while the
+palette's eight last. A draft with no group is drawn with no lane.
 
 ### 4.13 The standard services
 
