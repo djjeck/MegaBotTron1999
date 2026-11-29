@@ -14,3 +14,6 @@ secrets/
 
 # The local instance of npm run dev (scripts/dev.ts): its volume and secrets.
 .dev/
+
+# Python's bytecode cache (docs/design/mock-generator).
+__pycache__/
