@@ -3,16 +3,16 @@
  * tree, with its volume and its secrets in `.dev/` (git-ignored), restarted whenever it exits, as
  * the image's `restart: unless-stopped` does (Apply's restart exits it). Ctrl+C stops it.
  *
- * On its first run it makes `.dev/secrets/web_ui_password`, a random one, printed before each start
- * with the address (and a note for an agent running it to tell its human), and
- * a placeholder `anthropic_api_key`, so that the Claude API's node starts (any call it makes fails),
+ * Its UI password is the same on every machine, `DEV_PASSWORD`, written in the README and printed
+ * with the address before each start, so that nobody has to be told it; its web UI listens on
+ * 127.0.0.1 alone (`WEB_HOST`), so that the known password reaches no network. On its first run it
+ * makes a placeholder `anthropic_api_key`, so that the Claude API's node starts (any call it makes fails),
  * and seeds `.dev/data/graph.json` from `scripts/dev-graph.json`: a synthetic graph, a node of most
  * of the image's plugins in two lanes, its connectors on made-up accounts that need a login. `--reset`
  * clears the volume first, for the seed graph again. The web UI is built when it has not been: after
  * a change to it, `npm run build` and a reload show it; a change to the rest needs a restart.
  */
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,14 +27,22 @@ if (process.argv.includes('--reset')) fs.rmSync(data, { recursive: true, force: 
 fs.mkdirSync(data, { recursive: true });
 fs.mkdirSync(secretsDir, { recursive: true });
 
-/** The secret's value, written first if it is not there. */
-const secret = (name: string, make: () => string): string => {
+/**
+ * The local instance's UI password, the same on every machine: it guards nothing but a synthetic
+ * graph on 127.0.0.1, and a known one needs no agent to pass it on.
+ */
+const DEV_PASSWORD = 'megabottron-dev';
+
+/** Writes a secret's file, unless it holds that value already. */
+const secret = (name: string, value: string): void => {
   const file = path.join(secretsDir, name);
-  if (!fs.existsSync(file)) fs.writeFileSync(file, make(), { mode: 0o600 });
-  return fs.readFileSync(file, 'utf8').trim();
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8').trim() !== value)
+    fs.writeFileSync(file, value, { mode: 0o600 });
 };
-const password = secret('web_ui_password', () => randomBytes(12).toString('base64url'));
-secret('anthropic_api_key', () => 'not-a-real-key');
+// A random password of an older run is replaced, which ends its sessions once.
+secret('web_ui_password', DEV_PASSWORD);
+if (!fs.existsSync(path.join(secretsDir, 'anthropic_api_key')))
+  secret('anthropic_api_key', 'not-a-real-key');
 
 const graph = path.join(data, 'graph.json');
 if (!fs.existsSync(graph)) fs.copyFileSync(path.join(root, 'scripts', 'dev-graph.json'), graph);
@@ -57,14 +65,12 @@ process.on('SIGTERM', () => {
   child?.kill('SIGTERM');
 });
 
-/** Where the web UI is and its password, printed before each start, for whoever runs it. */
+/** Where the web UI is and its password, printed before each start. */
 const banner = [
   '',
-  `  Web UI:   http://127.0.0.1:${webPort}/`,
-  `  Password: ${password}`,
+  `  Web UI:   http://127.0.0.1:${webPort}/  (this machine only)`,
+  `  Password: ${DEV_PASSWORD}  (the same everywhere: see the README)`,
   `  Volume:   ${data}`,
-  '',
-  '  An agent running this for someone: tell them this address and password.',
   '',
 ].join('\n');
 
@@ -74,7 +80,7 @@ const run = (): void => {
   child = spawn(process.execPath, ['src/main.ts'], {
     cwd: root,
     stdio: 'inherit',
-    env: { ...env, LOG_DIR: data, SECRETS_DIR: secretsDir },
+    env: { ...env, LOG_DIR: data, SECRETS_DIR: secretsDir, WEB_HOST: '127.0.0.1' },
   }).on('exit', (code) => {
     if (stopping) return;
     console.log(`dev: exited (${code}); restarting`);

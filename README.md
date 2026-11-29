@@ -142,12 +142,13 @@ with its own authentication, rather than publishing the port.
   Without it, adding the server or looking a link up says so:
   `git.example.lan: the server's certificate isn't trusted (…): mount its CA and set NODE_EXTRA_CA_CERTS`.
 
-- **Ports:** 8082 is the web UI. 8080 is the health endpoint (`HEALTH_PORT`): `GET /health` answers
-  200 as soon as the process serves, before any plugin has loaded, saying where the start is and
-  each connector's connection as detail (D143: a plugin, a module or a connector that fails or waits
-  never takes the web UI away), and the image's `HEALTHCHECK` probes it; set `HEALTH_PORT` empty to
-  turn it off, and disable the healthcheck with it. The control API listens on the container's
-  loopback (8081) only.
+- **Ports:** 8082 is the web UI (`WEB_PORT`), on every interface (`WEB_HOST` narrows it, as
+  `npm run dev` does to 127.0.0.1). 8080 is the health endpoint (`HEALTH_PORT`): `GET /health`
+  answers 200 as soon as the process serves, before any plugin has loaded, saying where the start is
+  and each connector's connection as detail (D143: a plugin, a module or a connector that fails or
+  waits never takes the web UI away), and the image's `HEALTHCHECK` probes it; set `HEALTH_PORT`
+  empty to turn it off, and disable the healthcheck with it. The control API listens on the
+  container's loopback (8081) only.
 - The container runs as the `node` user, from `/app`, with `node src/main.ts`.
 
 To build the image yourself:
@@ -314,9 +315,10 @@ npm run validate   # tests with coverage, types, type stripping, lint (with fixe
 ```
 
 `npm run dev` runs a local instance from the working tree (`scripts/dev.ts`), its volume and secrets
-in `.dev/` (git-ignored), restarted when Apply exits it, as the image's restart policy does. Its
-first run makes a random UI password, printed with the address (http://127.0.0.1:8082/) before each
-start, with a note for an agent running it to tell its human, and seeds the graph from
+in `.dev/` (git-ignored), restarted when Apply exits it, as the image's restart policy does. Open
+http://127.0.0.1:8082/ and log in with **`megabottron-dev`**: the dev instance's password, the same
+on every machine, which guards nothing but a synthetic graph, its web UI listening on 127.0.0.1
+alone (`WEB_HOST`; the image listens on every interface). Its first run seeds the graph from
 `scripts/dev-graph.json`: a synthetic one, a node of most of the image's plugins in two lanes, its
 connectors on made-up accounts that need a login. `npm run dev -- --reset` seeds it again. After a
 change to the web UI, `npm run build` and a reload show it; a change to the rest needs a restart.

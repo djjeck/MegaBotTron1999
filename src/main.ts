@@ -240,8 +240,9 @@ const healthPort = port('HEALTH_PORT', 0);
 const healthy =
   healthPort === 0 ? undefined : healthServer(core.controls).listen(healthPort, '0.0.0.0');
 if (healthy !== undefined) console.log(`health: on port ${healthPort}`);
-// The web UI, on every interface for a reverse proxy, only with the owner's password (the
-// `web_ui_password` secret, docs/bot-os.md D40): without it, no listener at all.
+// The web UI, on every interface for a reverse proxy (`WEB_HOST` narrows it: `npm run dev` keeps its
+// instance on 127.0.0.1), only with the owner's password (the `web_ui_password` secret,
+// docs/bot-os.md D40): without it, no listener at all.
 const web = startWebUi({
   secrets,
   api: controlApi,
@@ -249,6 +250,7 @@ const web = startWebUi({
   store: new Stores(dataDir).open(CORE_STORE),
   now: () => clock.now(),
   port: port('WEB_PORT', 8082),
+  host: process.env['WEB_HOST'] || '0.0.0.0',
   print: (line) => console.log(line),
 });
 const release = `megabottron1999 ${build.version}${build.commit === undefined ? '' : ` (${build.commit.slice(0, 7)})`}`;
