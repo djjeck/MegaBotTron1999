@@ -1,9 +1,11 @@
 /**
  * What a model connector spends (docs/bot-os.md D117), for any connector whose manifest says
  * `model`: each call's cost from a price table per model, a record of it in the event log, and the
- * last 24 hours kept in its store by the hour, by calling node and by model, so that the figure
- * survives a restart without reading the log back. Its `status` read says it; the connector's
- * widget shows it (D112), and a view of it the rest (`SPEND_VIEW`, D177), and its `Instance.cost` gives the Costs sheet its total (D77).
+ * last 30 days kept in its store, by calling node and by model (the last 24 hours by the hour, the
+ * days before by the day, D184), so that the figures survive a restart without reading the log
+ * back. Its `status` read says the last 24 hours, 7 days and 30 days; the connector's widget shows
+ * them (D112), a view of it the rest (`SPEND_VIEW`, D177), and its `Instance.cost` gives the Costs
+ * sheet the last 24 hours (D77).
  */
 import {
   type Clock,
@@ -14,9 +16,11 @@ import {
 } from '@megabottron1999/core';
 import { z } from 'zod';
 
-/** An hour, the ledger's grain, and the window it sums. */
+/** An hour, the ledger's grain for the last day, and a day, its grain before it. */
 export const HOUR_MS = 3_600_000;
-export const WINDOW_MS = 24 * HOUR_MS;
+export const DAY_MS = 24 * HOUR_MS;
+/** The windows it sums: the last day (24 hours), week and month (30 days), in days. */
+export const WINDOW_DAYS = { day: 1, week: 7, month: 30 } as const;
 /** Its document in the connector's store. */
 export const SPEND_DOC = 'spend';
 /** The caller of a call from the owner's controls (the panel's actions), which no node id can be. */
@@ -87,8 +91,9 @@ export interface CallRecord extends CallUsage {
   usd: number | null;
 }
 
-/** An hour's calls of one node to one model. */
+/** An hour's (or, for a day's, a day's) calls of one node to one model. */
 interface Bucket extends CallUsage {
+  /** The start of its hour, or of its day (UTC). */
   hour: number;
   node: string;
   model: string;
@@ -118,8 +123,8 @@ const counts = {
   cacheReadTokens: z.number().describe('Cache read'),
 };
 
-/** The `status` read of a model connector: the last 24 hours. */
-export const spendStatus = z.object({
+/** A window's totals, from `since`, and by node and by model. */
+const spendWindow = z.object({
   ...counts,
   since: z.number().describe('Since (ms)'),
   byNode: z.array(z.object({ node: z.string().describe('Node'), ...counts })).describe('By node'),
@@ -127,14 +132,28 @@ export const spendStatus = z.object({
     .array(z.object({ model: z.string().describe('Model'), ...counts }))
     .describe('By model'),
 });
+export type SpendWindow = z.infer<typeof spendWindow>;
+
+/**
+ * The `status` read of a model connector: the last 24 hours at its top (as it was before D184),
+ * the last 7 days in `week` and the last 30 in `month`.
+ */
+export const spendStatus = spendWindow.extend({
+  week: spendWindow.describe('Last 7 days'),
+  month: spendWindow.describe('Last 30 days'),
+});
 export type SpendStatus = z.infer<typeof spendStatus>;
 
-/** On its card: `Last 24 h — Cost: $0.42 · Calls: 14`. */
+/** On its card: `Last 24 h: $0.42`, and `7 days $2.10 · 30 days $8.75` under it. */
 export const SPEND_WIDGET: Widget = {
   show: 'keyValue',
   read: 'status',
-  label: 'Last 24 h',
-  fields: ['cost', 'calls'],
+  label: 'Spend',
+  fields: [
+    { path: 'cost', label: 'Last 24 h' },
+    { path: 'week.cost', label: '7 days' },
+    { path: 'month.cost', label: '30 days' },
+  ],
 };
 
 const COLUMNS = [
@@ -146,10 +165,42 @@ const COLUMNS = [
   'cacheReadTokens',
 ];
 
+/** A window's sections in the view: its totals, then by node and by model. */
+function windowSections(title: string, prefix: string) {
+  return {
+    title,
+    sections: [
+      {
+        show: 'keyValue' as const,
+        from: 'connector',
+        read: 'status',
+        label: title,
+        fields: ['cost', 'calls', 'unpriced'].map((f) => `${prefix}${f}`),
+      },
+      {
+        show: 'table' as const,
+        from: 'connector',
+        read: 'status',
+        label: 'By node',
+        path: `${prefix}byNode`,
+        columns: ['node', ...COLUMNS],
+      },
+      {
+        show: 'table' as const,
+        from: 'connector',
+        read: 'status',
+        label: 'By model',
+        path: `${prefix}byModel`,
+        columns: ['model', ...COLUMNS],
+      },
+    ],
+  };
+}
+
 /**
- * A model connector's spend as a view (bot-os.md D177): the last 24 hours in full, by calling node
- * and by model, of the node bound to the view's `connector` input; the connector's page until
- * 0.1.80.
+ * A model connector's spend as a view (bot-os.md D177, D184): the cost of the last 24 hours, 7 days
+ * and 30 days, then a tab for each, by calling node and by model, of the node bound to the view's
+ * `connector` input; the connector's page until 0.1.80.
  */
 export const SPEND_VIEW: NonNullable<ManifestInput['view']> = {
   title: 'Spend',
@@ -158,24 +209,20 @@ export const SPEND_VIEW: NonNullable<ManifestInput['view']> = {
       show: 'keyValue',
       from: 'connector',
       read: 'status',
-      label: 'Last 24 h',
-      fields: ['cost', 'calls', 'unpriced'],
+      label: 'Cost',
+      fields: [
+        { path: 'cost', label: 'Last 24 h' },
+        { path: 'week.cost', label: 'Last 7 days' },
+        { path: 'month.cost', label: 'Last 30 days' },
+      ],
     },
     {
-      show: 'table',
-      from: 'connector',
-      read: 'status',
-      label: 'By node',
-      path: 'byNode',
-      columns: ['node', ...COLUMNS],
-    },
-    {
-      show: 'table',
-      from: 'connector',
-      read: 'status',
-      label: 'By model',
-      path: 'byModel',
-      columns: ['model', ...COLUMNS],
+      show: 'tabs',
+      tabs: [
+        windowSections('Last 24 h', ''),
+        windowSections('Last 7 days', 'week.'),
+        windowSections('Last 30 days', 'month.'),
+      ],
     },
   ],
 };
@@ -204,55 +251,93 @@ function add(row: Row, b: Bucket): void {
   row.cost = costText(row.usd, row.unpriced);
 }
 
+const empty = (hour: number, node: string, model: string): Bucket => ({
+  hour,
+  node,
+  model,
+  calls: 0,
+  unpriced: 0,
+  usd: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheWriteTokens: 0,
+  cacheReadTokens: 0,
+});
+
+/** Adds a bucket's counts into another's. */
+function fold(into: Bucket, b: Bucket): void {
+  into.calls += b.calls;
+  into.unpriced += b.unpriced;
+  into.usd += b.usd;
+  into.inputTokens += b.inputTokens;
+  into.outputTokens += b.outputTokens;
+  into.cacheWriteTokens += b.cacheWriteTokens;
+  into.cacheReadTokens += b.cacheReadTokens;
+}
+
+const kept = (v: unknown): Bucket[] => (Array.isArray(v) ? (v as Bucket[]) : []);
+
 /**
- * The last 24 hours of a model connector's calls, by the hour, in its store: each call counted in
- * its hour's bucket of its node and model, the buckets out of the window dropped as it is written.
- * The window is the hours that overlap the last 24: up to 25 hours of calls.
+ * The last 30 days of a model connector's calls, in its store (D184): each call counted in its
+ * hour's bucket of its node and model; an hour that leaves the last 24 folded into its day's
+ * bucket (UTC), and a day out of the last 30 dropped, as it is written. A window is the hours (for
+ * the last 24 hours) or the days (for 7 and 30) that overlap it: up to 25 hours, 8 days or 31 days
+ * of calls. A store from before D184, its hours alone, reads as it is.
  */
 export class SpendLedger {
   private readonly store: Store;
   private readonly clock: Clock;
-  private buckets: Bucket[];
+  private hours: Bucket[];
+  private days: Bucket[];
 
   constructor(store: Store, clock: Clock) {
     this.store = store;
     this.clock = clock;
-    const kept = store.read<{ buckets?: Bucket[] }>(SPEND_DOC)?.buckets;
-    this.buckets = Array.isArray(kept) ? kept : [];
+    const doc = store.read<{ buckets?: unknown; days?: unknown }>(SPEND_DOC);
+    this.hours = kept(doc?.buckets);
+    this.days = kept(doc?.days);
   }
 
-  /** The start of the earliest hour in the window, now: the hour 24 hours ago falls in. */
-  private since(): number {
-    return Math.floor((this.clock.now() - WINDOW_MS) / HOUR_MS) * HOUR_MS;
+  /**
+   * The start of a window of so many days, now: of the hour 24 hours ago falls in, for one; of the
+   * day so many days ago falls in, for more.
+   */
+  private since(days: number): number {
+    const grain = days === 1 ? HOUR_MS : DAY_MS;
+    return Math.floor((this.clock.now() - days * DAY_MS) / grain) * grain;
   }
 
-  private current(): Bucket[] {
-    const since = this.since();
-    return this.buckets.filter((b) => b.hour >= since);
+  /**
+   * The buckets in a window. A day's bucket holds only hours before the last 24 hours' window, so
+   * the last 24 hours count none of them; each call is in one bucket, so none is counted twice.
+   */
+  private within(days: number): Bucket[] {
+    const since = this.since(days);
+    return [...this.hours, ...this.days].filter((b) => b.hour >= since);
   }
 
-  /** Counts a call, now, and keeps the window. */
+  /** Folds the hours out of the last 24 hours into their days, and drops the days out of 30. */
+  private keep(): void {
+    const since = this.since(WINDOW_DAYS.day);
+    for (const h of this.hours.filter((b) => b.hour < since)) {
+      const day = Math.floor(h.hour / DAY_MS) * DAY_MS;
+      let d = this.days.find((x) => x.hour === day && x.node === h.node && x.model === h.model);
+      if (d === undefined) this.days.push((d = empty(day, h.node, h.model)));
+      fold(d, h);
+    }
+    this.hours = this.hours.filter((b) => b.hour >= since);
+    const month = this.since(WINDOW_DAYS.month);
+    this.days = this.days.filter((b) => b.hour >= month);
+  }
+
+  /** Counts a call, now, and keeps the windows. */
   add(call: CallRecord): void {
     const hour = Math.floor(this.clock.now() / HOUR_MS) * HOUR_MS;
-    this.buckets = this.current();
-    let b = this.buckets.find(
+    this.keep();
+    let b = this.hours.find(
       (x) => x.hour === hour && x.node === call.node && x.model === call.model
     );
-    if (b === undefined) {
-      b = {
-        hour,
-        node: call.node,
-        model: call.model,
-        calls: 0,
-        unpriced: 0,
-        usd: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheWriteTokens: 0,
-        cacheReadTokens: 0,
-      };
-      this.buckets.push(b);
-    }
+    if (b === undefined) this.hours.push((b = empty(hour, call.node, call.model)));
     b.calls += 1;
     if (call.usd === null) b.unpriced += 1;
     else b.usd += call.usd;
@@ -260,15 +345,15 @@ export class SpendLedger {
     b.outputTokens += call.outputTokens;
     b.cacheWriteTokens += call.cacheWriteTokens;
     b.cacheReadTokens += call.cacheReadTokens;
-    this.store.write(SPEND_DOC, { buckets: this.buckets });
+    this.store.write(SPEND_DOC, { buckets: this.hours, days: this.days });
   }
 
-  /** The window's totals, and by node and by model, the dearest first. */
-  status(): SpendStatus {
+  /** A window's totals, and by node and by model, the dearest first. */
+  private window(days: number): SpendWindow {
     const total = zero();
     const nodes = new Map<string, Row>();
     const models = new Map<string, Row>();
-    for (const b of this.current()) {
+    for (const b of this.within(days)) {
       add(total, b);
       for (const [map, key] of [
         [nodes, b.node],
@@ -282,15 +367,24 @@ export class SpendLedger {
     const order = (a: Row, b: Row): number => b.usd - a.usd || b.calls - a.calls;
     return {
       ...total,
-      since: this.since(),
+      since: this.since(days),
       byNode: [...nodes].map(([node, r]) => ({ node, ...r })).sort(order),
       byModel: [...models].map(([model, r]) => ({ model, ...r })).sort(order),
     };
   }
 
-  /** The window's spend, for the Costs sheet (`Instance.cost`). */
+  /** The last 24 hours, and the last 7 days (`week`) and 30 days (`month`). */
+  status(): SpendStatus {
+    return {
+      ...this.window(WINDOW_DAYS.day),
+      week: this.window(WINDOW_DAYS.week),
+      month: this.window(WINDOW_DAYS.month),
+    };
+  }
+
+  /** The last 24 hours' spend, for the Costs sheet (`Instance.cost`). */
   spend(): Spend {
-    const s = this.status();
+    const s = this.window(WINDOW_DAYS.day);
     return { usd: s.usd, calls: s.calls, unpriced: s.unpriced };
   }
 }

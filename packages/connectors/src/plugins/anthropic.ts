@@ -13,7 +13,7 @@
  * A model connector (bot-os.md D117, its manifest's `model`): it logs every call itself, whoever
  * calls (`anthropic.call`: the calling node, the model, the tokens and the cost in USD from its
  * price table, `PRICES`, a model without one logged with its cost unknown and a warning), and keeps the
- * last 24 hours by calling node and by model (`spend.ts`), on its card, its panel and its view
+ * last 30 days by calling node and by model (`spend.ts`; the last 24 hours, 7 and 30 days, D184), on its card, its panel and its view
  * (`anthropic-view`, D177).
  *
  * A service connector (bot-os.md D148, its manifest's `chat: false`): its account has no chat, so
@@ -48,15 +48,16 @@ export const ANTHROPIC = 'anthropic';
 export const ANTHROPIC_VIEW = 'anthropic-view';
 
 /**
- * The anthropic connector's spend as a view (D170, D177): the last 24 hours by calling node and by
- * model, of the connector node wired to its `connector` input.
+ * The anthropic connector's spend as a view (D170, D177, D184): the last 24 hours, 7 days and 30
+ * days by calling node and by model, of the connector node wired to its `connector` input.
  */
 export function anthropicViewPlugin(): Plugin {
   return definePlugin({
     manifest: {
       id: ANTHROPIC_VIEW,
       kinds: ['view'],
-      description: 'What a Claude API connector spent over the last 24 hours, by node and by model',
+      description:
+        'What a Claude API connector spent over the last 24 hours, 7 days and 30 days, by node and by model',
       inputs: {
         connector: {
           type: 'interface',
@@ -362,7 +363,7 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       interface: {
         state: {
           status: {
-            help: 'What it spent over the last 24 hours, by calling node and by model',
+            help: 'What it spent over the last 24 hours, 7 days and 30 days, by calling node and by model',
             output: spendStatus,
           },
         },

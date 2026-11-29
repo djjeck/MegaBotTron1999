@@ -366,7 +366,12 @@ describe('the anthropic plugin', () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('no price for the model claude-new-1');
     const node = core.controls.status().plugins.find((p) => p.id === 'anthropic');
-    expect(node?.widget).toMatchObject({ calls: 4, unpriced: 2 });
+    expect(node?.widget).toMatchObject({
+      calls: 4,
+      unpriced: 2,
+      week: { calls: 4, unpriced: 2 },
+      month: { calls: 4, unpriced: 2 },
+    });
     expect((node?.widget as { byNode: unknown[] }).byNode).toMatchObject([
       { node: 'asker', calls: 3, unpriced: 2 },
       { node: '(owner)', calls: 1 },
@@ -451,7 +456,13 @@ describe('its spend’s view (D177)', () => {
     const v = parseManifest(anthropicViewPlugin().manifest);
     expect(v.inputs['connector']).toMatchObject({ type: 'interface', plugin: 'anthropic' });
     const leaves = viewLeaves(v.view ?? { sections: [] });
-    expect(leaves.map((l) => l.leaf.show)).toEqual(['keyValue', 'table', 'table']);
+    // The costs of the three windows, then a tab for each, its totals, by node and by model (D184).
+    expect(leaves.map((l) => l.leaf.show)).toEqual([
+      'keyValue',
+      ...['keyValue', 'table', 'table'],
+      ...['keyValue', 'table', 'table'],
+      ...['keyValue', 'table', 'table'],
+    ]);
     for (const { leaf } of leaves)
       expect(widgetIssues(leaf as never, m.interface.state ?? {})).toEqual([]);
   });

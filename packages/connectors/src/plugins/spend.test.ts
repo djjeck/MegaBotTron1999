@@ -4,6 +4,7 @@ import { PRICES } from './anthropic.ts';
 import {
   type CallRecord,
   costOf,
+  DAY_MS,
   dollars,
   HOUR_MS,
   type ModelPrice,
@@ -125,9 +126,42 @@ describe('SpendLedger', () => {
     clock.advanceTo(35 * HOUR_MS);
     expect(again.spend()).toEqual({ usd: 2, calls: 1, unpriced: 0 });
     again.add(call({ usd: 4 }));
+    // Hour 10, out of the last 24 hours, is folded into its day.
     expect(kept.read<{ buckets: unknown[] }>(SPEND_DOC)?.buckets).toHaveLength(2);
+    expect(kept.read<{ days: unknown[] }>(SPEND_DOC)?.days).toMatchObject([
+      { hour: 0, calls: 1, usd: 1 },
+    ]);
     clock.advanceTo(60 * HOUR_MS);
     expect(again.status()).toMatchObject({ calls: 0, cost: '$0', byNode: [], byModel: [] });
+    expect(again.status().week).toMatchObject({ calls: 3, usd: 7 });
+  });
+
+  it('sums the last 7 and 30 days, by the day, and drops a day out of 30', () => {
+    const clock = new VirtualClock(DAY_MS + HOUR_MS);
+    const kept = store();
+    const ledger = new SpendLedger(kept, clock);
+    ledger.add(call({ usd: 1 }));
+    clock.advanceTo(22 * DAY_MS);
+    ledger.add(call({ usd: 2, node: 'helper' }));
+    clock.advanceTo(28 * DAY_MS + HOUR_MS);
+    ledger.add(call({ usd: 4 }));
+    let s = ledger.status();
+    expect([s.usd, s.week.usd, s.month.usd]).toEqual([4, 6, 7]);
+    // The days 7 and 30 days ago fall in start the windows.
+    expect([s.week.since, s.month.since]).toEqual([21 * DAY_MS, -2 * DAY_MS]);
+    expect(s.month.byNode.map((r) => [r.node, r.calls, r.cost])).toEqual([
+      ['quest', 2, '$5.00'],
+      ['helper', 1, '$2.00'],
+    ]);
+    // Day 1 leaves the month at day 32; written once more, it is dropped.
+    clock.advanceTo(32 * DAY_MS);
+    ledger.add(call({ usd: 8 }));
+    s = ledger.status();
+    expect([s.usd, s.week.usd, s.month.usd]).toEqual([8, 12, 14]);
+    expect(kept.read<{ days: { hour: number }[] }>(SPEND_DOC)?.days.map((d) => d.hour)).toEqual([
+      22 * DAY_MS,
+      28 * DAY_MS,
+    ]);
   });
 
   it('starts empty from a store with nothing, or something else, in its document', () => {

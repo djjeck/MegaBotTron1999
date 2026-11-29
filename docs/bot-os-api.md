@@ -1813,9 +1813,10 @@ full connector with `core.connector(id)`. The shell's connectors are in §5.
 on each call, so the editor marks its node with a coin (bot-os.md D180), and it accounts for its
 calls itself, since the core tells each action who calls it (`ActionCall`, §2): one record per call
 in the event log, `<plugin>.call`, with the calling node, the model, the tokens and the cost in USD
-(`null` for a model it has no price for, never guessed); its last 24 hours in its `status` read, by
-calling node, shown by its widget (§2, Widgets) and a view (`anthropic-view`, D177); and their total
-in its `Instance.cost` (`spend`, §4.11). The `anthropic` connector is one (§5;
+(`null` for a model it has no price for, never guessed); its last 24 hours in its `status` read, and
+its last 7 and 30 days in its `week` and `month` (D184), by calling node and by model, shown by its
+widget (§2, Widgets) and a view (`anthropic-view`, D177); and the 24 hours' total in its
+`Instance.cost` (`spend`, §4.11). The `anthropic` connector is one (§5;
 `packages/connectors/src/plugins/spend.ts` does the accounting for any).
 
 ### 4.6 The outbox
@@ -3028,7 +3029,7 @@ its bytes is for later.
 | `attention`      | actor        | `@megabottron1999/turns`      | A simulated person: when they sit down to play and how fast they act, one node per person, for the players bound to it                                                     |
 | `player`         | actor        | `@megabottron1999/turns`      | One game bot's commands, each when ready, in its person's sittings, run as one node per bot                                                                                |
 | `player-view`    | view         | `@megabottron1999/turns`      | A player's plays at `/v/<path>/`: its chat and commands, its last and next play, of the player on its input (D177)                                                         |
-| `anthropic-view` | view         | `@megabottron1999/connectors` | A Claude API connector's spend at `/v/<path>/`: its last 24 hours, by calling node and by model (D177)                                                                     |
+| `anthropic-view` | view         | `@megabottron1999/connectors` | A Claude API connector's spend at `/v/<path>/`: its last 24 hours, 7 days and 30 days, by calling node and by model (D177, D184)                                           |
 | `attention-view` | view         | `@megabottron1999/turns`      | A person's sittings at `/v/<path>/`: their mode, players, and last and next sitting, of the attention on its input (D177)                                                  |
 | `reactor`        | actor        | `@megabottron1999/turns`      | One reaction (§4.15) from its config: a command sent when an event is heard or a message matches                                                                           |
 | `script`         | actor, state | `@megabottron1999/turns`      | TypeScript typed in the editor, on the ports its config declares, in a worker thread of its own                                                                            |
@@ -3152,13 +3153,16 @@ its bytes is for later.
   published rule (about a tenth of the input), as the code marks them. A config saved when the
   prices were its (`prices`) still loads: its schema drops a key it does not know. A model it has no
   price for is logged with `usd: null`, counted as unpriced, and warned of once a run
-  (`no price for the model …`). Its last 24 hours are kept in its store (`spend`, by the hour, by
-  node and model; the hours that overlap the last 24), so a restart keeps them: its `status` read
-  gives `{ calls, cost, usd, unpriced, since, byNode, byModel }` and the four token counts (`cost`
-  in words, `$0.42 + 2 unpriced`), its widget shows `Last 24 h — Cost: $0.42 · Calls: 14` on its
-  card, its panel's Status breaks it down by calling node, a view of its own (`anthropic-view`,
-  **Spend**, its input `connector` bound to it; its page until 0.1.80, D177) has its totals, a table
-  by node and one by model, and its `Instance.cost` gives the costs its `spend` (§4.11).
+  (`no price for the model …`). Its last 30 days are kept in its store (`spend`, by node and model:
+  the last 24 hours by the hour, the days before by the UTC day, D184), so a restart keeps them: its
+  `status` read gives the last 24 hours, `{ calls, cost, usd, unpriced, since, byNode, byModel }`
+  and the four token counts (`cost` in words, `$0.42 + 2 unpriced`; the hours that overlap the last
+  24), and the same of the last 7 days in `week` and of the last 30 in `month` (the days that
+  overlap them); its widget shows `Last 24 h: $0.42` on its card, `7 days $2.10 · 30 days $8.75`
+  under it, its panel's Status breaks them down by calling node, a view of its own
+  (`anthropic-view`, **Spend**, its input `connector` bound to it; its page until 0.1.80, D177) has
+  the three costs, then a tab for each window with its totals, a table by node and one by model, and
+  its `Instance.cost` gives the costs the last 24 hours' `spend` (§4.11).
 - **`turnParserPlugin`** (`packages/turns/src/turn-parser.ts`): one parser plugin per game bot, each
   made from its bot's grammar (`read`), which knows the game. **It turns its bot's messages into
   events, and nothing else** (bot-os.md D141): when a command may be played again is a state's

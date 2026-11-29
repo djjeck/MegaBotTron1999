@@ -89,10 +89,11 @@ by their `file_id` in its store.
   docs/bot-os.md D152). A model connector (docs/bot-os.md D117): it logs each call itself
   (`anthropic.call`: the calling node, the model, the tokens, the cost in USD from its price table,
   Anthropic's published prices kept in its code so that a release updates them, a model of no price
-  logged as unknown), and keeps its last 24 hours by node and model in its store (`spend.ts`, which
-  another model connector can reuse), shown on its card, its panel, and its view
-  (`anthropicViewPlugin`, `anthropic-view`, **Spend**, its input `connector` bound to it; its page
-  until 0.1.80, docs/bot-os.md D177).
+  logged as unknown), and keeps its last 30 days by node and model in its store (the last 24 hours
+  by the hour, the days before by the day; its `status` read says the last 24 hours, 7 days and 30
+  days, D184) (`spend.ts`, which another model connector can reuse), shown on its card, its panel,
+  and its view (`anthropicViewPlugin`, `anthropic-view`, **Spend**, its input `connector` bound to
+  it; its page until 0.1.80, docs/bot-os.md D177).
 
 Their secrets come from Docker secrets, never from variables. The two Telegram connectors take none:
 they log in from their node's panel (docs/bot-os.md D116, D118): `bot-login.ts` takes a bot's token
