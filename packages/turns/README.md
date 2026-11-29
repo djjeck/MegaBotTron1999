@@ -32,9 +32,11 @@ the node that tells the owner what needs attention, and a view, a page of the ow
   own in the chats it `listen`s to, through its `listen` chat-in from the owner's own account
   (network `telegram`: the check refuses a bot's; none during a sitting: its players look again
   instead), counted as the owner's own sitting. Both off, the check warns that it never plays. Its
-  card shows its next sitting (`follows your play` when not scheduled); its view
-  (`attentionViewPlugin`, `attention-view`, **Sittings**, its input `person` bound to it; its node
-  page until 0.1.79, docs/bot-os.md D177) its behaviours, its last and next.
+  card shows its next sitting (`follows your play` when not scheduled), and **Wake now**, its quick
+  action (D181): its action `sitNow`, a sitting at once (in one already, its players look again),
+  the next planned a gap after it; its view (`attentionViewPlugin`, `attention-view`, **Sittings**,
+  its input `person` bound to it; its node page until 0.1.79, docs/bot-os.md D177) its behaviours,
+  its last and next.
 - `playerPlugin` (`src/player.ts`): the `player`, one node per bot, in place of the turn actor
   (D134): given a sitting, it plays each of its commands that its bot's readiness state (its `state`
   input, D141) says is ready (`state.ready`, D132) and its policy allows: its config's `commands`

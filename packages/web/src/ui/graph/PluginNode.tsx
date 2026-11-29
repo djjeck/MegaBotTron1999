@@ -14,7 +14,10 @@
  *   `ports.ts`): an output in its node's colour, an input in the colour of the kind it needs, events
  *   orange, an optional input hollow, its name in a tooltip; an edge is dragged from an output to an
  *   input;
- * - **its tray,** where its actions go (phase 3 of the design).
+ * - **its tray,** its actions (§3, §5, `tray.ts`): up to two buttons for what the owner does to it
+ *   most (its state's own, a view's Open, its plugin's quick actions), More (its panel), and its
+ *   enabled switch, a change of the draft, dashed until Apply. They are carried out by the page,
+ *   through `CardActionsContext`.
  *
  * Its state (D64) is drawn over its kind: grey for one disabled or inactive (a node it needs is
  * down), red for one stopped or failed (its plugin not loaded, D143); a change the next Apply makes
@@ -26,7 +29,7 @@
 import type { Node, NodeProps } from '@xyflow/react';
 import { Handle, Position } from '@xyflow/react';
 import type { CSSProperties } from 'react';
-import { useId } from 'react';
+import { useContext, useId } from 'react';
 import type {
   AccountControl,
   DriftCounts,
@@ -34,6 +37,7 @@ import type {
   PluginControl,
   PortView,
 } from '#src/ui/api.ts';
+import { CardActionsContext } from './card-actions.ts';
 import type { CardSide } from './cards.ts';
 import { cardTitle } from './cards.ts';
 import { Icon } from './Icon.tsx';
@@ -42,6 +46,8 @@ import type { PortTone } from './ports.ts';
 import { inputNeed, inputTone, outputTone, toneColour } from './ports.ts';
 import type { Readout, Tone } from './readout.ts';
 import { cardState, widgetReadout } from './readout.ts';
+import type { Tray } from './tray.ts';
+import { trayOf } from './tray.ts';
 import { useNow } from './Widget.tsx';
 
 /** The phase of a connector that needs a login (the core's `NEEDS_LOGIN`, D116). */
@@ -65,6 +71,8 @@ export interface PluginNodeData extends Record<string, unknown> {
   inputTones?: Record<string, PortTone>;
   /** Disabled in the draft (D64). */
   disabled?: boolean;
+  /** Disabled in the saved graph; undefined, a node new in the draft: its switch pending or not. */
+  savedDisabled?: boolean | undefined;
   /** Its stop cleared in the draft, for the next Apply. */
   cleared?: boolean;
   /** The check's problems with the node itself, and with each of its ports by name. */
@@ -147,6 +155,76 @@ function Port(props: {
         ))}
       </span>
     </Handle>
+  );
+}
+
+/**
+ * The tray (§3, §5): its buttons, each in its style (a solid one calls the instance now, a dashed one
+ * changes the draft), More, which opens its panel, and its enabled switch. A click on them is theirs,
+ * not the card's: it neither drags nor selects it.
+ */
+function TrayBar(props: { node: string; title: string; tray: Tray }) {
+  const { node, title, tray } = props;
+  const actions = useContext(CardActionsContext);
+  return (
+    <div
+      className="tray nodrag nopan"
+      role="group"
+      aria-label={`actions of ${title}`}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      {tray.buttons.map((b) =>
+        'href' in b.do ? (
+          <a
+            key={b.label}
+            className={`act ${b.style}`}
+            href={b.do.href}
+            target="_blank"
+            rel="noreferrer"
+            {...(b.title === undefined ? {} : { title: b.title })}
+          >
+            <Icon name={b.icon} duo={0.3} stroke={2.25} />
+            {b.label}
+          </a>
+        ) : (
+          <button
+            key={b.label}
+            type="button"
+            className={`act ${b.style}`}
+            disabled={b.style === 'off'}
+            {...(b.title === undefined ? {} : { title: b.title })}
+            onClick={() => actions.run(node, b.do, b.label)}
+          >
+            <Icon name={b.icon} duo={0.3} stroke={2.25} />
+            {b.label}
+            {b.style === 'draft' ? <span className="on-apply">on Apply</span> : null}
+          </button>
+        )
+      )}
+      <button
+        type="button"
+        className="act ghost more"
+        aria-label={`More: ${title}'s panel`}
+        title="More: its panel"
+        onClick={() => actions.run(node, { open: true }, 'More')}
+      >
+        <Icon name="more" stroke={2.6} />
+      </button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={tray.enabled}
+        aria-label={`${title} enabled${tray.pending ? ', on Apply' : ''}`}
+        title={`${tray.enabled ? 'Enabled' : 'Disabled'}${tray.pending ? ' on Apply' : ''}: a change of the draft`}
+        className={`switch${tray.enabled ? ' on' : ''}${tray.pending ? ' pending' : ''}`}
+        onClick={() =>
+          actions.run(node, { enable: !tray.enabled }, tray.enabled ? 'Disable' : 'Enable')
+        }
+      >
+        <span className="knob" />
+      </button>
+    </div>
   );
 }
 
@@ -378,7 +456,18 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
           warnings={portWarnings[name]}
         />
       ))}
-      <div className="tray" />
+      <TrayBar
+        node={view.id}
+        title={title}
+        tray={trayOf({
+          view,
+          state,
+          live,
+          login,
+          disabled: data.disabled === true,
+          savedDisabled: data.savedDisabled,
+        })}
+      />
       {tab === undefined ? null : (
         <span className={`tab tone-${tab.tone}`}>
           <Icon name={tab.tone === 'bad' ? 'refused' : 'clock'} stroke={2.4} />

@@ -34,6 +34,7 @@ import {
   updateNode,
   viewOf,
   wireRequired,
+  withServed,
 } from './draft.ts';
 
 const plugins = new Map(AVAILABLE.map((p) => [p.id, p]));
@@ -971,5 +972,45 @@ describe('a commands edge (D109)', () => {
       updateEdge(g, key, { serves: ['map'], chats: ['#a'], privateChats: true, dryRun: undefined })
         .edges
     ).toEqual([{ ...e, serves: ['map'], chats: ['#a'], privateChats: true }]);
+  });
+});
+
+describe('withServed', () => {
+  it('says where a view is served and what it shows, and which views show a node (D170)', () => {
+    const person = viewOf({ id: 'person', plugin: 'attention' }, undefined);
+    const page = viewOf(
+      { id: 'page', plugin: 'view' },
+      {
+        ...(AVAILABLE[0] as PluginView),
+        plugin: 'view',
+        kinds: ['view'],
+        inputs: {
+          person: { type: 'interface', members: [], label: 'interface', optional: true },
+          more: { type: 'interface', members: [], label: 'interface', optional: true },
+          chat: { type: 'chat-in', label: 'chat-in', optional: true },
+        },
+        view: { title: 'Sittings', sections: [] },
+      }
+    );
+    const graph: Graph = {
+      version: 2,
+      nodes: [
+        { id: 'person', plugin: 'attention' },
+        { id: 'page', plugin: 'view', path: 'sittings' },
+      ],
+      edges: [
+        { from: 'person.interface', to: 'page.person', type: 'interface' },
+        { from: 'person.chat', to: 'page.chat', type: 'chat-in' },
+        { from: 'person.chat', to: 'other.chat', type: 'chat-in' },
+      ],
+    };
+    const [p, v] = withServed([person, page], graph);
+    expect(v?.served).toEqual({ path: 'sittings', bound: { person: 'person' } });
+    expect(p?.shownIn).toEqual([{ node: 'page', path: 'sittings' }]);
+    expect(v).not.toHaveProperty('shownIn');
+    // Its path, else its id; no view, nothing added.
+    const [, w] = withServed([person, page], { ...graph, nodes: [{ id: 'page', plugin: 'view' }] });
+    expect(w?.served?.path).toBe('page');
+    expect(withServed([person], graph)).toEqual([person]);
   });
 });

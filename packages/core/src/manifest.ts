@@ -154,6 +154,21 @@ export const manifestSchema = z
      */
     icon: z.string().regex(ICON_NAME, 'expected an icon name, as table').optional(),
     /**
+     * Its quick actions (bot-os.md D181): up to two of its interface's actions, each taking no
+     * required input, that the editor offers as buttons on its nodes' cards (labelled, an icon of
+     * the editor's beside), called as its panel calls them.
+     */
+    quickActions: z
+      .array(
+        z.strictObject({
+          action: z.string().min(1),
+          label: z.string().min(1).max(20),
+          icon: z.string().regex(ICON_NAME, 'expected an icon name, as table').optional(),
+        })
+      )
+      .max(2, 'at most two quick actions')
+      .optional(),
+    /**
      * An archive (bot-os.md D32): kept in the repository, built and tested, but refused in every
      * instance's graph; only a run that says `allowArchived` (a test, the dev kit, a manual-test
      * tool) runs it.
@@ -450,6 +465,22 @@ export const manifestSchema = z
         path: ['outputs'],
         message: 'an attention declares an attention output (D179)',
       });
+    // A quick action (D181) is one of its actions, which takes no required input: a button calls it.
+    for (const [i, { action: q }] of (m.quickActions ?? []).entries()) {
+      const a = Object.hasOwn(actions, q) ? actions[q] : undefined;
+      if (a === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['quickActions', i],
+          message: `${q} is not among its actions`,
+        });
+      else if (!a.input.safeParse({}).success)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['quickActions', i],
+          message: `${q} takes a required input: a quick action takes none`,
+        });
+    }
     // An action's field whose options a read gives (D157) names a read it declares.
     for (const [name, a] of Object.entries(actions))
       for (const i of optionsIssues(a.input, reads))

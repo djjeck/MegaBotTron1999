@@ -314,6 +314,8 @@ export interface PluginView {
   kinds: string[];
   /** The icon its nodes are drawn with, one of the editor's (D181); none: its kind's. */
   icon?: string;
+  /** Its quick actions (D181): actions of its interface, offered as buttons on its cards. */
+  quickActions?: { action: string; label: string; icon?: string }[];
   /**
    * A connector's account: its manifest's on a plugin (the programmatic wiring's), its node's on a
    * node (`nodeAccount`: the one the graph names, else `<network>:<node id>`, D119).
@@ -504,6 +506,15 @@ export function describePlugin(m: Manifest): PluginView {
     description: m.description,
     kinds: [...m.kinds],
     ...(m.icon === undefined ? {} : { icon: m.icon }),
+    ...(m.quickActions === undefined
+      ? {}
+      : {
+          quickActions: m.quickActions.map((q) => ({
+            action: q.action,
+            label: q.label,
+            ...(q.icon === undefined ? {} : { icon: q.icon }),
+          })),
+        }),
     ...(m.account === undefined ? {} : { account: m.account, network: networkOf(m.account) }),
     ...(m.config === undefined ? {} : { configSchema: jsonSchema(m.config) }),
     ...(m.settings === undefined ? {} : { settingsSchema: jsonSchema(m.settings) }),

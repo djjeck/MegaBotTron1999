@@ -32,21 +32,27 @@ the server that guards them.
   its kind's icon (or its plugin's own, its manifest's `icon`), its id, its plugin, its side, a
   model's coin and a pill for an exception only; a screen with one readout (`readout.ts`): its
   widget's while it runs, else its summary, else whom a connector is logged in as; its icon large as
-  art (`Icon.tsx`, the set of docs/design/icons.json); its ports; and a tray, where its actions will
-  go. Its height is its ports' alone (`nodeHeight`: 104, 22 a row, 44), the same in every state.
-  Over its kind, its state (D64), its reason on its screen in place of its readout: disabled or
-  inactive, grey and dashed (inactive, waiting on the node it needs); stopped, a red band and
-  border, its stop's source, reason and time on a hatched screen; failed, or failed to load (naming
-  the package or module and its error, with a banner of what failed and where to fix it, D143), red
-  with the error; loading, a skeleton; needs login, an amber pill. A running node and a connected
-  account carry no pill, said only to a screen reader (D180). A change the next Apply makes
-  (disabled, its stop cleared, added) rings it, dashed, with a tab that names it; what the check
-  refuses or warns of rings it in its colour, its problem on the screen's last line, a refusal's tab
-  saying it blocks Apply (D89); selected, a solid ring, which wins. The page is the map, filling the
-  area between the bars: its minimap at the top right; what the draft needs (**Review changes**, the
-  problems and warnings, the selection and **Kill selected**) at the top left; the zoom controls and
-  the legend at the bottom left; and **Add a node**, a floating "+" button, at the bottom right. The
-  panel of what is selected opens beside the map (below it on a phone). Chats flow left to right
+  art (`Icon.tsx`, the set of docs/design/icons.json); its ports; and its tray (`tray.ts`): up to
+  two buttons for what the owner does to it most, its state's own first (**Log in**, **Clear stop**
+  or **Undo**, **Go to** the node it waits on, **Copy error**, **Remove** one added, **Undo** one
+  disabled), then a view's **Open**, then its plugin's quick actions (its manifest's `quickActions`,
+  called on the running node, the answer said on the bar), each in its style (solid, a call now;
+  dashed, a change of the draft); **More**, which opens its panel; and its enabled switch, a change
+  of the draft, dashed until Apply. A click on them neither drags nor selects the card. Its height
+  is its ports' alone (`nodeHeight`: 104, 22 a row, 44), the same in every state. Over its kind, its
+  state (D64), its reason on its screen in place of its readout: disabled or inactive, grey and
+  dashed (inactive, waiting on the node it needs); stopped, a red band and border, its stop's
+  source, reason and time on a hatched screen; failed, or failed to load (naming the package or
+  module and its error, with a banner of what failed and where to fix it, D143), red with the error;
+  loading, a skeleton; needs login, an amber pill. A running node and a connected account carry no
+  pill, said only to a screen reader (D180). A change the next Apply makes (disabled, its stop
+  cleared, added) rings it, dashed, with a tab that names it; what the check refuses or warns of
+  rings it in its colour, its problem on the screen's last line, a refusal's tab saying it blocks
+  Apply (D89); selected, a solid ring, which wins. The page is the map, filling the area between the
+  bars: its minimap at the top right; what the draft needs (**Review changes**, the problems and
+  warnings, the selection and **Kill selected**) at the top left; the zoom controls and the legend
+  at the bottom left; and **Add a node**, a floating "+" button, at the bottom right. The panel of
+  what is selected opens beside the map (below it on a phone). Chats flow left to right
   (docs/bot-os.md D60): a connector is drawn as two cards (`cards.ts`), its **in** card
   (`telegram-user · in`) at the left, whose chat-in output feeds the readers, and its **out** card
   (`telegram-user · out`) in a column of its own at the right, whose chat-out input takes the

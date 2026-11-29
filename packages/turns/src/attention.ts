@@ -36,7 +36,8 @@
  *
  * Its read `status` gives its behaviours, its players, its last sitting and its next (not
  * scheduled, `follows your play`), which its node's widget (its
- * next sitting, on its card) and page (Sittings) show (D112). Each step is published as
+ * next sitting, on its card) and page (Sittings) show (D112). Its action `sitNow` starts a sitting
+ * at once, its card's **Wake now** (its quick action, D181). Each step is published as
  * `attention.step`, with its node's id. It knows no game and sends nothing.
  */
 import {
@@ -335,7 +336,19 @@ export function attentionPlugin(): Plugin {
             }),
           },
         },
+        actions: {
+          sitNow: {
+            help: 'Starts a sitting now, as if the person sat down: its players play what is ready (in a sitting already, they look again); its next planned sitting comes a gap after it',
+            input: z.object({}),
+            output: z.object({
+              started: z.boolean().describe('Started'),
+              detail: z.string().describe('What it did'),
+            }),
+          },
+        },
       },
+      // Wake now, on its card (D181): the owner's most frequent call on a person.
+      quickActions: [{ action: 'sitNow', label: 'Wake now', icon: 'wake' }],
       // Its next sitting on its card (D112); its page moved into a view (`attention-view`, D177).
       widget: { show: 'until', read: 'status', path: 'next' },
     },
@@ -467,8 +480,37 @@ class Attention {
         react: (o = {}) => this.react(o.length ?? 0, o.after),
         next: () => this.next(),
       }),
-      interface: { state: { status: () => this.status() } },
+      interface: {
+        state: { status: () => this.status() },
+        actions: { sitNow: () => this.sitNow() },
+      },
     };
+  }
+
+  /**
+   * A sitting now, at the owner's call (D181's Wake now): its players play what is ready, or look
+   * again when in one already; the next planned sitting comes a full gap after it. None while it is
+   * stopped or the bot is off.
+   */
+  private sitNow(): { started: boolean; detail: string } {
+    if (!this.playing())
+      return { started: false, detail: 'not playing: it is stopped, or the bot is off' };
+    if (this.inSitting()) {
+      this.step('heard', 'woken by the owner in a sitting: its players look again');
+      for (const p of [...this.players.values()]) if (p.inSitting()) p.again();
+      return { started: false, detail: 'in a sitting already: its players look again' };
+    }
+    this.ctx.scheduler.cancel(FOLLOW_TIMER);
+    const now = this.ctx.clock.now();
+    this.sittings++;
+    this.remember({ t: now, byHand: false });
+    this.tally.add('sat');
+    const sitting: Sitting = { id: this.sittings, start: now };
+    const detail = `#${sitting.id}, ${counted(this.players.size, 'player')}, woken by the owner`;
+    this.step('sitting', detail);
+    for (const p of [...this.players.values()]) p.sitting(sitting);
+    if (this.playing() && this.c.scheduled) this.replan();
+    return { started: true, detail: `sitting ${detail}` };
   }
 
   private status(): AttentionStatus {

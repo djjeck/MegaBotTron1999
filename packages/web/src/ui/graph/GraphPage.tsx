@@ -88,6 +88,8 @@ import { useLoad } from '#src/ui/hooks.ts';
 import { Restart } from '#src/ui/Restart.tsx';
 import type { NewNode } from './AddNode.tsx';
 import { AddNode } from './AddNode.tsx';
+import type { CardActions } from './card-actions.ts';
+import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
 import { CostTable, ranking } from './Costs.tsx';
 import { withDefaults } from './defaults.ts';
@@ -116,6 +118,7 @@ import {
   updateNode,
   viewOf,
   wireRequired,
+  withServed,
 } from './draft.ts';
 import { DraggedEdge } from './DraggedEdge.tsx';
 import { EdgeDetails } from './EdgeDetails.tsx';
@@ -142,6 +145,7 @@ import { inputTone, outputTone, toneColour } from './ports.ts';
 import { cardState } from './readout.ts';
 import { Review } from './Review.tsx';
 import { keepSame } from './stable.ts';
+import type { TrayDo } from './tray.ts';
 import '@xyflow/react/dist/style.css';
 
 const NODE_TYPES = { plugin: PluginNode, lane: LaneNode };
@@ -180,6 +184,16 @@ const carriesOf = (output: PortView | undefined): string | undefined =>
     : undefined;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** An action's answer in a line: its text, an object's words, else its JSON. */
+export const answered = (out: unknown): string => {
+  if (typeof out === 'string') return out;
+  const words =
+    typeof out === 'object' && out !== null
+      ? Object.values(out).filter((v): v is string => typeof v === 'string')
+      : [];
+  return words.length > 0 ? words.join('; ') : (JSON.stringify(out) ?? 'done');
+};
 
 /** How long the draft rests before it is checked. */
 const CHECK_AFTER_MS = 300;
@@ -259,6 +273,11 @@ export function GraphPage({
     edges: [],
   });
   const [said, setSaid] = useState<string>();
+  const runCardRef = useRef<CardActions['run']>(() => undefined);
+  const cardActions = useMemo<CardActions>(
+    () => ({ run: (node, what, label) => runCardRef.current(node, what, label) }),
+    []
+  );
   /** What the pointer rests on, a node or a lane's label: the rest is dimmed (D69). */
   const [hover, setHover] = useState<Hover>();
   const hoverLane = useCallback(
@@ -378,7 +397,10 @@ export function GraphPage({
     (n: GraphNode) => viewOf(n, pluginOf(n), resolved?.[n.id]),
     [pluginOf, resolved]
   );
-  const views = useMemo(() => (draft?.nodes ?? []).map(nodeView), [draft, nodeView]);
+  const views = useMemo(
+    () => withServed((draft?.nodes ?? []).map(nodeView), draft ?? EMPTY_GRAPH),
+    [draft, nodeView]
+  );
   const viewsById = useMemo(() => new Map(views.map((v) => [v.id, v])), [views]);
   /** Each node's cards: one, or a connector's in and out cards (D60). */
   const cards = useMemo(() => views.flatMap(cardsOf), [views]);
@@ -390,6 +412,7 @@ export function GraphPage({
     if (draft === undefined || !pluginsKnown) return;
     const byId = new Map(cards.map((c) => [c.id, c]));
     const draftNodes = new Map(draft.nodes.map((n) => [n.id, n]));
+    const savedNodes = new Map((saved?.nodes ?? []).map((n) => [n.id, n]));
     const ids = cards.map((c) => c.id);
     const links = draft.edges.map((e) => ({
       from: endOf(e.from).node,
@@ -482,6 +505,9 @@ export function GraphPage({
               Object.entries(c.view.inputs).map(([name, p]) => [name, inputTone(p, kindOfPlugin)])
             ),
             disabled: draftNodes.get(c.node)?.disabled === true,
+            savedDisabled: savedNodes.has(c.node)
+              ? savedNodes.get(c.node)?.disabled === true
+              : undefined,
             cleared: clears.has(c.node),
             problems: placed.nodes.get(c.node) ?? [],
             portProblems,
@@ -502,6 +528,7 @@ export function GraphPage({
     });
   }, [
     draft,
+    saved,
     cards,
     viewsById,
     live,
@@ -840,6 +867,44 @@ export function GraphPage({
     return out;
   };
 
+  /**
+   * What a card's button does (D181, `tray.ts`): a live call now, its answer said and the node's
+   * state read again; a change of the draft, as its panel makes it; its panel opened, or another's.
+   */
+  const runCard = (node: string, what: TrayDo, label: string): void => {
+    if ('open' in what) selectNode(node);
+    else if ('goTo' in what) selectNode(what.goTo);
+    else if ('clearStop' in what) {
+      setRefusedApply(undefined);
+      setClears((was) => {
+        const next = new Set(was);
+        if (what.clearStop) next.add(node);
+        else next.delete(node);
+        return next;
+      });
+    } else if ('enable' in what)
+      change((g) => updateNode(g, node, { disabled: what.enable ? undefined : true }));
+    else if ('remove' in what) {
+      if (!window.confirm(`Remove ${node}? It was added in the draft and never applied.`)) return;
+      change((g) => removeNode(g, node));
+      setSelected({ nodes: [], edges: [] });
+    } else if ('copy' in what)
+      navigator.clipboard.writeText(what.copy).then(
+        () => setSaid(`${node}: its error copied`),
+        (e: unknown) => setSaid(`${node}: not copied: ${message(e)}`)
+      );
+    else if ('call' in what)
+      api<unknown>(`/plugins/${seg(node)}/actions/${seg(what.call)}`, {}).then(
+        (out) => {
+          setSaid(`${label} (${node}): ${answered(out)}`);
+          status.reload();
+        },
+        (e: unknown) => setSaid(`${label} (${node}): ${message(e)}`)
+      );
+  };
+  // One context for every card, its calls reaching the page's latest state.
+  runCardRef.current = runCard;
+
   if (draft === undefined) return <p className="muted">{file.error ?? 'Loading…'}</p>;
   const dirty = saved === undefined || !sameGraph(draft, saved) || clears.size > 0;
   const refused = status.data?.graph?.refused ?? [];
@@ -895,7 +960,7 @@ export function GraphPage({
       />
     );
   else if (shownNode !== undefined) {
-    const view = nodeView(shownNode);
+    const view = viewsById.get(shownNode.id) ?? nodeView(shownNode);
     side = (
       <NodeDetails
         key={shownNode.id}
@@ -1087,158 +1152,160 @@ export function GraphPage({
       </div>
       <div className="graph-body">
         <div className="graph-canvas">
-          <ReactFlow
-            nodes={shown.nodes}
-            edges={shown.edges}
-            nodeTypes={NODE_TYPES}
-            edgeTypes={EDGE_TYPES}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onSelectionChange={selectionChanged}
-            onConnect={onConnect}
-            isValidConnection={isValidConnection}
-            connectionLineComponent={DraggedEdge}
-            onConnectEnd={onConnectEnd}
-            onNodeMouseEnter={hoverNode}
-            onNodeMouseLeave={leaveNode}
-            deleteKeyCode={null}
-            multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
-            selectionKeyCode="Shift"
-            fitView
-            // A graph of one node is not drawn at its largest: at most its own size.
-            fitViewOptions={{ maxZoom: 1 }}
-            minZoom={0.2}
-          >
-            <Background />
-            {/* Each lane in its colour; the cards in the minimap's own (D69). */}
-            <MiniMap
-              pannable
-              zoomable
-              position="top-right"
-              nodeColor={(n) =>
-                n.type === 'lane' ? `rgb(${(n.data as { colour: string }).colour} / 35%)` : ''
-              }
-            />
-            {/* The map's bar: the instance's switches, then what the draft and the selection need. */}
-            {needs ? (
-              <Panel position="top-left" className="map-bar">
-                {off === undefined ? null : (
-                  <span className="instance-switches" role="group" aria-label="the instance">
-                    <span className={`badge ${off ? 'off' : 'running'}`}>
-                      instance {off ? 'off' : 'on'}
-                    </span>
-                    {off ? (
-                      <button type="button" onClick={() => instanceSwitch('/on')}>
-                        Turn on
-                      </button>
-                    ) : (
+          <CardActionsContext value={cardActions}>
+            <ReactFlow
+              nodes={shown.nodes}
+              edges={shown.edges}
+              nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onSelectionChange={selectionChanged}
+              onConnect={onConnect}
+              isValidConnection={isValidConnection}
+              connectionLineComponent={DraggedEdge}
+              onConnectEnd={onConnectEnd}
+              onNodeMouseEnter={hoverNode}
+              onNodeMouseLeave={leaveNode}
+              deleteKeyCode={null}
+              multiSelectionKeyCode={['Shift', 'Control', 'Meta']}
+              selectionKeyCode="Shift"
+              fitView
+              // A graph of one node is not drawn at its largest: at most its own size.
+              fitViewOptions={{ maxZoom: 1 }}
+              minZoom={0.2}
+            >
+              <Background />
+              {/* Each lane in its colour; the cards in the minimap's own (D69). */}
+              <MiniMap
+                pannable
+                zoomable
+                position="top-right"
+                nodeColor={(n) =>
+                  n.type === 'lane' ? `rgb(${(n.data as { colour: string }).colour} / 35%)` : ''
+                }
+              />
+              {/* The map's bar: the instance's switches, then what the draft and the selection need. */}
+              {needs ? (
+                <Panel position="top-left" className="map-bar">
+                  {off === undefined ? null : (
+                    <span className="instance-switches" role="group" aria-label="the instance">
+                      <span className={`badge ${off ? 'off' : 'running'}`}>
+                        instance {off ? 'off' : 'on'}
+                      </span>
+                      {off ? (
+                        <button type="button" onClick={() => instanceSwitch('/on')}>
+                          Turn on
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            instanceSwitch(
+                              '/off',
+                              'Turn the instance off? Every running plugin stops what it does, until it is on again.'
+                            )
+                          }
+                        >
+                          Turn off
+                        </button>
+                      )}
                       <button
                         type="button"
+                        className="danger"
+                        title="Run every plugin’s safety stop"
                         onClick={() =>
-                          instanceSwitch(
-                            '/off',
-                            'Turn the instance off? Every running plugin stops what it does, until it is on again.'
-                          )
+                          instanceSwitch('/kill', "Kill: run every plugin's safety stop?")
                         }
                       >
-                        Turn off
+                        Kill all
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="danger"
-                      title="Run every plugin’s safety stop"
-                      onClick={() =>
-                        instanceSwitch('/kill', "Kill: run every plugin's safety stop?")
-                      }
+                    </span>
+                  )}
+                  {dirty ? (
+                    <>
+                      <strong className="warn">Changes not applied</strong>
+                      <button type="button" className="primary" onClick={() => setPanel('review')}>
+                        Review changes
+                      </button>
+                    </>
+                  ) : null}
+                  {check === undefined || check.ok ? null : (
+                    <span className="error">
+                      {check.problems.length} problem{check.problems.length === 1 ? '' : 's'}
+                    </span>
+                  )}
+                  {warningCount === 0 ? null : (
+                    <span
+                      className="warn"
+                      title={(check?.warnings ?? []).map((w) => w.text).join('\n')}
                     >
-                      Kill all
+                      {warningCount} warning{warningCount === 1 ? '' : 's'}
+                    </span>
+                  )}
+                  {selection.length === 0 ? null : (
+                    <span className="muted">Selected: {selection.join(', ')}</span>
+                  )}
+                  {killable.length === 0 ? null : (
+                    <button type="button" className="danger" onClick={() => kill(killable)}>
+                      Kill selected ({killable.length})
                     </button>
-                  </span>
-                )}
-                {dirty ? (
-                  <>
-                    <strong className="warn">Changes not applied</strong>
-                    <button type="button" className="primary" onClick={() => setPanel('review')}>
-                      Review changes
-                    </button>
-                  </>
-                ) : null}
-                {check === undefined || check.ok ? null : (
-                  <span className="error">
-                    {check.problems.length} problem{check.problems.length === 1 ? '' : 's'}
-                  </span>
-                )}
-                {warningCount === 0 ? null : (
+                  )}
+                </Panel>
+              ) : null}
+              {/* The zoom controls above the legend, both at the bottom left, clear of each other. */}
+              <Panel position="bottom-left" className="map-corner">
+                <Controls
+                  showInteractive={false}
+                  orientation="horizontal"
+                  style={{ position: 'static', margin: 0 }}
+                />
+                <div className="legend" role="group" aria-label="legend">
+                  {/* The rules of the ports and wires (D181, graph-editor.md §6), in samples. */}
                   <span
-                    className="warn"
-                    title={(check?.warnings ?? []).map((w) => w.text).join('\n')}
+                    className="legend-item"
+                    title="an output, and its wires, in its node's colour"
                   >
-                    {warningCount} warning{warningCount === 1 ? '' : 's'}
+                    <Sample tone="actor" />
+                    <Sample tone="state" /> output: its node’s colour
                   </span>
-                )}
-                {selection.length === 0 ? null : (
-                  <span className="muted">Selected: {selection.join(', ')}</span>
-                )}
-                {killable.length === 0 ? null : (
-                  <button type="button" className="danger" onClick={() => kill(killable)}>
-                    Kill selected ({killable.length})
-                  </button>
-                )}
+                  <span className="legend-item" title="an input in the colour of the kind it needs">
+                    <Sample tone="chat" />
+                    <Sample tone="attention" /> input: the kind it needs
+                  </span>
+                  <span className="legend-item" title="an input that takes any node of its type">
+                    <Sample tone="grey" /> takes any
+                  </span>
+                  <span className="legend-item" title="events, both ways">
+                    <Sample tone="events" /> events
+                  </span>
+                  <span className="legend-item" title="an optional input: hollow">
+                    <Sample tone="chat" optional /> optional
+                  </span>
+                  <span
+                    className="legend-item"
+                    title="a chat-out edge that logs what it would send, or a commands edge what it would answer, and sends nothing"
+                  >
+                    <span className="rhombus-sample hollow" /> dry run
+                  </span>
+                </div>
               </Panel>
-            ) : null}
-            {/* The zoom controls above the legend, both at the bottom left, clear of each other. */}
-            <Panel position="bottom-left" className="map-corner">
-              <Controls
-                showInteractive={false}
-                orientation="horizontal"
-                style={{ position: 'static', margin: 0 }}
-              />
-              <div className="legend" role="group" aria-label="legend">
-                {/* The rules of the ports and wires (D181, graph-editor.md §6), in samples. */}
-                <span
-                  className="legend-item"
-                  title="an output, and its wires, in its node's colour"
+              <Panel position="bottom-right">
+                <button
+                  type="button"
+                  className="fab"
+                  aria-label="Add a node"
+                  title="Add a node"
+                  aria-expanded={panel === 'palette'}
+                  onClick={() => setPanel(panel === 'palette' ? undefined : 'palette')}
                 >
-                  <Sample tone="actor" />
-                  <Sample tone="state" /> output: its node’s colour
-                </span>
-                <span className="legend-item" title="an input in the colour of the kind it needs">
-                  <Sample tone="chat" />
-                  <Sample tone="attention" /> input: the kind it needs
-                </span>
-                <span className="legend-item" title="an input that takes any node of its type">
-                  <Sample tone="grey" /> takes any
-                </span>
-                <span className="legend-item" title="events, both ways">
-                  <Sample tone="events" /> events
-                </span>
-                <span className="legend-item" title="an optional input: hollow">
-                  <Sample tone="chat" optional /> optional
-                </span>
-                <span
-                  className="legend-item"
-                  title="a chat-out edge that logs what it would send, or a commands edge what it would answer, and sends nothing"
-                >
-                  <span className="rhombus-sample hollow" /> dry run
-                </span>
-              </div>
-            </Panel>
-            <Panel position="bottom-right">
-              <button
-                type="button"
-                className="fab"
-                aria-label="Add a node"
-                title="Add a node"
-                aria-expanded={panel === 'palette'}
-                onClick={() => setPanel(panel === 'palette' ? undefined : 'palette')}
-              >
-                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-                  <path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor" />
-                </svg>
-              </button>
-            </Panel>
-          </ReactFlow>
+                  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                    <path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor" />
+                  </svg>
+                </button>
+              </Panel>
+            </ReactFlow>
+          </CardActionsContext>
           {draft.nodes.length === 0 && panel === undefined ? (
             <div className="empty-state" role="region" aria-label="first step">
               <h2>Add your first node</h2>

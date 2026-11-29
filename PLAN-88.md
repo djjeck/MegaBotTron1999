@@ -28,17 +28,17 @@ ports as discs coloured by kind, wires in their source's colour.
 
 ## Phase 3: D181's remaining phases
 
-**Status**: ⬜ Not Started, waiting for the owner's review of phases 1 and 2
+**Status**: 🔄 In Progress
 
 **Goal**: The rest of docs/design/graph-editor.md §12, a phase at a time.
 
-### 3.1 Actions on the card (D181 phase 3) ⬜
+### 3.1 Actions on the card (D181 phase 3) ✅
 
 **Tasks**:
 
-- ⬜ The tray: the state's actions, a view's Open, More, the switch as a draft change
-- ⬜ `quickActions` in the manifest, checked at load (declared, no required input, at most two)
-- ⬜ `attention`'s `sitNow` action, Wake now on its card
+- ✅ The tray: the state's actions, a view's Open, More, the switch as a draft change
+- ✅ `quickActions` in the manifest, checked at load (declared, no required input, at most two)
+- ✅ `attention`'s `sitNow` action, Wake now on its card
 
 **Acceptance Criteria**: Wake now on an attention node calls its `sitNow` action, and the switch
 shows pending until Apply; `npm run validate` passes.

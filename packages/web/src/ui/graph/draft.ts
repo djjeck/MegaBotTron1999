@@ -529,6 +529,39 @@ export function viewOf(
   };
 }
 
+/**
+ * The draft's views (D170), as the core's graph view gives them (`describeNodes`): a view's node
+ * where it is served, `/v/<path>/` (its `path`, else its id), and the node bound to each of its
+ * interface inputs; any node, the views bound to it. Its card's Open and its panel's links read them.
+ */
+export function withServed(views: readonly NodeView[], graph: Graph): NodeView[] {
+  const served = new Map<string, { path: string; bound: Record<string, string> }>();
+  for (const v of views) {
+    if (v.view === undefined) continue;
+    const bound: Record<string, string> = {};
+    for (const e of graph.edges) {
+      const to = endOf(e.to);
+      if (to.node !== v.id || to.port === undefined || v.inputs[to.port]?.type !== 'interface')
+        continue;
+      bound[to.port] = endOf(e.from).node;
+    }
+    const node = graph.nodes.find((n) => n.id === v.id);
+    served.set(v.id, { path: node?.path ?? v.id, bound });
+  }
+  if (served.size === 0) return [...views];
+  return views.map((v) => {
+    const view = served.get(v.id);
+    const shownIn = [...served]
+      .filter(([, s]) => Object.values(s.bound).includes(v.id))
+      .map(([node, s]) => ({ node, path: s.path }));
+    return {
+      ...v,
+      ...(view === undefined ? {} : { served: view }),
+      ...(shownIn.length === 0 ? {} : { shownIn }),
+    };
+  });
+}
+
 /** A free port name: `base`, then `base-2`, `base-3`… */
 export function freeName(base: string, taken: Iterable<string>): string {
   const t = new Set(taken);

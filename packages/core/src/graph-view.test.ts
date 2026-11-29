@@ -259,6 +259,12 @@ describe('the nodes as the graph view shows them', () => {
     // The icon a plugin names for its nodes (D181); none, nothing.
     expect(describePlugin(irc)).not.toHaveProperty('icon');
     expect(describePlugin({ ...irc, icon: 'table' })).toMatchObject({ icon: 'table' });
+    // Its quick actions, the buttons on its cards (D181); none, nothing.
+    expect(describePlugin(irc)).not.toHaveProperty('quickActions');
+    const wake = { action: 'wake', label: 'Wake now', icon: 'eye' };
+    expect(
+      describePlugin({ ...irc, quickActions: [wake, { action: 'nap', label: 'Nap' }] })
+    ).toMatchObject({ quickActions: [wake, { action: 'nap', label: 'Nap' }] });
     // A parser's bot commands and a player's checklist (D137), as declared; none, nothing.
     expect(describePlugin(irc)).not.toHaveProperty('botCommands');
     expect(describePlugin(irc)).not.toHaveProperty('botUsername');

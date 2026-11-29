@@ -1409,23 +1409,169 @@ main.wide > .page {
   font-size: 92px;
 }
 
-/* The tray, where the card's actions go: a fade, no line. */
+/* The tray (§3, §5): the card's buttons, More and its switch, over a fade, no line. */
 .plugin-node .tray {
   position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
+  z-index: 1;
   height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 3px;
   border-radius: 0 0 14px 14px;
   background: linear-gradient(to bottom, transparent, var(--k-scr) 5px);
   box-shadow: inset 0 3px 3px -3px rgb(0 0 0 / 16%);
+  cursor: default;
 }
 
 @media (prefers-color-scheme: dark) {
   .plugin-node .tray {
-    background: linear-gradient(to bottom, transparent, var(--k-edge) 5px);
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      color-mix(in srgb, var(--k-edge) 55%, transparent) 5px
+    );
     box-shadow: inset 0 3px 3px -3px rgb(0 0 0 / 50%);
-    opacity: 0.55;
+  }
+}
+
+/* A button: its style says when it acts; its colour, its card's family (§5). */
+.plugin-node .act {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--k-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.plugin-node .act .icon {
+  flex: none;
+  font-size: 17px;
+}
+
+/* Live: a call to the instance, now, with a pressed edge. */
+.plugin-node .act.live {
+  border-color: var(--k-edge);
+  background: var(--k-band);
+  color: #ffffff;
+  box-shadow: 0 3px 0 var(--k-edge);
+}
+
+.plugin-node .act.live2 {
+  border-color: var(--k-band);
+  background: var(--k-scr);
+  color: var(--k-ink);
+  box-shadow: 0 2.5px 0 var(--k-band);
+}
+
+.plugin-node .act.live:active,
+.plugin-node .act.live2:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--k-edge);
+}
+
+/* Draft: a change for the next Apply, dashed, tagged so. */
+.plugin-node .act.draft {
+  border: 2px dashed var(--k-ink);
+}
+
+.plugin-node .act .on-apply {
+  color: var(--k-im);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* Ghost: undo a draft, go to, More. */
+.plugin-node .act.ghost {
+  padding: 0 6px;
+}
+
+/* Off: not available now. */
+.plugin-node .act.off {
+  border-color: var(--grey-rim);
+  background: var(--grey-body);
+  color: var(--grey-im);
+  cursor: not-allowed;
+}
+
+.plugin-node .act.more .icon {
+  font-size: 20px;
+}
+
+/* The enabled switch, at the right: a change of the draft, dashed while the next Apply makes it. */
+.plugin-node .switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 22px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 1.5px solid var(--grey-rim);
+  border-radius: 11px;
+  background: var(--grey-body);
+  cursor: pointer;
+}
+
+.plugin-node .switch .knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  transition: left 0.12s;
+}
+
+.plugin-node .switch.on {
+  border-color: var(--k-edge);
+  background: var(--k-band);
+}
+
+.plugin-node .switch.on .knob {
+  left: 16px;
+}
+
+.plugin-node .switch.pending {
+  border: 2px dashed var(--k-ink);
+  background: transparent;
+}
+
+.plugin-node .switch.pending .knob {
+  top: 1.5px;
+  background: var(--k-ink);
+}
+
+.plugin-node .act:focus-visible,
+.plugin-node .switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin-node .switch .knob {
+    transition: none;
   }
 }
 

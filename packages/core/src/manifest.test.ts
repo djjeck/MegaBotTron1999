@@ -201,6 +201,30 @@ describe('parseManifest', () => {
     );
   });
 
+  it('takes up to two quick actions, each an action of its own with no required input (D181)', () => {
+    const actions = {
+      wake: { help: 'Wakes it', input: z.object({ at: z.number().optional() }) },
+      add: { help: 'Adds one', input: z.object({ value: z.string() }) },
+      undo: { help: 'Undoes it', input: z.object({}) },
+    };
+    const m = (names: string[]) =>
+      parseManifest({
+        ...base,
+        interface: { actions },
+        quickActions: names.map((action) => ({ action, label: `Do ${action}` })),
+      });
+    expect(m(['wake', 'undo']).quickActions).toEqual([
+      { action: 'wake', label: 'Do wake' },
+      { action: 'undo', label: 'Do undo' },
+    ]);
+    expect(parseManifest(base)).not.toHaveProperty('quickActions');
+    expect(() => m(['sleep'])).toThrow('quickActions.0: sleep is not among its actions');
+    expect(() => m(['wake', 'add'])).toThrow(
+      'quickActions.1: add takes a required input: a quick action takes none'
+    );
+    expect(() => m(['wake', 'undo', 'wake'])).toThrow('quickActions: at most two quick actions');
+  });
+
   it('names the plugin and every field wrong', () => {
     expect(() => parseManifest({ ...base, kinds: ['robot'] })).toThrow(
       /^plugin test-plugin: bad manifest: kinds\.0: /u

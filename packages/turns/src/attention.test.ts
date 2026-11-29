@@ -422,6 +422,35 @@ describe('attention', () => {
     await r.kit.stop();
   });
 
+  it('starts a sitting at once when the owner wakes it, and plans the next a gap after (D181)', async () => {
+    const log: string[] = [];
+    let busy = false;
+    const r = await run([fakePlayer('a', log, { busy: () => busy })], {
+      config: { minGapMin: 20, maxGapMin: 20 },
+    });
+    expect(parseManifest(attentionPlugin().manifest).quickActions).toEqual([
+      { action: 'sitNow', label: 'Wake now', icon: 'wake' },
+    ]);
+    expect(await r.kit.core.controls.act(ATTENTION, 'sitNow', {})).toEqual({
+      output: { started: true, detail: 'sitting #1, 1 player, woken by the owner' },
+    });
+    expect(log).toEqual(['a #1 at 0']);
+    expect(r.status()).toMatchObject({ last: T0, byHand: false });
+    expect(r.status().next).toBeGreaterThanOrEqual(T0 + 20 * MIN);
+    // In a sitting still: its players look again, and no second one starts.
+    busy = true;
+    expect(await r.kit.core.controls.act(ATTENTION, 'sitNow', {})).toEqual({
+      output: { started: false, detail: 'in a sitting already: its players look again' },
+    });
+    expect(log).toEqual(['a #1 at 0', 'a again']);
+    busy = false;
+    r.kit.core.controls.turnOff();
+    expect(await r.kit.core.controls.act(ATTENTION, 'sitNow', {})).toEqual({
+      output: { started: false, detail: 'not playing: it is stopped, or the bot is off' },
+    });
+    await r.kit.stop();
+  });
+
   it('shows its next sitting on its card, and its sittings in its view (D112, D177)', async () => {
     const r = await run([fakePlayer('a', [])]);
     const node = r.kit.core.controls.status().plugins.find((p) => p.id === ATTENTION);
