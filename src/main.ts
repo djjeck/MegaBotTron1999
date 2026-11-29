@@ -240,9 +240,9 @@ const healthPort = port('HEALTH_PORT', 0);
 const healthy =
   healthPort === 0 ? undefined : healthServer(core.controls).listen(healthPort, '0.0.0.0');
 if (healthy !== undefined) console.log(`health: on port ${healthPort}`);
-// The web UI, on every interface for a reverse proxy (`WEB_HOST` narrows it: `npm run dev` keeps its
-// instance on 127.0.0.1), only with the owner's password (the `web_ui_password` secret,
-// docs/bot-os.md D40): without it, no listener at all.
+// The web UI, on every interface for a reverse proxy (`WEB_HOST` narrows it, to 127.0.0.1 for one),
+// only with the owner's password (the `web_ui_password` secret, docs/bot-os.md D40): without it, no
+// listener at all.
 const web = startWebUi({
   secrets,
   api: controlApi,
