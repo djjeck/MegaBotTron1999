@@ -50,7 +50,7 @@ import type { PortTone } from './ports.ts';
 import { inputNeed, inputTone, outputTone, toneColour } from './ports.ts';
 import type { Readout, Tone } from './readout.ts';
 import { cardState, widgetReadout } from './readout.ts';
-import type { Tray } from './tray.ts';
+import type { Tray, TrayButton } from './tray.ts';
 import { trayOf } from './tray.ts';
 import { useNow } from './Widget.tsx';
 import { badgeOf, chipOf, tierOf } from './zoom.ts';
@@ -164,6 +164,38 @@ function Port(props: {
 }
 
 /**
+ * A button of a card's tray, or of a deck's row (`DeckNode.tsx`): in its style, carried out by the
+ * page (`CardActionsContext`); a view's Open, a link to its page in a new tab.
+ */
+export function ActButton({ node, button: b }: { node: string; button: TrayButton }) {
+  const actions = useContext(CardActionsContext);
+  return 'href' in b.do ? (
+    <a
+      className={`act ${b.style}`}
+      href={b.do.href}
+      target="_blank"
+      rel="noreferrer"
+      {...(b.title === undefined ? {} : { title: b.title })}
+    >
+      <Icon name={b.icon} duo={0.3} stroke={2.25} />
+      {b.label}
+    </a>
+  ) : (
+    <button
+      type="button"
+      className={`act ${b.style}`}
+      disabled={b.style === 'off'}
+      {...(b.title === undefined ? {} : { title: b.title })}
+      onClick={() => actions.run(node, b.do, b.label)}
+    >
+      <Icon name={b.icon} duo={0.3} stroke={2.25} />
+      {b.label}
+      {b.style === 'draft' ? <span className="on-apply">on Apply</span> : null}
+    </button>
+  );
+}
+
+/**
  * The tray (§3, §5): its buttons, each in its style (a solid one calls the instance now, a dashed one
  * changes the draft), More, which opens its panel, and its enabled switch. A click on them is theirs,
  * not the card's: it neither drags nor selects it.
@@ -179,34 +211,9 @@ function TrayBar(props: { node: string; title: string; tray: Tray }) {
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      {tray.buttons.map((b) =>
-        'href' in b.do ? (
-          <a
-            key={b.label}
-            className={`act ${b.style}`}
-            href={b.do.href}
-            target="_blank"
-            rel="noreferrer"
-            {...(b.title === undefined ? {} : { title: b.title })}
-          >
-            <Icon name={b.icon} duo={0.3} stroke={2.25} />
-            {b.label}
-          </a>
-        ) : (
-          <button
-            key={b.label}
-            type="button"
-            className={`act ${b.style}`}
-            disabled={b.style === 'off'}
-            {...(b.title === undefined ? {} : { title: b.title })}
-            onClick={() => actions.run(node, b.do, b.label)}
-          >
-            <Icon name={b.icon} duo={0.3} stroke={2.25} />
-            {b.label}
-            {b.style === 'draft' ? <span className="on-apply">on Apply</span> : null}
-          </button>
-        )
-      )}
+      {tray.buttons.map((b) => (
+        <ActButton key={b.label} node={node} button={b} />
+      ))}
       <button
         type="button"
         className="act ghost more"

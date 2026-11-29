@@ -1009,7 +1009,7 @@ main.wide > .page {
   }
 }
 
-.plugin-node.kind-attention {
+.kind-attention {
   --k-band: var(--kind-attention-band);
   --k-body: var(--kind-attention-body);
   --k-edge: var(--kind-attention-edge);
@@ -1021,7 +1021,7 @@ main.wide > .page {
   --k-port: var(--kind-attention-port);
 }
 
-.plugin-node.kind-chat {
+.kind-chat {
   --k-band: var(--kind-chat-band);
   --k-body: var(--kind-chat-body);
   --k-edge: var(--kind-chat-edge);
@@ -1033,7 +1033,7 @@ main.wide > .page {
   --k-port: var(--kind-chat-port);
 }
 
-.plugin-node.kind-ai {
+.kind-ai {
   --k-band: var(--kind-ai-band);
   --k-body: var(--kind-ai-body);
   --k-edge: var(--kind-ai-edge);
@@ -1045,7 +1045,7 @@ main.wide > .page {
   --k-port: var(--kind-ai-port);
 }
 
-.plugin-node.kind-parser {
+.kind-parser {
   --k-band: var(--kind-parser-band);
   --k-body: var(--kind-parser-body);
   --k-edge: var(--kind-parser-edge);
@@ -1057,7 +1057,7 @@ main.wide > .page {
   --k-port: var(--kind-parser-port);
 }
 
-.plugin-node.kind-state {
+.kind-state {
   --k-band: var(--kind-state-band);
   --k-body: var(--kind-state-body);
   --k-edge: var(--kind-state-edge);
@@ -1069,7 +1069,7 @@ main.wide > .page {
   --k-port: var(--kind-state-port);
 }
 
-.plugin-node.kind-actor {
+.kind-actor {
   --k-band: var(--kind-actor-band);
   --k-body: var(--kind-actor-body);
   --k-edge: var(--kind-actor-edge);
@@ -1081,7 +1081,7 @@ main.wide > .page {
   --k-port: var(--kind-actor-port);
 }
 
-.plugin-node.kind-view {
+.kind-view {
   --k-band: var(--kind-view-band);
   --k-body: var(--kind-view-body);
   --k-edge: var(--kind-view-edge);
@@ -1440,7 +1440,7 @@ main.wide > .page {
 }
 
 /* A button: its style says when it acts; its colour, its card's family (§5). */
-.plugin-node .act {
+.act {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
@@ -1464,57 +1464,57 @@ main.wide > .page {
   cursor: pointer;
 }
 
-.plugin-node .act .icon {
+.act .icon {
   flex: none;
   font-size: 17px;
 }
 
 /* Live: a call to the instance, now, with a pressed edge. */
-.plugin-node .act.live {
+.act.live {
   border-color: var(--k-edge);
   background: var(--k-band);
   color: #ffffff;
   box-shadow: 0 3px 0 var(--k-edge);
 }
 
-.plugin-node .act.live2 {
+.act.live2 {
   border-color: var(--k-band);
   background: var(--k-scr);
   color: var(--k-ink);
   box-shadow: 0 2.5px 0 var(--k-band);
 }
 
-.plugin-node .act.live:active,
-.plugin-node .act.live2:active {
+.act.live:active,
+.act.live2:active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 var(--k-edge);
 }
 
 /* Draft: a change for the next Apply, dashed, tagged so. */
-.plugin-node .act.draft {
+.act.draft {
   border: 2px dashed var(--k-ink);
 }
 
-.plugin-node .act .on-apply {
+.act .on-apply {
   color: var(--k-im);
   font-size: 10.5px;
   font-weight: 600;
 }
 
 /* Ghost: undo a draft, go to, More. */
-.plugin-node .act.ghost {
+.act.ghost {
   padding: 0 6px;
 }
 
 /* Off: not available now. */
-.plugin-node .act.off {
+.act.off {
   border-color: var(--grey-rim);
   background: var(--grey-body);
   color: var(--grey-im);
   cursor: not-allowed;
 }
 
-.plugin-node .act.more .icon {
+.act.more .icon {
   font-size: 20px;
 }
 
@@ -1563,7 +1563,7 @@ main.wide > .page {
   background: var(--k-ink);
 }
 
-.plugin-node .act:focus-visible,
+.act:focus-visible,
 .plugin-node .switch:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -3524,4 +3524,452 @@ button.sort {
    * On the SVG itself, where Plot's own sheet sets it.
    */
   --plot-background: var(--view-surface);
+}
+
+/*
+ * A lane collapsed into a deck (D181, §8, DeckNode.tsx): one card in the lane's colour (--lane,
+ * r g b), an offset card behind it; its header, health bar, boundary ports, systems and lists.
+ */
+.react-flow__node.react-flow__node-deck,
+.react-flow__node.react-flow__node-stub {
+  cursor: default;
+}
+
+.deck {
+  display: flex;
+  flex-direction: column;
+  --d-band: color-mix(in srgb, rgb(var(--lane)) 80%, #000000);
+  --d-edge: color-mix(in srgb, rgb(var(--lane)) 55%, #000000);
+  --d-body: color-mix(in srgb, rgb(var(--lane)) 14%, var(--bg));
+  --d-scr: color-mix(in srgb, rgb(var(--lane)) 5%, var(--bg));
+  position: relative;
+  width: 420px;
+  box-sizing: border-box;
+  border: 2.5px solid var(--d-band);
+  border-radius: 16px;
+  background: var(--d-body);
+  color: var(--fg);
+  box-shadow:
+    0 4px 0 var(--d-edge),
+    0 8px 18px rgb(0 0 0 / 16%);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+/* The deck's offset card behind: a stack of cards. */
+.deck::before {
+  content: '';
+  position: absolute;
+  inset: 8px -8px -8px 8px;
+  z-index: -1;
+  border: 2px solid var(--d-edge);
+  border-radius: 16px;
+  background: var(--d-body);
+}
+
+.deck-head {
+  position: relative;
+  height: 58px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 14px;
+  overflow: hidden;
+  border-radius: 13px 13px 0 0;
+  background: var(--d-band);
+  color: #ffffff;
+}
+
+.deck-head .names {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.deck-head .title {
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.deck-head .size {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.deck-head .art {
+  position: absolute;
+  top: -6px;
+  right: 92px;
+  color: rgb(255 255 255 / 55%);
+  font-size: 66px;
+  pointer-events: none;
+}
+
+.deck-btn {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1.5px solid rgb(255 255 255 / 55%);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 14%);
+  color: #ffffff;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.deck-btn:hover {
+  background: rgb(255 255 255 / 26%);
+}
+
+.deck .corner {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 15px;
+}
+
+.deck .corner.tone-bad {
+  background: var(--red-band);
+}
+
+.deck .corner.tone-warn {
+  background: var(--warn);
+}
+
+.deck .corner.tone-grey {
+  background: var(--grey-band);
+}
+
+.deck .corner.tone-draft {
+  background: var(--draft);
+}
+
+.deck-health {
+  height: 42px;
+  box-sizing: border-box;
+  padding: 9px 14px 0;
+}
+
+.health-bar {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+}
+
+.health-bar span {
+  min-width: 6px;
+  border-radius: 4px;
+}
+
+.health-bar .running {
+  background: var(--d-band);
+}
+
+.health-bar .needs {
+  background: var(--warn);
+}
+
+.health-bar .stopped {
+  background: var(--red-band);
+}
+
+.health-bar .pending {
+  background: var(--draft);
+}
+
+.health-bar .off {
+  box-sizing: border-box;
+  border: 1.5px dashed var(--grey-rim);
+}
+
+.deck-health .line {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.deck-port-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 22px;
+  padding: 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* At its cap on height (640), its lists are cut: "+n more" and Open show the rest. */
+.deck-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 14px;
+}
+
+.deck-list h4 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.deck-list h4 .more-rows {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.deck-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-list .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.deck-list .chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1.5px solid var(--d-band);
+  border-radius: 8px;
+  background: var(--d-scr);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.deck-list .chips .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.deck-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1.5px solid var(--line);
+  border-bottom-width: 0;
+  background: var(--d-scr);
+}
+
+.deck-row.kind-none {
+  --k-band: var(--grey-band);
+  --k-edge: var(--grey-edge);
+  --k-ink: var(--grey-ink);
+  --k-im: var(--grey-im);
+  --k-scr: var(--grey-scr);
+}
+
+.deck-row:first-child {
+  border-radius: 10px 10px 0 0;
+}
+
+.deck-row:last-child {
+  border-bottom-width: 1.5px;
+  border-radius: 0 0 10px 10px;
+}
+
+.deck-row:only-child {
+  border-radius: 10px;
+}
+
+.deck-row .mini {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--k-band);
+  color: #ffffff;
+  font-size: 16px;
+}
+
+.deck-row .who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.deck-row .who strong {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.deck-row .why {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.deck-row.tone-bad .why {
+  color: var(--bad);
+}
+
+.deck-row.tone-warn .why {
+  color: var(--warn-ink);
+}
+
+.deck-row .act {
+  flex: none;
+  height: 28px;
+}
+
+/* Zoomed out (§7): a tile in the lane's colour, its icon, its name and size, its health. */
+.deck.tile {
+  container-type: size;
+  background: radial-gradient(
+    circle at 30% 22%,
+    color-mix(in srgb, #ffffff 16%, var(--d-band)),
+    var(--d-band) 72%
+  );
+  color: #ffffff;
+}
+
+.deck.tile .footer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 calc(6px / var(--zoom, 1));
+  padding: calc(6px / var(--zoom, 1)) calc(10px / var(--zoom, 1));
+  border-radius: 0 0 13px 13px;
+  background: var(--d-edge);
+  font-size: calc(13px / var(--zoom, 1));
+}
+
+.deck.tile .footer .health-bar {
+  flex: 1 0 100%;
+  height: calc(6px / var(--zoom, 1));
+  margin-top: calc(4px / var(--zoom, 1));
+}
+
+.deck.tile .footer .health-bar .running {
+  background: #ffffff;
+}
+
+.deck.tile .emblem {
+  position: absolute;
+  inset: 0 0 calc(44px / var(--zoom, 1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 50cqmin;
+  pointer-events: none;
+}
+
+.deck.tile.tier-icon .emblem {
+  inset: 0;
+  font-size: 70cqmin;
+}
+
+.deck.tile .corner {
+  top: calc(-10px / var(--zoom, 1));
+  right: calc(-10px / var(--zoom, 1));
+  width: calc(26px / var(--zoom, 1));
+  height: calc(26px / var(--zoom, 1));
+  border-width: calc(2px / var(--zoom, 1));
+  font-size: calc(15px / var(--zoom, 1));
+}
+
+/* A stub (§8): an edge's end outside a lane drilled into, dashed, at the frame's edge. */
+.stub {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 2px dashed var(--port);
+  border-radius: 9px;
+  background: var(--bg);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stub .stub-port {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--bg);
+  background: var(--port);
+}
+
+/* An open lane's buttons, at its top right: Open (drill in) and Collapse. */
+.lane-buttons {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+}
+
+.lane-buttons .deck-btn {
+  width: 26px;
+  height: 26px;
+  border-color: rgb(var(--lane) / 70%);
+  background: color-mix(in srgb, rgb(var(--lane)) 14%, var(--bg));
+  color: color-mix(in srgb, rgb(var(--lane)) 70%, var(--fg));
+  font-size: 15px;
+}
+
+/* Drilled into a lane: where it is, on the map's bar. */
+.map-bar .crumbs {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-bar .crumbs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }

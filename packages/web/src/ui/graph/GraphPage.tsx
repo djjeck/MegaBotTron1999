@@ -75,6 +75,7 @@ import type {
   EventTypeView,
   Graph,
   GraphCheckView,
+  GraphEdge,
   GraphFileView,
   GraphNode,
   GraphProblem,
@@ -92,6 +93,10 @@ import type { CardActions } from './card-actions.ts';
 import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
 import { CostTable, ranking } from './Costs.tsx';
+import type { Deck } from './deck.ts';
+import { DECK_WIDTH, deckHeight, deckOf, deckPortId, memberOf } from './deck.ts';
+import type { DeckNodeType, StubNodeData, StubNodeType } from './DeckNode.tsx';
+import { DeckNode, StubNode } from './DeckNode.tsx';
 import { withDefaults } from './defaults.ts';
 import {
   addNode,
@@ -129,14 +134,28 @@ import { kindOf } from './kinds.ts';
 import type { LaneNodeType } from './LaneNode.tsx';
 import { LaneNode } from './LaneNode.tsx';
 import type { Hover } from './lanes.ts';
-import { groupsOf, isLaneId, laneColours, laneId, lit, UNGROUPED_COLOUR } from './lanes.ts';
+import {
+  DECK,
+  deckId,
+  groupsOf,
+  isFrameId,
+  laneColours,
+  laneId,
+  lit,
+  readCollapsed,
+  STUB,
+  STUB_HEIGHT,
+  stubId,
+  UNGROUPED_COLOUR,
+  writeCollapsed,
+} from './lanes.ts';
 import type { Placed } from './layout.ts';
-import { layout, swimlanes } from './layout.ts';
+import { CARD_WIDTH, layout, swimlanes } from './layout.ts';
 import { NodeDetails } from './NodeDetails.tsx';
 import { Palette } from './Palette.tsx';
 import { payloadLine } from './Payloads.tsx';
 import { boundCommands, followedBy, followPlays, playPlace } from './plays.ts';
-import type { PluginNodeType } from './PluginNode.tsx';
+import type { PluginNodeData, PluginNodeType } from './PluginNode.tsx';
 import { nodeHeight, PluginNode } from './PluginNode.tsx';
 import type { PortEdgeData, PortEdgeType } from './PortEdge.tsx';
 import { PortEdge } from './PortEdge.tsx';
@@ -149,7 +168,7 @@ import type { TrayDo } from './tray.ts';
 import { ZoomScale } from './ZoomScale.tsx';
 import '@xyflow/react/dist/style.css';
 
-const NODE_TYPES = { plugin: PluginNode, lane: LaneNode };
+const NODE_TYPES = { plugin: PluginNode, lane: LaneNode, deck: DeckNode, stub: StubNode };
 
 /** What a node or an edge of the canvas draws, compared to keep the one drawn (`stable.ts`). */
 const NODE_KEYS = [
@@ -175,7 +194,7 @@ const EDGE_KEYS = [
 ] as const;
 
 /** What the canvas draws: the cards, and the lanes that hold them (D69). */
-type CanvasNode = PluginNodeType | LaneNodeType;
+type CanvasNode = PluginNodeType | LaneNodeType | DeckNodeType | StubNodeType;
 const EDGE_TYPES = { port: PortEdge };
 
 /** What an events output carries, a line per event type and its payload (#3); else undefined. */
@@ -275,10 +294,44 @@ export function GraphPage({
   });
   const [said, setSaid] = useState<string>();
   const runCardRef = useRef<CardActions['run']>(() => undefined);
+  /** The lanes collapsed into decks, kept per browser, and the lane drilled into (D181, §8). */
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
+  const [drilled, setDrilled] = useState<string>();
+  const laneAction = useCallback((name: string, what: 'collapse' | 'expand' | 'drill') => {
+    if (what === 'drill') {
+      setDrilled(name);
+      return;
+    }
+    setCollapsed((was) => {
+      const next = new Set(was);
+      if (what === 'collapse') next.add(name);
+      else next.delete(name);
+      writeCollapsed(next);
+      return next;
+    });
+  }, []);
   const cardActions = useMemo<CardActions>(
-    () => ({ run: (node, what, label) => runCardRef.current(node, what, label) }),
-    []
+    () => ({
+      run: (node, what, label) => runCardRef.current(node, what, label),
+      lane: laneAction,
+    }),
+    [laneAction]
   );
+  // Esc goes up from a lane drilled into, unless a field has the keys.
+  useEffect(() => {
+    if (drilled === undefined) return;
+    const up = (e: KeyboardEvent): void => {
+      const t = e.target;
+      if (
+        e.key !== 'Escape' ||
+        (t instanceof Element && t.closest('input, textarea, select, [contenteditable]') !== null)
+      )
+        return;
+      setDrilled(undefined);
+    };
+    window.addEventListener('keydown', up);
+    return () => window.removeEventListener('keydown', up);
+  }, [drilled]);
   /** What the pointer rests on, a node or a lane's label: the rest is dimmed (D69). */
   const [hover, setHover] = useState<Hover>();
   const hoverLane = useCallback(
@@ -409,82 +462,285 @@ export function GraphPage({
   // The plugins' ports make the cards (and their heights): placed once they are known, or known not
   // to come, so that a first placement made without them does not stay.
   const pluginsKnown = available.data !== undefined || available.error !== undefined;
+  // Where each card is drawn (D181, §8): on the map; folded into its collapsed lane's deck; or, while
+  // a lane is drilled into, its own and the stubs of the edges that leave it, the rest hidden.
+  const folding = useMemo(() => {
+    const draftNodes = new Map((draft?.nodes ?? []).map((n) => [n.id, n]));
+    const groups = groupsOf(draft?.nodes ?? []);
+    // A connector's in and out cards are drawn outside the lanes, whatever its group.
+    const laneOf = (c: (typeof cards)[number]): string | undefined =>
+      c.side === undefined ? draftNodes.get(c.node)?.group : undefined;
+    const drill = drilled !== undefined && groups.includes(drilled) ? drilled : undefined;
+    const folded = new Map<string, string>();
+    const hidden = new Set<string>();
+    for (const c of cards) {
+      const g = laneOf(c);
+      if (drill !== undefined) {
+        if (g !== drill) hidden.add(c.id);
+      } else if (g !== undefined && collapsed.has(g)) folded.set(c.id, g);
+    }
+    return { drill, folded, hidden };
+  }, [draft, cards, collapsed, drilled]);
+
+  /**
+   * An edge's ends as drawn: its cards'; a collapsed lane's deck's boundary port for an end inside
+   * it; a stub for an end outside a lane drilled into; none for an edge within one deck, or between
+   * two hidden cards.
+   */
+  const endsOf = useCallback(
+    (
+      e: GraphEdge
+    ):
+      | {
+          source: string;
+          sourceHandle: string | undefined;
+          target: string;
+          targetHandle: string | undefined;
+          out: { type: string; tone: PortTone };
+          in: { type: string; tone: PortTone };
+        }
+      | undefined => {
+      const from = endOf(e.from);
+      const to = endOf(e.to);
+      const source = from.node;
+      const target = targetCard(e, viewsById);
+      const sourceView = viewsById.get(from.node);
+      const output = from.port === undefined ? undefined : sourceView?.outputs[from.port];
+      const input = to.port === undefined ? undefined : viewsById.get(to.node)?.inputs[to.port];
+      const greyed =
+        cardState(
+          live.get(from.node),
+          draft?.nodes.find((n) => n.id === from.node)?.disabled === true
+        ).look === 'grey';
+      const out = {
+        type: output?.type ?? e.type ?? 'edge',
+        tone:
+          output === undefined || sourceView === undefined
+            ? ('grey' as const)
+            : outputTone(output, kindOf(sourceView), greyed),
+      };
+      const inn = {
+        type: input?.type ?? e.type ?? 'edge',
+        tone: input === undefined ? ('grey' as const) : inputTone(input, kindOfPlugin),
+      };
+      const ends = {
+        source,
+        sourceHandle: from.port,
+        target,
+        targetHandle: to.port,
+        out,
+        in: inn,
+      };
+      const { drill, folded, hidden } = folding;
+      if (drill !== undefined) {
+        if (hidden.has(source) && hidden.has(target)) return undefined;
+        if (hidden.has(source))
+          return { ...ends, source: stubId('in', source), sourceHandle: 'stub' };
+        if (hidden.has(target))
+          return { ...ends, target: stubId('out', target), targetHandle: 'stub' };
+        return ends;
+      }
+      const sg = folded.get(source);
+      const tg = folded.get(target);
+      if (sg !== undefined && sg === tg) return undefined;
+      return {
+        ...ends,
+        ...(sg === undefined
+          ? {}
+          : { source: deckId(sg), sourceHandle: deckPortId('out', out.type, out.tone) }),
+        ...(tg === undefined
+          ? {}
+          : { target: deckId(tg), targetHandle: deckPortId('in', inn.type, inn.tone) }),
+      };
+    },
+    [viewsById, live, draft, kindOfPlugin, folding]
+  );
+
   useEffect(() => {
     if (draft === undefined || !pluginsKnown) return;
     const byId = new Map(cards.map((c) => [c.id, c]));
     const draftNodes = new Map(draft.nodes.map((n) => [n.id, n]));
     const savedNodes = new Map((saved?.nodes ?? []).map((n) => [n.id, n]));
-    const ids = cards.map((c) => c.id);
-    const links = draft.edges.map((e) => ({
-      from: endOf(e.from).node,
-      to: targetCard(e, viewsById),
-    }));
-    const height = (id: string): number =>
-      nodeHeight((byId.get(id) as (typeof cards)[number]).view);
-    const last = new Set(cards.filter((c) => c.side === 'out').map((c) => c.id));
+    const chosen = new Set(selectedNodes.split('\n'));
+    const { drill, folded, hidden } = folding;
+    // Each card's data, as it draws it, and as its lane's deck lists it.
+    const dataOf = (c: (typeof cards)[number]): PluginNodeData => {
+      const portProblems: Record<string, string[]> = {};
+      for (const [key, texts] of placed.ports)
+        if (key.startsWith(`${c.node}.`)) {
+          const port = key.slice(c.node.length + 1);
+          if (port in c.view.inputs || port in c.view.outputs) portProblems[port] = texts;
+        }
+      const portWarnings: Record<string, string[]> = {};
+      for (const [key, texts] of warned.ports)
+        if (key.startsWith(`${c.node}.`)) {
+          const port = key.slice(c.node.length + 1);
+          if (port in c.view.inputs || port in c.view.outputs) portWarnings[port] = texts;
+        }
+      // Its config and account are the panel's: a card draws its ports, not the values typed.
+      const { config: _, account: __, ...view } = c.view;
+      return {
+        view,
+        live: live.get(c.node),
+        drift: drifts.get(c.node),
+        connection: accountOf.get(c.node)?.connection,
+        as: accountOf.get(c.node)?.as,
+        inputTones: Object.fromEntries(
+          Object.entries(c.view.inputs).map(([name, p]) => [name, inputTone(p, kindOfPlugin)])
+        ),
+        disabled: draftNodes.get(c.node)?.disabled === true,
+        savedDisabled: savedNodes.has(c.node)
+          ? savedNodes.get(c.node)?.disabled === true
+          : undefined,
+        cleared: clears.has(c.node),
+        problems: placed.nodes.get(c.node) ?? [],
+        portProblems,
+        warnings: warned.nodes.get(c.node) ?? [],
+        portWarnings,
+        // Where its chat commands are served (D109), on its commands input.
+        ...(c.view.inputs['commands']?.type === 'commands'
+          ? { portNotes: { commands: servedNote(c.node, draft.edges) } }
+          : {}),
+        side: c.side,
+      };
+    };
+    const data = new Map(cards.map((c) => [c.id, dataOf(c)]));
+    // The edges as drawn, their ends mapped onto decks and stubs.
+    const drawnEdges = draft.edges.flatMap((e) => {
+      const ends = endsOf(e);
+      return ends === undefined ? [] : [ends];
+    });
+    // Each collapsed lane's deck (§8), from its cards in the graph's order.
+    const decks = new Map<string, { deck: Deck; height: number }>();
+    for (const name of new Set(folded.values())) {
+      const members = cards.filter((c) => folded.get(c.id) === name);
+      const ids = new Set(members.map((c) => c.id));
+      const deck = deckOf(
+        name,
+        members.map((c) => memberOf(c.view, data.get(c.id) as PluginNodeData)),
+        draft.edges
+          .map((e) => ({ from: endOf(e.from).node, to: targetCard(e, viewsById) }))
+          .filter((l) => ids.has(l.from) && ids.has(l.to)),
+        drawnEdges.flatMap((e) => [
+          ...(e.target === deckId(name) ? [{ side: 'in' as const, ...e.in }] : []),
+          ...(e.source === deckId(name) ? [{ side: 'out' as const, ...e.out }] : []),
+        ])
+      );
+      decks.set(name, { deck, height: deckHeight(deck) });
+    }
+    // The stubs of a lane drilled into: one per card outside it at the other end of an edge.
+    const stubs = new Map<string, StubNodeData>();
+    for (const e of drawnEdges) {
+      if (e.source.startsWith(STUB))
+        stubs.set(e.source, {
+          label: `from ${cardTitle(nodeOfCard(e.source.slice(STUB.length + 3)), byId.get(e.source.slice(STUB.length + 3))?.side)}`,
+          side: 'in',
+          tone: e.out.tone,
+        });
+      if (e.target.startsWith(STUB))
+        stubs.set(e.target, {
+          label: `to ${cardTitle(nodeOfCard(e.target.slice(STUB.length + 4)), byId.get(e.target.slice(STUB.length + 4))?.side)}`,
+          side: 'out',
+          tone: e.in.tone,
+        });
+    }
+    const shownCards = cards.filter((c) => !hidden.has(c.id) && !folded.has(c.id));
+    // In the graph's order, a deck where its lane's first card is, so that lanes keep their order.
+    const ids = [
+      ...[...stubs].filter(([, s]) => s.side === 'in').map(([id]) => id),
+      ...[
+        ...new Set(
+          cards.flatMap((c) => {
+            if (hidden.has(c.id)) return [];
+            const g = folded.get(c.id);
+            return [g === undefined ? c.id : deckId(g)];
+          })
+        ),
+      ],
+      ...[...stubs].filter(([, s]) => s.side === 'out').map(([id]) => id),
+    ];
+    const links = drawnEdges.map((e) => ({ from: e.source, to: e.target }));
+    const height = (id: string): number => {
+      if (id.startsWith(DECK)) return decks.get(id.slice(DECK.length))?.height ?? 0;
+      if (id.startsWith(STUB)) return STUB_HEIGHT;
+      return nodeHeight((byId.get(id) as (typeof cards)[number]).view);
+    };
+    const last = new Set([
+      ...shownCards.filter((c) => c.side === 'out').map((c) => c.id),
+      ...[...stubs].filter(([, s]) => s.side === 'out').map(([id]) => id),
+    ]);
     // A graph with groups is drawn in swimlanes (D69), its connectors' cards outside them; one
-    // without, in columns alone.
+    // without, or a lane drilled into, in columns alone.
     const groups = groupsOf(draft.nodes);
     let start: Map<string, Placed & { lane?: number }>;
-    let lanes: LaneNodeType[] = [];
-    if (groups.length === 0) start = layout(ids, links, height, last);
+    let lanes: (LaneNodeType | undefined)[] = [];
+    if (groups.length === 0 || drill !== undefined) start = layout(ids, links, height, last);
     else {
+      const groupOf = (id: string): string | undefined =>
+        id.startsWith(DECK)
+          ? id.slice(DECK.length)
+          : draftNodes.get(byId.get(id)?.node ?? '')?.group;
       const plan = swimlanes(ids, links, height, {
-        first: new Set(cards.filter((c) => c.side === 'in').map((c) => c.id)),
+        first: new Set(shownCards.filter((c) => c.side === 'in').map((c) => c.id)),
         last,
-        groupOf: (id) => draftNodes.get(byId.get(id)?.node ?? '')?.group,
+        groupOf,
         // The inputs its card draws (`inputsOf`, those gated by `when` included while on), wired or
         // not: only a card without any is a source, drawn beside the in cards (D136).
-        hasInputs: (id) => Object.keys(byId.get(id)?.view.inputs ?? {}).length > 0,
+        hasInputs: (id) =>
+          id.startsWith(DECK)
+            ? (decks.get(id.slice(DECK.length))?.deck.ports ?? []).some((p) => p.side === 'in')
+            : Object.keys(byId.get(id)?.view.inputs ?? {}).length > 0,
+        widths: (id) => (id.startsWith(DECK) ? DECK_WIDTH : CARD_WIDTH),
       });
       // Coloured in the order of the lanes drawn: a group only connectors name draws none.
       const colours = laneColours(
         plan.lanes.flatMap((l) => (l.name === undefined ? [] : [l.name]))
       );
-      start = plan.placed;
-      lanes = plan.lanes.map((l) => ({
-        id: laneId(l.name),
-        type: 'lane' as const,
-        position: { x: l.x, y: l.y },
-        width: l.width,
-        height: l.height,
-        selectable: false,
-        draggable: false,
-        focusable: false,
-        deletable: false,
-        connectable: false,
-        data: {
-          name: l.name,
-          colour:
-            l.name === undefined ? UNGROUPED_COLOUR : (colours.get(l.name) ?? UNGROUPED_COLOUR),
-          hover: hoverLane,
-        },
-      }));
+      start = new Map(plan.placed);
+      // A collapsed lane is its deck alone, where its band would start: no band is drawn around it.
+      lanes = plan.lanes.map((l) => {
+        if (l.name !== undefined && decks.has(l.name)) {
+          const at = plan.placed.get(deckId(l.name));
+          start.set(deckId(l.name), { x: l.x + (at?.x ?? 0), y: l.y });
+          return undefined;
+        }
+        return {
+          id: laneId(l.name),
+          type: 'lane' as const,
+          position: { x: l.x, y: l.y },
+          width: l.width,
+          height: l.height,
+          selectable: false,
+          draggable: false,
+          focusable: false,
+          deletable: false,
+          connectable: false,
+          data: {
+            name: l.name,
+            colour:
+              l.name === undefined ? UNGROUPED_COLOUR : (colours.get(l.name) ?? UNGROUPED_COLOUR),
+            hover: hoverLane,
+          },
+        };
+      });
     }
-    const chosen = new Set(selectedNodes.split('\n'));
+    const colourOf = laneColours(groups);
+    const fixed = {
+      selectable: false,
+      draggable: false,
+      focusable: false,
+      deletable: false,
+      connectable: false,
+    };
     setNodes((before) => {
       const was = new Map(before.map((n) => [n.id, n]));
-      const cardNodes = cards.map((c): PluginNodeType => {
+      const cardNodes = shownCards.map((c): PluginNodeType => {
         const at = start.get(c.id);
         const lane = at?.lane === undefined ? undefined : lanes[at.lane]?.id;
-        const portProblems: Record<string, string[]> = {};
-        for (const [key, texts] of placed.ports)
-          if (key.startsWith(`${c.node}.`)) {
-            const port = key.slice(c.node.length + 1);
-            if (port in c.view.inputs || port in c.view.outputs) portProblems[port] = texts;
-          }
-        const portWarnings: Record<string, string[]> = {};
-        for (const [key, texts] of warned.ports)
-          if (key.startsWith(`${c.node}.`)) {
-            const port = key.slice(c.node.length + 1);
-            if (port in c.view.inputs || port in c.view.outputs) portWarnings[port] = texts;
-          }
         const kept = was.get(c.id);
         // A card new to the drawing is selected when its node is (a node just added); a connector,
         // by its in card.
         const selectedHere = kept?.selected ?? (chosen.has(c.node) && c.side !== 'out');
-        // Its config and account are the panel's: a card draws its ports, not the values typed.
-        const { config: _, account: __, ...view } = c.view;
         // Kept where it was moved, while it stays in the same lane (its position is the lane's).
         const position =
           kept !== undefined && kept.parentId === lane
@@ -497,35 +753,32 @@ export function GraphPage({
           ...(lane === undefined ? {} : { parentId: lane, extent: 'parent' as const }),
           selected: selectedHere,
           data: {
-            view,
-            live: live.get(c.node),
-            drift: drifts.get(c.node),
-            connection: accountOf.get(c.node)?.connection,
-            as: accountOf.get(c.node)?.as,
-            inputTones: Object.fromEntries(
-              Object.entries(c.view.inputs).map(([name, p]) => [name, inputTone(p, kindOfPlugin)])
-            ),
-            disabled: draftNodes.get(c.node)?.disabled === true,
-            savedDisabled: savedNodes.has(c.node)
-              ? savedNodes.get(c.node)?.disabled === true
-              : undefined,
-            cleared: clears.has(c.node),
-            problems: placed.nodes.get(c.node) ?? [],
-            portProblems,
-            warnings: warned.nodes.get(c.node) ?? [],
-            portWarnings,
-            // Where its chat commands are served (D109), on its commands input.
-            ...(c.view.inputs['commands']?.type === 'commands'
-              ? { portNotes: { commands: servedNote(c.node, draft?.edges ?? []) } }
-              : {}),
-            side: c.side,
+            ...(data.get(c.id) as PluginNodeData),
             twinSelected: !selectedHere && c.side !== undefined && chosen.has(c.node),
           },
         };
       });
+      const deckNodes = [...decks].map(([name, d]): DeckNodeType => ({
+        id: deckId(name),
+        type: 'deck' as const,
+        position: start.get(deckId(name)) ?? { x: 0, y: 0 },
+        ...fixed,
+        data: { deck: d.deck, colour: colourOf.get(name) ?? UNGROUPED_COLOUR, height: d.height },
+      }));
+      const stubNodes = [...stubs].map(([id, s]): StubNodeType => ({
+        id,
+        type: 'stub' as const,
+        position: start.get(id) ?? { x: 0, y: 0 },
+        ...fixed,
+        data: s,
+      }));
       // The lanes before their cards, as React Flow asks of parents; each one that draws as before
       // kept, so that a keystroke in the panel draws nothing again.
-      return keepSame<CanvasNode>(before, [...lanes, ...cardNodes], NODE_KEYS);
+      return keepSame<CanvasNode>(
+        before,
+        [...lanes.filter((l) => l !== undefined), ...cardNodes, ...deckNodes, ...stubNodes],
+        NODE_KEYS
+      );
     });
   }, [
     draft,
@@ -543,16 +796,17 @@ export function GraphPage({
     selectedNodes,
     pluginsKnown,
     hoverLane,
+    folding,
+    endsOf,
   ]);
 
   // The edges as React Flow draws them, kept as they were selected.
   useEffect(() => {
     const inputs = new Map(views.map((v) => [v.id, v.inputs]));
     const outputs = new Map(views.map((v) => [v.id, v.outputs]));
-    const disabledNodes = new Set(
-      (draft?.nodes ?? []).filter((n) => n.disabled === true).map((n) => n.id)
-    );
-    const drawn = (draft?.edges ?? []).map((e): PortEdgeType => {
+    const drawn = (draft?.edges ?? []).flatMap((e): PortEdgeType[] => {
+      const ends = endsOf(e);
+      if (ends === undefined) return [];
       const from = endOf(e.from);
       const to = endOf(e.to);
       // A chat-out edge is the sender's: dashed when its output is optional, whatever the
@@ -565,50 +819,47 @@ export function GraphPage({
       const problems = placed.edges.get(edgeKey(e)) ?? [];
       const warnings = warned.edges.get(edgeKey(e)) ?? [];
       // Its source's colour, its output's (D181), but for the check's refusal and warning.
-      const source = viewsById.get(from.node);
-      const output = from.port === undefined ? undefined : source?.outputs[from.port];
-      const greyed = cardState(live.get(from.node), disabledNodes.has(from.node)).look === 'grey';
       const colour =
         problems.length > 0
           ? 'var(--bad)'
           : warnings.length > 0
             ? 'var(--warn)'
-            : output === undefined || source === undefined
-              ? toneColour('grey')
-              : toneColour(outputTone(output, kindOf(source), greyed));
-      return {
-        id: edgeKey(e),
-        type: 'port',
-        source: from.node,
-        ...(from.port === undefined ? {} : { sourceHandle: from.port }),
-        target: targetCard(e, viewsById),
-        ...(to.port === undefined ? {} : { targetHandle: to.port }),
-        className: `${e.type ?? ''}${optional ? ' optional' : ''}${problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : ''}`,
-        style: {
-          stroke: colour,
-          strokeWidth: 2.5,
-          strokeLinecap: 'round',
-          ...(optional ? { strokeDasharray: '6 4' } : {}),
+            : toneColour(ends.out.tone);
+      return [
+        {
+          id: edgeKey(e),
+          type: 'port',
+          source: ends.source,
+          ...(ends.sourceHandle === undefined ? {} : { sourceHandle: ends.sourceHandle }),
+          target: ends.target,
+          ...(ends.targetHandle === undefined ? {} : { targetHandle: ends.targetHandle }),
+          className: `${e.type ?? ''}${optional ? ' optional' : ''}${problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : ''}`,
+          style: {
+            stroke: colour,
+            strokeWidth: 2.5,
+            strokeLinecap: 'round',
+            ...(optional ? { strokeDasharray: '6 4' } : {}),
+          },
+          data: {
+            name: edgeKey(e),
+            colour,
+            type: e.type,
+            problem: problems[0],
+            warning: warnings[0],
+            dryRun: (e.type === 'chat-out' || e.type === 'commands') && e.dryRun === true,
+            carries:
+              e.type === 'commands'
+                ? servesText(e)
+                : carriesOf(
+                    from.port === undefined ? undefined : outputs.get(from.node)?.[from.port]
+                  ),
+          },
+          // The rhombus at its midpoint is the edge's handle for the keyboard and the screen reader
+          // (`PortEdge.tsx`); the line stays clickable.
+          focusable: false,
+          domAttributes: { 'aria-hidden': true },
         },
-        data: {
-          name: edgeKey(e),
-          colour,
-          type: e.type,
-          problem: problems[0],
-          warning: warnings[0],
-          dryRun: (e.type === 'chat-out' || e.type === 'commands') && e.dryRun === true,
-          carries:
-            e.type === 'commands'
-              ? servesText(e)
-              : carriesOf(
-                  from.port === undefined ? undefined : outputs.get(from.node)?.[from.port]
-                ),
-        },
-        // The rhombus at its midpoint is the edge's handle for the keyboard and the screen reader
-        // (`PortEdge.tsx`); the line stays clickable.
-        focusable: false,
-        domAttributes: { 'aria-hidden': true },
-      };
+      ];
     });
     setEdges((before) => {
       const was = new Set(before.filter((e) => e.selected === true).map((e) => e.id));
@@ -618,7 +869,7 @@ export function GraphPage({
         EDGE_KEYS
       );
     });
-  }, [draft, views, viewsById, placed, warned, live, setEdges]);
+  }, [draft, views, placed, warned, setEdges, endsOf]);
 
   // A hover dims what it does not reach (D69): the nodes and edges drawn with `dimmed`.
   const shown = useMemo(() => {
@@ -655,7 +906,7 @@ export function GraphPage({
     ({ nodes: n, edges: e }: { nodes: CanvasNode[]; edges: PortEdgeType[] }) => {
       // A connector's two cards are one node; a lane is none.
       const next = {
-        nodes: nodesOfCards(n.filter((x) => !isLaneId(x.id)).map((x) => x.id)),
+        nodes: nodesOfCards(n.filter((x) => !isFrameId(x.id)).map((x) => x.id)),
         edges: e.map((x) => x.id),
       };
       setSelected((was) =>
@@ -731,7 +982,7 @@ export function GraphPage({
       .elementFromPoint(point.clientX, point.clientY)
       ?.closest('.react-flow__node')
       ?.getAttribute('data-id');
-    if (card == null || isLaneId(card)) return;
+    if (card == null || isFrameId(card)) return;
     const from = { node: nodeOfCard(handle.nodeId), port: handle.id };
     const to = nodeOfCard(card);
     const dropped = dropOn(draft, from, to, plugins, declared);
@@ -1080,7 +1331,8 @@ export function GraphPage({
     dirty ||
     (check !== undefined && !check.ok) ||
     warningCount > 0 ||
-    selection.length > 0;
+    selection.length > 0 ||
+    folding.drill !== undefined;
 
   return (
     <div className="graph-page">
@@ -1155,6 +1407,8 @@ export function GraphPage({
         <div className="graph-canvas">
           <CardActionsContext value={cardActions}>
             <ReactFlow
+              // Drilled into a lane, or back: drawn afresh, fitted to what it shows.
+              key={folding.drill ?? '::map'}
               nodes={shown.nodes}
               edges={shown.edges}
               nodeTypes={NODE_TYPES}
@@ -1190,6 +1444,19 @@ export function GraphPage({
               {/* The map's bar: the instance's switches, then what the draft and the selection need. */}
               {needs ? (
                 <Panel position="top-left" className="map-bar">
+                  {folding.drill === undefined ? null : (
+                    <nav className="crumbs" aria-label="where you are">
+                      <button type="button" onClick={() => setDrilled(undefined)}>
+                        <Icon name="back" stroke={2.4} /> Back to map
+                      </button>
+                      <span className="muted">Map</span>
+                      <Icon name="chev-r" stroke={2.4} />
+                      <strong>{folding.drill}</strong>
+                      <span className="muted">
+                        {draft.nodes.filter((n) => n.group === folding.drill).length} nodes
+                      </span>
+                    </nav>
+                  )}
                   {off === undefined ? null : (
                     <span className="instance-switches" role="group" aria-label="the instance">
                       <span className={`badge ${off ? 'off' : 'running'}`}>

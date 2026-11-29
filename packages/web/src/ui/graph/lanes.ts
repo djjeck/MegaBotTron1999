@@ -11,6 +11,42 @@ export const laneId = (group: string | undefined): string =>
   group === undefined ? LANE_ID : `${LANE_ID}:${group}`;
 export const isLaneId = (id: string): boolean => id === LANE_ID || id.startsWith(`${LANE_ID}:`);
 
+/**
+ * A collapsed lane's deck (D181, §8), `::deck:<group>`, and a stub of a lane drilled into,
+ * `::stub:in:<card>` (an edge from that card) or `::stub:out:<card>` (an edge to it).
+ */
+export const DECK = '::deck:';
+export const STUB = '::stub:';
+export const deckId = (group: string): string => `${DECK}${group}`;
+export const stubId = (side: 'in' | 'out', card: string): string => `${STUB}${side}:${card}`;
+/** A stub's height in the drawing. */
+export const STUB_HEIGHT = 30;
+
+/** Whether a drawn node is the editor's own (a lane, a deck, a stub), not a node of the graph. */
+export const isFrameId = (id: string): boolean => id.startsWith('::');
+
+/** Where the lanes collapsed are kept: the editor's view, per browser (D181, §8). */
+const COLLAPSED_KEY = 'mbt.graph.collapsed';
+
+/** The lanes collapsed in this browser, by group. */
+export function readCollapsed(): Set<string> {
+  try {
+    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(COLLAPSED_KEY) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Keeps the lanes collapsed in this browser. */
+export function writeCollapsed(groups: ReadonlySet<string>): void {
+  try {
+    globalThis.localStorage?.setItem(COLLAPSED_KEY, JSON.stringify([...groups].sort()));
+  } catch {
+    // A browser that keeps nothing (private mode): collapsed for this visit only.
+  }
+}
+
 /** The groups of a draft's nodes, each once, in the order of the first node of each. */
 export function groupsOf(nodes: readonly GraphNode[]): string[] {
   return [...new Set(nodes.flatMap((n) => (n.group === undefined ? [] : [n.group])))];

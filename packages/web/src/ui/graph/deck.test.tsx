@@ -1,0 +1,425 @@
+// @vitest-environment happy-dom
+// Lanes collapsed into decks and drilled into (docs/design/graph-editor.md §8, D181): what a deck
+// holds and its height, kept per browser; on the map, collapse, expand, drill in and back up.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ReactFlowProvider, useStoreApi } from '@xyflow/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Graph, NodeView, PluginControl } from '#src/ui/api.ts';
+import { fakeCore } from '#test/fake-core.ts';
+import { status, STOP, VIEW } from '#test/graph-view.ts';
+import { stubReactFlow } from '#test/react-flow.ts';
+import { CardActionsContext } from './card-actions.ts';
+import type { DeckMember } from './deck.ts';
+import {
+  DECK_MAX,
+  deckHeight,
+  deckOf,
+  deckPortId,
+  healthLine,
+  memberOf,
+  systemsOf,
+} from './deck.ts';
+import { DeckNode } from './DeckNode.tsx';
+import { GraphPage } from './GraphPage.tsx';
+import { deckId, isFrameId, readCollapsed, stubId, writeCollapsed } from './lanes.ts';
+import { cardState } from './readout.ts';
+import type { TrayButton } from './tray.ts';
+
+let restore: () => void;
+beforeEach(() => {
+  restore = stubReactFlow();
+  localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  restore();
+});
+
+const slow = { timeout: 5000 };
+
+const control = (state: PluginControl['state'], more: Partial<PluginControl> = {}) =>
+  ({
+    id: 'x',
+    plugin: 'x',
+    description: '',
+    kinds: [],
+    state,
+    settings: {},
+    reads: [],
+    actions: [],
+    ...more,
+  }) as PluginControl;
+
+const WAKE: TrayButton = { label: 'Wake now', icon: 'wake', style: 'live', do: { call: 'wake' } };
+const OPEN: TrayButton = { label: 'Open', icon: 'open', style: 'live', do: { href: 'v/p/' } };
+
+const member = (id: string, o: Partial<DeckMember> = {}): DeckMember => ({
+  id,
+  kind: 'kind-actor',
+  icon: 'run',
+  state: cardState(control('running'), false),
+  reason: undefined,
+  login: false,
+  problems: [],
+  warnings: [],
+  tray: { buttons: [], enabled: true, pending: false },
+  ...o,
+});
+
+describe('a deck', () => {
+  it('counts its nodes’ health, and names the worst it holds', () => {
+    const d = deckOf(
+      'Ops',
+      [
+        member('a'),
+        member('b', { warnings: ['a view with no input'] }),
+        member('c', { state: cardState(control('stopped', { stop: STOP }), false) }),
+        member('d', { state: cardState(control('disabled'), true) }),
+        member('e', { state: cardState(control('running'), true) }),
+      ],
+      [],
+      []
+    );
+    expect(d.health).toEqual({ running: 1, needs: 1, stopped: 1, off: 1, pending: 1 });
+    expect(healthLine(d.health)).toBe('1 running · 1 needs you · 1 stopped · 1 off · 1 pending');
+    expect(healthLine({ running: 0, needs: 2, stopped: 0, off: 0, pending: 0 })).toBe('2 need you');
+    expect(d.worst).toBe('bad');
+    const worst = (ms: DeckMember[]) => deckOf('L', ms, [], []).worst;
+    expect(worst([member('a', { login: true })])).toBe('warn');
+    expect(worst([member('a', { state: cardState(control('disabled'), true) })])).toBe('grey');
+    expect(worst([member('a', { state: cardState(control('running'), true) })])).toBe('draft');
+    expect(worst([member('a')])).toBeUndefined();
+  });
+
+  it('lists what needs the owner with its card’s own action, Inspect for the check’s problem', () => {
+    const clear: TrayButton = {
+      label: 'Clear stop',
+      icon: 'undo',
+      style: 'draft',
+      do: { clearStop: true },
+    };
+    const d = deckOf(
+      'Ops',
+      [
+        member('stopped', {
+          state: cardState(control('stopped', { stop: STOP }), false),
+          reason: 'killed',
+          tray: { buttons: [clear], enabled: true, pending: false },
+        }),
+        member('failed', { state: cardState(control('failed'), false) }),
+        member('refused', {
+          problems: ['unbound'],
+          tray: { buttons: [WAKE], enabled: true, pending: false },
+        }),
+        member('login', { login: true }),
+        member('waits', { state: cardState(control('inactive'), false) }),
+        member('warned', { warnings: ['no player'] }),
+        member('fine'),
+      ],
+      [],
+      []
+    );
+    expect(d.needs.map((r) => `${r.node}: ${r.why} (${r.tone}) ${r.button?.label ?? '-'}`)).toEqual(
+      [
+        'stopped: killed (bad) Clear stop',
+        'failed: failed (bad) -',
+        'refused: unbound (bad) Inspect',
+        'login: needs login (warn) -',
+        'waits: waiting on a node it needs (grey) -',
+        'warned: no player (warn) Inspect',
+      ]
+    );
+    const cleared = cardState(control('stopped', { stop: STOP }), false, true);
+    expect(deckOf('L', [member('s', { state: cleared })], [], []).needs[0]).toMatchObject({
+      why: 'stopped',
+      tone: 'draft',
+    });
+  });
+
+  it('lists what comes next, soonest first, and its nodes’ quick actions but those Up next offers', () => {
+    const d = deckOf(
+      'Quest',
+      [
+        member('late', { next: 2000, tray: { buttons: [WAKE], enabled: true, pending: false } }),
+        member('soon', { next: 1000 }),
+        member('page', { tray: { buttons: [OPEN], enabled: true, pending: false } }),
+        member('off', { next: 500, state: cardState(control('disabled'), true) }),
+      ],
+      [],
+      []
+    );
+    expect(d.next.map((r) => [r.node, r.at])).toEqual([
+      ['soon', 1000],
+      ['late', 2000],
+    ]);
+    expect(d.actions.map((r) => `${r.node} ${r.button?.label ?? ''}`)).toEqual(['page Open']);
+  });
+
+  it('draws the edges that cross it as one port per side, type and colour, with how many', () => {
+    const d = deckOf(
+      'L',
+      [member('a')],
+      [],
+      [
+        { side: 'in', type: 'chat-in', tone: 'chat' },
+        { side: 'in', type: 'chat-in', tone: 'chat' },
+        { side: 'in', type: 'events', tone: 'events' },
+        { side: 'out', type: 'chat-out', tone: 'actor' },
+      ]
+    );
+    expect(d.ports).toEqual([
+      { id: 'in:chat-in:chat', side: 'in', type: 'chat-in', tone: 'chat', count: 2 },
+      { id: 'in:events:events', side: 'in', type: 'events', tone: 'events', count: 1 },
+      { id: 'out:chat-out:actor', side: 'out', type: 'chat-out', tone: 'actor', count: 1 },
+    ]);
+    expect(deckPortId('in', 'chat-in', 'chat')).toBe('in:chat-in:chat');
+  });
+
+  it('names its systems, its connected parts, when it has two or more', () => {
+    expect(
+      systemsOf(
+        ['a', 'b', 'c', 'd'],
+        [
+          { from: 'a', to: 'b' },
+          { from: 'c', to: 'x' },
+        ]
+      )
+    ).toEqual([['a', 'b'], ['c'], ['d']]);
+    const d = deckOf(
+      'L',
+      [member('a'), member('b', { login: true }), member('c')],
+      [{ from: 'a', to: 'b' }],
+      []
+    );
+    expect(d.systems).toEqual([
+      { name: 'a +1', nodes: ['a', 'b'], needs: true },
+      { name: 'c', nodes: ['c'], needs: false },
+    ]);
+    expect(deckOf('L', [member('a')], [], []).systems).toEqual([]);
+  });
+
+  it('is as tall as what it lists, three rows a list, capped', () => {
+    const small = deckOf('L', [member('a')], [], []);
+    expect(deckHeight(small)).toBe(58 + 42 + 22 + 14);
+    const many = deckOf(
+      'L',
+      Array.from({ length: 20 }, (_, i) => member(`n${i}`, { warnings: ['w'], next: i })),
+      [],
+      []
+    );
+    expect(deckHeight(many)).toBe(DECK_MAX);
+  });
+
+  it('reads a member from what its card draws', () => {
+    const view = {
+      ...(VIEW.nodes[2] as NodeView),
+      quickActions: [{ action: 'stay', label: 'Stay now' }],
+      widget: { show: 'until' as const, read: 'status', path: 'next' },
+    };
+    const m = memberOf(view, {
+      view,
+      live: control('running', { widget: { next: 5000 } }),
+      connection: { state: 'closed', phase: 'needs login' },
+    });
+    expect(m).toMatchObject({ id: 'actor-a', kind: 'kind-actor', login: true, next: 5000 });
+    expect(m.tray.buttons.map((b) => b.label)).toEqual(['Log in', 'Stay now']);
+    expect(memberOf({ ...view, kinds: [] }, { view }).kind).toBe('kind-none');
+  });
+});
+
+describe('the lanes collapsed, kept per browser', () => {
+  it('keeps the groups collapsed, and reads nothing it cannot', () => {
+    expect([...readCollapsed()]).toEqual([]);
+    writeCollapsed(new Set(['Quest', 'Ops']));
+    expect(localStorage.getItem('mbt.graph.collapsed')).toBe('["Ops","Quest"]');
+    expect([...readCollapsed()]).toEqual(['Ops', 'Quest']);
+    localStorage.setItem('mbt.graph.collapsed', '{not json');
+    expect([...readCollapsed()]).toEqual([]);
+    localStorage.setItem('mbt.graph.collapsed', '{"a":1}');
+    expect([...readCollapsed()]).toEqual([]);
+    expect(deckId('Ops')).toBe('::deck:Ops');
+    expect(stubId('in', 'tg')).toBe('::stub:in:tg');
+    expect([deckId('Ops'), stubId('out', 'x'), '::lane', 'node', 'tg::out'].map(isFrameId)).toEqual(
+      [true, true, true, false, false]
+    );
+  });
+
+  it('collapses nothing where the browser keeps nothing', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    });
+    expect([...readCollapsed()]).toEqual([]);
+    expect(() => writeCollapsed(new Set(['Ops']))).not.toThrow();
+  });
+});
+
+/** The parser and the actor in one lane, Game; the chat outside it, both ways. */
+const game = (): Graph => ({
+  ...VIEW.graph,
+  nodes: VIEW.graph.nodes.map((n) =>
+    n.id === 'parser' || n.id === 'actor-a' ? { ...n, group: 'Game' } : n
+  ),
+});
+
+describe('a lane on the map', () => {
+  it('collapses into a deck, its crossing edges on its ports, and opens again', async () => {
+    fakeCore({ file: game(), status: status(true) });
+    const { container } = render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const lane = await screen.findByRole('group', { name: 'lane Game' }, slow);
+    fireEvent.click(within(lane).getByRole('button', { name: 'Collapse Game' }));
+    const deck = await screen.findByRole('group', {
+      name: 'lane Game, collapsed: 2 nodes',
+    });
+    expect(localStorage.getItem('mbt.graph.collapsed')).toBe('["Game"]');
+    expect(screen.queryByLabelText('node parser')).toBeNull();
+    // Its health, and what needs the owner: the actor's stop, with its card's own Clear stop.
+    expect(within(deck).getByText('1 running · 1 stopped')).toBeDefined();
+    const needs = within(deck).getByRole('region', { name: 'Needs you' });
+    expect(within(needs).getByText('actor-a')).toBeDefined();
+    expect(within(needs).getByRole('button', { name: /^Clear stop/u })).toBeDefined();
+    expect(
+      within(deck).getByRole('img', { name: 'something is stopped or refused' })
+    ).toBeDefined();
+    // The chat's edges reach its ports; the parser's, within it, are not drawn.
+    await waitFor(() =>
+      expect(container.querySelector('[data-id="chat.chat → actor-a.chat"]')).not.toBeNull()
+    );
+    expect(container.querySelector('[data-id="parser.events → actor-a.game-events"]')).toBeNull();
+    expect(within(deck).getByLabelText('1 chat-in in')).toBeDefined();
+    expect(within(deck).getByLabelText('1 chat-out out')).toBeDefined();
+    // Opened on the map again.
+    fireEvent.click(within(deck).getByRole('button', { name: 'Expand Game' }));
+    expect(await screen.findByLabelText('node parser')).toBeDefined();
+    expect(localStorage.getItem('mbt.graph.collapsed')).toBe('[]');
+  });
+
+  it('is drawn collapsed as this browser left it, and drilled into: its nodes, stubs, the way back', async () => {
+    localStorage.setItem('mbt.graph.collapsed', '["Game"]');
+    fakeCore({ file: game() });
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const deck = await screen.findByRole('group', { name: /^lane Game, collapsed/u }, slow);
+    fireEvent.click(within(deck).getByRole('button', { name: 'Open Game' }));
+    // Its nodes alone, the edges leaving it on stubs named by their other end.
+    expect(await screen.findByLabelText('node parser')).toBeDefined();
+    expect(screen.queryByLabelText('node chat · in')).toBeNull();
+    expect(screen.getByText('from chat · in')).toBeDefined();
+    expect(screen.getByText('to chat · out')).toBeDefined();
+    const crumbs = screen.getByRole('navigation', { name: 'where you are' });
+    expect(crumbs.textContent).toContain('Game2 nodes');
+    // Esc goes up; a key typed in a field does not.
+    const field = document.createElement('input');
+    document.body.append(field);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.getByRole('navigation', { name: 'where you are' })).toBeDefined();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: 'where you are' })).toBeNull()
+    );
+    field.remove();
+    // From the deck again, and back with its button.
+    fireEvent.click(
+      within(await screen.findByRole('group', { name: /^lane Game, collapsed/u })).getByRole(
+        'button',
+        { name: 'Open Game' }
+      )
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to map' }));
+    expect(await screen.findByRole('group', { name: /^lane Game, collapsed/u })).toBeDefined();
+  });
+
+  it('drills in from an open lane, and cuts a long list at three rows, the rest a drill away', async () => {
+    const many: Graph = {
+      version: 2,
+      nodes: ['a', 'b', 'c', 'd'].map((id) => ({ id, plugin: 'parser', group: 'Big' })),
+      edges: [],
+    };
+    localStorage.setItem('mbt.graph.collapsed', '["Big"]');
+    fakeCore({
+      file: many,
+      status: { off: false, plugins: [] },
+    });
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const deck = await screen.findByRole('group', { name: /^lane Big, collapsed/u }, slow);
+    // None runs yet: each is added, a change the next Apply makes, as its health says.
+    expect(within(deck).getByText('4 pending')).toBeDefined();
+    fireEvent.click(within(deck).getByRole('button', { name: 'Expand Big' }));
+    const lane = await screen.findByRole('group', { name: 'lane Big' });
+    fireEvent.click(within(lane).getByRole('button', { name: 'Open Big' }));
+    expect(await screen.findByRole('navigation', { name: 'where you are' })).toBeDefined();
+  });
+});
+
+/** Sets the map's zoom, from inside its provider. */
+let zoomTo: (z: number) => void = () => undefined;
+function Zoom() {
+  const store = useStoreApi();
+  zoomTo = (z) => store.setState({ transform: [0, 0, z] });
+  return null;
+}
+
+describe('a deck drawn', () => {
+  const draw = (deck: ReturnType<typeof deckOf>, zoom = 1) => {
+    const lane = vi.fn();
+    const props = {
+      id: deckId(deck.name),
+      data: { deck, colour: '1 2 3', height: deckHeight(deck) },
+    } as unknown as Parameters<typeof DeckNode>[0];
+    render(
+      <ReactFlowProvider>
+        <CardActionsContext value={{ run: vi.fn(), lane }}>
+          <Zoom />
+          <DeckNode {...props} />
+        </CardActionsContext>
+      </ReactFlowProvider>
+    );
+    act(() => zoomTo(zoom));
+    return { lane, deck: screen.getByRole('group', { name: /^lane / }) };
+  };
+
+  it('cuts a list at three rows, the rest a drill away, and counts down what comes next', () => {
+    const d = deckOf(
+      'Big',
+      ['a', 'b', 'c', 'd'].map((id) => member(id, { login: true, next: Date.now() + 65_000 })),
+      [],
+      [{ side: 'in', type: 'events', tone: 'events' }]
+    );
+    const { lane, deck } = draw(d);
+    const needs = within(deck).getByRole('region', { name: 'Needs you' });
+    expect(within(needs).getAllByRole('listitem')).toHaveLength(3);
+    fireEvent.click(within(needs).getByRole('button', { name: '+1 more' }));
+    expect(lane).toHaveBeenCalledWith('Big', 'drill');
+    expect(within(deck).getByRole('img', { name: 'something needs you' })).toBeDefined();
+    const next = within(deck).getByRole('region', { name: 'Up next' });
+    expect(within(next).getAllByText(/^in 1:0[0-9]$/u)).toHaveLength(3);
+    expect(
+      within(deck).getByLabelText('1 events in').querySelector('.icon-p-events')
+    ).not.toBeNull();
+  });
+
+  it('is a tile zoomed out: its icon, its name and size, its health; its icon alone further out', () => {
+    const d = deckOf(
+      'Ops',
+      [member('a'), member('b', { state: cardState(control('disabled'), true) })],
+      [],
+      []
+    );
+    const { deck } = draw(d, 0.5);
+    expect(deck.className).toBe('deck tile tier-compact');
+    expect(deck.querySelector('.footer')?.textContent).toBe('Ops2 nodes');
+    expect(deck.querySelector('.health-bar .off')).not.toBeNull();
+    cleanup();
+    const far = draw(
+      deckOf('Ops', [member('a', { state: cardState(control('running'), true) })], [], []),
+      0.3
+    );
+    expect(far.deck.className).toBe('deck tile tier-icon');
+    expect(far.deck.querySelector('.footer')).toBeNull();
+    expect(within(far.deck).getByRole('img', { name: 'changes pending' })).toBeDefined();
+  });
+});

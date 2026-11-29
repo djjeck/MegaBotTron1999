@@ -48,7 +48,7 @@ shows pending until Apply; `npm run validate` passes.
 **Acceptance Criteria**: the compact and icon tiers drawn on React Flow's zoom, with the badge and
 the chip; `npm run validate` passes.
 
-### 3.3 Lanes (D181 phase 5, #92) ⬜
+### 3.3 Lanes (D181 phase 5, #92) ✅
 
 **Acceptance Criteria**: collapse and open, the collapsed card, the zoomed-out tile, drill-in with
 stubs and the breadcrumb; `npm run validate` passes.

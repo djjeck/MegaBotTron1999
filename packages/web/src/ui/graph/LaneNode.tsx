@@ -3,11 +3,15 @@
  * group's colour (`lanes.ts`), its cards its children in React Flow, kept inside it. Its label, at
  * its top left, is a button: a click zooms to fit the lane, and resting the pointer (or the focus)
  * on it dims everything outside the lane but the edges and the connectors its cards reach. The
- * ungrouped nodes' lane has no label.
+ * ungrouped nodes' lane has no label. At its top right, Collapse folds it into one card, a deck
+ * (D181, `DeckNode.tsx`), and Open drills into it: its nodes alone, fitted to the screen.
  */
 import type { Node, NodeProps } from '@xyflow/react';
 import { useReactFlow } from '@xyflow/react';
 import type { CSSProperties } from 'react';
+import { useContext } from 'react';
+import { CardActionsContext } from './card-actions.ts';
+import { Icon } from './Icon.tsx';
 
 export interface LaneNodeData extends Record<string, unknown> {
   /** Its group; none for the ungrouped nodes' lane. */
@@ -22,6 +26,7 @@ export type LaneNodeType = Node<LaneNodeData, 'lane'>;
 
 export function LaneNode({ id, data }: NodeProps<LaneNodeType>) {
   const flow = useReactFlow();
+  const actions = useContext(CardActionsContext);
   const { name } = data;
   return (
     <div
@@ -44,6 +49,28 @@ export function LaneNode({ id, data }: NodeProps<LaneNodeType>) {
           <span className="lane-dot" aria-hidden="true" />
           {name}
         </button>
+      )}
+      {name === undefined ? null : (
+        <span className="lane-buttons nodrag nopan">
+          <button
+            type="button"
+            className="deck-btn"
+            title={`Open ${name}: its nodes alone, fitted to the screen`}
+            aria-label={`Open ${name}`}
+            onClick={() => actions.lane(name, 'drill')}
+          >
+            <Icon name="expand" stroke={2.4} />
+          </button>
+          <button
+            type="button"
+            className="deck-btn"
+            title={`Collapse ${name} into one card`}
+            aria-label={`Collapse ${name}`}
+            onClick={() => actions.lane(name, 'collapse')}
+          >
+            <Icon name="minus" stroke={2.4} />
+          </button>
+        </span>
       )}
     </div>
   );

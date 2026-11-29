@@ -49,6 +49,10 @@ export function countdown(t: number, now: number): string {
 /** A time of day, in UTC as the editor says every time: `14:05 UTC`. */
 export const clock = (t: number): string => `${new Date(t).toISOString().slice(11, 16)} UTC`;
 
+/** When a countdown widget's time is (`until`), from its read's output; none for another widget. */
+export const untilAt = (w: Widget, output: unknown): number | undefined =>
+  w.show === 'until' ? timeOf(at(output, w.path)) : undefined;
+
 /** The readout of a node's widget, from its read's output, at `now` (D112). */
 export function widgetReadout(
   w: Widget,

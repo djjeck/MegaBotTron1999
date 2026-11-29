@@ -122,6 +122,9 @@ export interface LaneLayout {
  * person's `attention`, D136). It is no band's: it is drawn with the in cards, in their column and
  * stacked under them, its consumers in their bands to its right. A card with an input stays in its
  * band even while that input is unwired, since its port is on its left.
+ *
+ * A node wider than a card (`widths`: a collapsed lane's deck, D181) widens its column, the columns
+ * after it moving right; with cards alone, a column is `COLUMN_GAP` wide.
  */
 export function swimlanes(
   ids: readonly string[],
@@ -132,8 +135,10 @@ export function swimlanes(
     last: ReadonlySet<string>;
     groupOf: (id: string) => string | undefined;
     hasInputs: (id: string) => boolean;
+    widths?: (id: string) => number;
   }
 ): LaneLayout {
+  const widthOf = o.widths ?? (() => CARD_WIDTH);
   const links = edges
     .map((e) => [e.from.split('.')[0] ?? '', e.to.split('.')[0] ?? ''] as const)
     .filter(([from, to]) => from !== to);
@@ -162,6 +167,16 @@ export function swimlanes(
   const lo = Math.min(floor, ...innerCols);
   const hi = Math.max(lo, ...innerCols);
   const final = Math.max(hi + 1, left.size > 0 ? 1 : 0);
+  // Each column's width, its widest node's, and where it starts.
+  const wide: number[] = [];
+  for (const id of ids) {
+    const c = left.has(id) ? 0 : o.last.has(id) ? final : colOf(id);
+    wide[c] = Math.max(wide[c] ?? CARD_WIDTH, widthOf(id));
+  }
+  const starts = [0];
+  for (let c = 1; c <= final; c++)
+    starts[c] = (starts[c - 1] ?? 0) + (wide[c - 1] ?? CARD_WIDTH) + COLUMN_GAP - CARD_WIDTH;
+  const xOf = (c: number): number => starts[c] ?? c * COLUMN_GAP;
   const placed = new Map<string, Placed & { lane?: number }>();
   // The connectors' cards, stacked from the top in their columns, the sources aside under the in
   // cards.
@@ -171,7 +186,7 @@ export function swimlanes(
   ] as const) {
     let y = 0;
     for (const id of column) {
-      placed.set(id, { x: c * COLUMN_GAP, y });
+      placed.set(id, { x: xOf(c), y });
       y += heights(id) + ROW_GAP;
     }
   }
@@ -182,8 +197,8 @@ export function swimlanes(
     if (g !== undefined && !names.includes(g)) names.push(g);
   }
   if (inner.some((id) => o.groupOf(id) === undefined)) names.push(undefined);
-  const x = lo * COLUMN_GAP - LANE_PAD;
-  const width = (hi - lo) * COLUMN_GAP + CARD_WIDTH + 2 * LANE_PAD;
+  const x = xOf(lo) - LANE_PAD;
+  const width = xOf(hi) - xOf(lo) + (wide[hi] ?? CARD_WIDTH) + 2 * LANE_PAD;
   const lanes: Lane[] = [];
   let top = 0;
   for (const name of names) {
@@ -193,7 +208,7 @@ export function swimlanes(
       const c = colOf(id);
       const y = tops[c] ?? 0;
       placed.set(id, {
-        x: c * COLUMN_GAP - x,
+        x: xOf(c) - x,
         y: LANE_HEAD + y,
         lane: lanes.length,
       });
