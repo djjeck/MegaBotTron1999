@@ -1,6 +1,7 @@
 /**
  * What React Flow needs of a browser that happy-dom lacks, for the graph view's tests: element
- * sizes (so that nodes are measured and shown), a `ResizeObserver` that reports at once, and the
+ * sizes (so that nodes are measured and shown, and the map is a desktop's, 3200 × 2000, so that a
+ * small graph fits at its full card's zoom, D181), a `ResizeObserver` that reports at once, and the
  * view's transform matrix (React Flow's own testing guide). Typed loosely: the root's type check
  * of `test/` has no DOM types.
  */
@@ -39,7 +40,12 @@ export function stubReactFlow(): () => void {
   vi.stubGlobal('DOMMatrixReadOnly', DOMMatrixReadOnly);
   const proto = (globalThis as unknown as { HTMLElement: { prototype: object } }).HTMLElement
     .prototype;
-  type Styled = { style: { height: string; width: string } };
+  type Styled = {
+    style: { height: string; width: string };
+    classList?: { contains(c: string): boolean };
+  };
+  /** The map, the element React Flow measures for its size: as large as a desktop's. */
+  const isMap = (e: Styled): boolean => e.classList?.contains('react-flow__renderer') === true;
   const before = {
     offsetHeight: Object.getOwnPropertyDescriptor(proto, 'offsetHeight'),
     offsetWidth: Object.getOwnPropertyDescriptor(proto, 'offsetWidth'),
@@ -48,13 +54,13 @@ export function stubReactFlow(): () => void {
     offsetHeight: {
       configurable: true,
       get(this: Styled) {
-        return Number.parseFloat(this.style.height) || 100;
+        return isMap(this) ? 2000 : Number.parseFloat(this.style.height) || 100;
       },
     },
     offsetWidth: {
       configurable: true,
       get(this: Styled) {
-        return Number.parseFloat(this.style.width) || 200;
+        return isMap(this) ? 3200 : Number.parseFloat(this.style.width) || 200;
       },
     },
   });

@@ -19,6 +19,10 @@
  *   enabled switch, a change of the draft, dashed until Apply. They are carried out by the page,
  *   through `CardActionsContext`.
  *
+ * Zoomed out (§7, `zoom.ts`), it draws less, at its size: under 0.6, compact (its band's colour,
+ * its icon large and white, its name on a footer, a live number as a chip, an exception as a corner
+ * badge); under 0.35, its icon alone, the badge kept. Its ports and rings stay at every tier.
+ *
  * Its state (D64) is drawn over its kind: grey for one disabled or inactive (a node it needs is
  * down), red for one stopped or failed (its plugin not loaded, D143); a change the next Apply makes
  * (disabled, a stop cleared, added) a dashed ring and a tab that names it. The check's refusal and
@@ -27,7 +31,7 @@
  * connected, a parser its drift (P5) while it is recent.
  */
 import type { Node, NodeProps } from '@xyflow/react';
-import { Handle, Position } from '@xyflow/react';
+import { Handle, Position, useStore } from '@xyflow/react';
 import type { CSSProperties } from 'react';
 import { useContext, useId } from 'react';
 import type {
@@ -49,6 +53,7 @@ import { cardState, widgetReadout } from './readout.ts';
 import type { Tray } from './tray.ts';
 import { trayOf } from './tray.ts';
 import { useNow } from './Widget.tsx';
+import { badgeOf, chipOf, tierOf } from './zoom.ts';
 
 /** The phase of a connector that needs a login (the core's `NEEDS_LOGIN`, D116). */
 const NEEDS_LOGIN = 'needs login';
@@ -313,6 +318,8 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
   const icon = iconOf(view);
   const widget = view.widget;
   const now = useNow(widget?.show === 'until' && live?.state === 'running');
+  // Its tier, from the map's zoom: it is drawn again only when its tier changes.
+  const tier = useStore((s) => tierOf(s.transform[2]));
   const login = connection?.phase === NEEDS_LOGIN;
   const drifting = drift !== undefined && (drift.tripped || drift.recent > 0);
   // One pill, for the first exception: its state's, then its account's, then its drift.
@@ -382,6 +389,83 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
     side === undefined ? '' : `card-${side}`,
   ].filter((c) => c !== '');
   const lead = state.lead ?? icon;
+  const ports = (
+    <>
+      {inputs.map(([name, port], i) => (
+        <Port
+          key={name}
+          name={name}
+          port={port}
+          side="in"
+          index={i}
+          tone={inputTones[name] ?? inputTone(port, () => undefined)}
+          problems={portProblems[name]}
+          warnings={portWarnings[name]}
+          note={portNotes[name]}
+        />
+      ))}
+      {outputs.map(([name, port], i) => (
+        <Port
+          key={name}
+          name={name}
+          port={port}
+          side="out"
+          index={i}
+          tone={outputTone(port, kind, state.look === 'grey')}
+          problems={portProblems[name]}
+          warnings={portWarnings[name]}
+        />
+      ))}
+    </>
+  );
+  if (tier !== 'full') {
+    const badge = badgeOf({
+      state,
+      refused: problems.length > 0,
+      warned: warnings.length > 0,
+      login,
+    });
+    const chip = tier === 'compact' ? chipOf(readout) : undefined;
+    return (
+      <div
+        className={[...classes, `tier-${tier}`, chip === undefined ? '' : 'with-chip']
+          .filter((c) => c !== '')
+          .join(' ')}
+        style={{ height: nodeHeight(view) }}
+        aria-label={`node ${title}`}
+        aria-disabled={state.look === 'grey'}
+      >
+        {lead === undefined ? null : (
+          <div className="emblem" aria-hidden="true">
+            <Icon name={lead} duo={0.3} stroke={1.8} />
+          </div>
+        )}
+        {chip === undefined ? null : (
+          <span
+            className="chip"
+            {...(readout?.caption === undefined ? {} : { title: readout.caption })}
+          >
+            {chip}
+          </span>
+        )}
+        {tier === 'compact' ? (
+          <div className="footer">
+            <strong className="title">{title}</strong>
+          </div>
+        ) : null}
+        <span className="visually-hidden">
+          {kind === undefined ? '' : `${KIND_INFO[kind].label}, `}
+          {badge?.word ?? state.word}
+        </span>
+        {badge === undefined ? null : (
+          <span className={`corner tone-${badge.tone}`} aria-hidden="true">
+            <Icon name={badge.icon} stroke={2.4} />
+          </span>
+        )}
+        {ports}
+      </div>
+    );
+  }
   return (
     <div
       className={classes.join(' ')}
@@ -431,31 +515,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
         )}
       </div>
       <Screen readout={readout} loading={state.loading === true} problem={problem} />
-      {inputs.map(([name, port], i) => (
-        <Port
-          key={name}
-          name={name}
-          port={port}
-          side="in"
-          index={i}
-          tone={inputTones[name] ?? inputTone(port, () => undefined)}
-          problems={portProblems[name]}
-          warnings={portWarnings[name]}
-          note={portNotes[name]}
-        />
-      ))}
-      {outputs.map(([name, port], i) => (
-        <Port
-          key={name}
-          name={name}
-          port={port}
-          side="out"
-          index={i}
-          tone={outputTone(port, kind, state.look === 'grey')}
-          problems={portProblems[name]}
-          warnings={portWarnings[name]}
-        />
-      ))}
+      {ports}
       <TrayBar
         node={view.id}
         title={title}

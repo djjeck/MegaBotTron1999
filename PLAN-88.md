@@ -43,7 +43,7 @@ ports as discs coloured by kind, wires in their source's colour.
 **Acceptance Criteria**: Wake now on an attention node calls its `sitNow` action, and the switch
 shows pending until Apply; `npm run validate` passes.
 
-### 3.2 Zoom (D181 phase 4) ⬜
+### 3.2 Zoom (D181 phase 4) ✅
 
 **Acceptance Criteria**: the compact and icon tiers drawn on React Flow's zoom, with the badge and
 the chip; `npm run validate` passes.

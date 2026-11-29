@@ -1575,6 +1575,140 @@ main.wide > .page {
   }
 }
 
+/*
+ * Zoomed out (§7, zoom.ts): under 0.6 the card is compact, its band's colour with a light highlight,
+ * its icon white and large, its name on a footer, a live number as a chip, an exception as a corner
+ * badge; under 0.35, its icon alone. What is sized on screen divides by --zoom (ZoomScale.tsx); the
+ * icon, by the card's own size (a size container).
+ */
+.plugin-node.tier-compact,
+.plugin-node.tier-icon {
+  container-type: size;
+  border-color: var(--k-edge);
+  background: radial-gradient(
+    circle at 30% 22%,
+    color-mix(in srgb, #ffffff 16%, var(--k-band)),
+    var(--k-band) 72%
+  );
+  color: #ffffff;
+}
+
+.plugin-node.tier-compact.look-grey,
+.plugin-node.tier-icon.look-grey {
+  opacity: 0.8;
+}
+
+.plugin-node .emblem {
+  position: absolute;
+  inset: 0 0 calc(24px / var(--zoom, 1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 62cqmin;
+  pointer-events: none;
+}
+
+.plugin-node.tier-icon .emblem {
+  inset: 0;
+  font-size: 80cqmin;
+}
+
+/* With a chip, the icon steps aside to the right, at most 46 px on screen. */
+.plugin-node.with-chip .emblem {
+  justify-content: flex-end;
+  padding-right: calc(12px / var(--zoom, 1));
+  font-size: min(62cqmin, calc(46px / var(--zoom, 1)));
+}
+
+.plugin-node .footer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(24px / var(--zoom, 1));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 calc(8px / var(--zoom, 1));
+  border-radius: 0 0 14px 14px;
+  background: var(--k-edge);
+  color: #ffffff;
+  font-size: calc(12.5px / var(--zoom, 1));
+  line-height: 1;
+}
+
+.plugin-node .footer .title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 800;
+}
+
+.plugin-node .chip {
+  position: absolute;
+  top: calc(8px / var(--zoom, 1));
+  left: calc(8px / var(--zoom, 1));
+  max-width: 55%;
+  overflow: hidden;
+  padding: calc(3px / var(--zoom, 1)) calc(7px / var(--zoom, 1));
+  border-radius: calc(7px / var(--zoom, 1));
+  background: var(--k-edge);
+  color: #ffffff;
+  font-size: calc(12.5px / var(--zoom, 1));
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The badge: a disc on the top right corner, the worst it has to say. */
+.plugin-node .corner {
+  position: absolute;
+  top: calc(-9px / var(--zoom, 1));
+  right: calc(-9px / var(--zoom, 1));
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(24px / var(--zoom, 1));
+  height: calc(24px / var(--zoom, 1));
+  box-sizing: border-box;
+  border: calc(2px / var(--zoom, 1)) solid #ffffff;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: calc(14px / var(--zoom, 1));
+  box-shadow: 0 calc(1px / var(--zoom, 1)) calc(3px / var(--zoom, 1)) rgb(0 0 0 / 30%);
+}
+
+.plugin-node .corner.tone-bad {
+  background: var(--red-band);
+}
+
+.plugin-node .corner.tone-warn {
+  background: var(--warn);
+}
+
+.plugin-node .corner.tone-grey {
+  background: var(--grey-band);
+}
+
+.plugin-node .corner.tone-draft {
+  background: var(--draft);
+}
+
+/* Rings keep their meaning at every tier: their widths on screen. */
+.plugin-node.tier-compact,
+.plugin-node.tier-icon {
+  outline-width: calc(2.5px / var(--zoom, 1));
+  outline-offset: calc(5px / var(--zoom, 1));
+}
+
+.plugin-node.tier-compact.selected,
+.plugin-node.tier-icon.selected {
+  outline-width: calc(3px / var(--zoom, 1));
+}
+
 /* The tab: what the next Apply will do to it, or that the check blocks it. */
 .plugin-node .tab {
   position: absolute;

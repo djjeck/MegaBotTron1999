@@ -146,6 +146,7 @@ import { cardState } from './readout.ts';
 import { Review } from './Review.tsx';
 import { keepSame } from './stable.ts';
 import type { TrayDo } from './tray.ts';
+import { ZoomScale } from './ZoomScale.tsx';
 import '@xyflow/react/dist/style.css';
 
 const NODE_TYPES = { plugin: PluginNode, lane: LaneNode };
@@ -1176,6 +1177,7 @@ export function GraphPage({
               minZoom={0.2}
             >
               <Background />
+              <ZoomScale />
               {/* Each lane in its colour; the cards in the minimap's own (D69). */}
               <MiniMap
                 pannable
