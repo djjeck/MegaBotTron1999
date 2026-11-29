@@ -1,7 +1,9 @@
 /**
  * The `anthropic` connector (docs/bot-os-api.md §5, bot-os.md D49): LLM access through the Claude
- * API, implemented once in the shell. It holds the API key (the `anthropic_api_key` Docker secret,
- * P9) and offers one higher-order call, `ask`: a prompt, an optional system prompt, and optionally a
+ * API, implemented once in the shell. It holds the API key, from a login in its node's panel
+ * (`anthropic-login.ts`, bot-os.md D185: a key saved under a name in the keyring the `anthropic`
+ * nodes share, or one saved already, picked by its name; the `anthropic_api_key` Docker secret a
+ * deprecated fallback, P9), and offers one higher-order call, `ask`: a prompt, an optional system prompt, and optionally a
  * zod schema that the answer must fit (structured output). A plugin reaches it through an interface
  * input bound to it (`ctx.use(port).actions.ask`), so that the edge is the permission (P6, P17).
  * Nobody gets the key. A request may show the model images (`images`, bot-os.md D152), sent before
@@ -24,12 +26,14 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
   type ActionCall,
   definePlugin,
+  LoginNeeded,
   type Media,
   mediaRefusal,
   mediaSchema,
   type Plugin,
 } from '@megabottron1999/core';
 import { z } from 'zod';
+import { ANTHROPIC_KEY, keyAtStart, KeyLogin } from './anthropic-login.ts';
 import { ServiceConnector } from './service.ts';
 import {
   type CallRecord,
@@ -71,7 +75,7 @@ export function anthropicViewPlugin(): Plugin {
     create: () => ({}),
   });
 }
-export const ANTHROPIC_KEY = 'anthropic_api_key';
+export { ANTHROPIC_KEY } from './anthropic-login.ts';
 /** The model when neither the request nor the configuration names one. */
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -342,12 +346,24 @@ export interface AnthropicPluginOptions {
   name?: string;
   /** Makes the client from the key: the SDK's by default. */
   client?: (apiKey: string) => AnthropicClient;
+  /**
+   * Asks the API whether a key works, at the login (D185): a list of the models by default, which
+   * spends nothing; rejects with the API's reason for a key it refuses.
+   */
+  check?: (apiKey: string) => Promise<unknown>;
 }
+
+/** What `ask` answers on a node with no key: it needs a login (D185). */
+export const NEEDS_KEY = 'it needs an API key: log in from its node';
 
 /** The plugin: the Claude API's account, and its `ask`. */
 export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
   const account = `anthropic:${o.name ?? 'api'}`;
   const makeClient = o.client ?? ((apiKey: string) => new Anthropic({ apiKey }));
+  const check =
+    o.check ?? ((apiKey: string) => new Anthropic({ apiKey }).models.list({ limit: 1 }));
+  // The saved key each running node uses, by node (D185): a deleted key names who used it.
+  const using = new Map<string, string>();
   return definePlugin({
     manifest: {
       id: ANTHROPIC,
@@ -357,7 +373,9 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       // A service connector (bot-os.md D148): its `ask` is its only port to it, no chat.
       chat: false,
       model: true,
-      secrets: [ANTHROPIC_KEY],
+      // Its key from its node's panel (D185); the Docker secret a deprecated fallback.
+      login: true,
+      optionalSecrets: [ANTHROPIC_KEY],
       config: anthropicConfig,
       widget: SPEND_WIDGET,
       interface: {
@@ -378,7 +396,32 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
     },
     create: (ctx) => {
       const config = ctx.config as z.infer<typeof anthropicConfig>;
-      const asked = askWith(makeClient(ctx.secrets?.get(ANTHROPIC_KEY) ?? ''), config);
+      const log = (line: string): void => ctx.log.info(line);
+      // Its key's name in its own sealed store, the key in the keyring the nodes share (D123, D185).
+      const kept = ctx.secrets?.store ?? ctx.store;
+      const keyring = ctx.secrets?.shared ?? ctx.store;
+      const secret =
+        ctx.secrets?.has(ANTHROPIC_KEY) === true ? ctx.secrets.get(ANTHROPIC_KEY) : undefined;
+      const start = keyAtStart(kept, keyring, secret);
+      if (start.source === 'store') using.set(ctx.id, start.name);
+      if (start.source === 'secret')
+        ctx.log.warn(
+          `it runs on the ${ANTHROPIC_KEY} Docker secret, which is deprecated: log in from its node with a key of its own, then remove the secret (bot-os.md D185)`
+        );
+      const login = new KeyLogin({
+        store: kept,
+        keyring,
+        clock: ctx.clock,
+        node: ctx.id,
+        start,
+        using: () => using,
+        claim: (name) => (name === undefined ? using.delete(ctx.id) : using.set(ctx.id, name)),
+        check,
+        remember: (value) => ctx.secrets?.remember(value),
+        log,
+      });
+      const asked: Ask | undefined =
+        start.source === undefined ? undefined : askWith(makeClient(start.key), config);
       const ledger = new SpendLedger(ctx.store, ctx.clock);
       const unpriced = new Set<string>();
       /** Logs a call and counts it: its cost, or unknown for a model of no price. */
@@ -419,14 +462,21 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
         ledger.add(record);
       };
       const ask: Ask = async <T>(r: AskRequest<T>, call?: ActionCall): Promise<AskResult<T>> => {
+        // No key: a failed answer, not a call, so its callers keep running (D185).
+        if (asked === undefined) return { ok: false, error: NEEDS_KEY };
         const result = await asked(r);
         logged(r as AskRequest, result as AskResult, call?.node ?? OWNER_CALLER);
         return result;
       };
       return {
-        connector: new ServiceConnector(ctx.account ?? account, ANTHROPIC),
+        connector:
+          asked === undefined
+            ? new LoginNeeded(ctx.account ?? account, ANTHROPIC)
+            : new ServiceConnector(ctx.account ?? account, ANTHROPIC),
+        login,
         interface: { state: { status: () => ledger.status() }, actions: { ask } },
         cost: () => ({ spend: ledger.spend() }),
+        stop: () => void using.delete(ctx.id),
       };
     },
   });

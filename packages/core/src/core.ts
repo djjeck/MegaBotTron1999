@@ -115,7 +115,7 @@ import { SealedStore } from './sealed-store.ts';
 import { Sealer, type Secrets, SecretStore } from './secrets.ts';
 import { hideSensitive, openSensitive, sealSensitive } from './sensitive.ts';
 import { PluginSettings, SETTINGS_DOC, SettingsRegistry } from './settings.ts';
-import { CORE_STORE, type FileLimits, type Migration, Stores } from './store.ts';
+import { CORE_STORE, type FileLimits, type Migration, sharedStoreId, Stores } from './store.ts';
 import { Summaries, type SummarySection, type SummaryWindow } from './summary.ts';
 import { type ViewStyle } from './view-style.ts';
 
@@ -968,7 +968,7 @@ export class Core {
     if (manifest === undefined || !manifest.kinds.includes('connector'))
       throw new Error(`${plugin} is not a connector: it receives no secret`);
     const named = manifest.configSecrets.some((key) => entry?.config[key] === name);
-    if (!manifest.secrets.includes(name) && !named)
+    if (!manifest.secrets.includes(name) && !manifest.optionalSecrets.includes(name) && !named)
       throw new Error(`${plugin} does not declare the secret ${name}`);
     const value = this.o.secrets?.read(name);
     if (value === undefined) throw new Error(`the secret ${name} is not provided`);
@@ -2361,11 +2361,28 @@ export class Core {
       get: (name) => this.secretFor(id, name),
       has: (name) => {
         const m = this.entries.get(id)?.manifest;
-        return m?.secrets.includes(name) === true && this.o.secrets?.has(name) === true;
+        const declared = m?.secrets.includes(name) === true || m?.optionalSecrets.includes(name);
+        return declared === true && this.o.secrets?.has(name) === true;
       },
       remember: (value) => this.o.secrets?.remember(value),
       store: this.sealedStore(id),
+      shared: this.sharedStore(id),
     };
+  }
+
+  /**
+   * The sealed store the nodes of a connector's plugin share (D185), sealed under its plugin's
+   * scope, so that each of them opens what another wrote.
+   */
+  private sharedStore(id: string): SealedStore {
+    const plugin = this.entries.get(id)?.manifest.id ?? id;
+    const scope = sharedStoreId(plugin);
+    return new SealedStore({
+      base: this.stores.open(scope),
+      sealer: this.sealer,
+      scope,
+      warn: (line) => this.logger(id).warn(line),
+    });
   }
 
   /** A connector's sealed view of its instance's store (D123), made at its context. */

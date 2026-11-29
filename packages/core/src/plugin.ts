@@ -56,6 +56,12 @@ export interface PluginContext {
      * does not open (no key, another key) reads as none. A login keeps what it gets here.
      */
     store: Store;
+    /**
+     * A store the nodes of its plugin share, sealed as `store` is (D185): credentials one node
+     * keeps for another of the same plugin to use (a key saved under a name), under
+     * `<data>/shared/<plugin>/`. Every node of the plugin reads and writes the same documents.
+     */
+    shared: Store;
   };
   /**
    * A connector's readers (§4.5, bot-os.md D62, D66): what each chat-in edge leaving its node reads,

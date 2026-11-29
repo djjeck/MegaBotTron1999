@@ -202,6 +202,13 @@ export const manifestSchema = z
     settings: objectSchema.optional(),
     secrets: z.array(z.string().regex(SECRET_NAME, 'expected a Docker secret name')).default([]),
     /**
+     * Secrets it reads when they are provided and does without when not (docs/bot-os-api.md §4.9,
+     * bot-os.md D185): a deprecated way in beside its login, never required at the load.
+     */
+    optionalSecrets: z
+      .array(z.string().regex(SECRET_NAME, 'expected a Docker secret name'))
+      .default([]),
+    /**
      * The keys of its `config` whose values name a secret (docs/bot-os-api.md §4.9): a connector
      * that several nodes run, each with a credential of its own that its node's config names.
      */
@@ -481,7 +488,7 @@ export const manifestSchema = z
           message: i.message,
         });
     const connector = m.kinds.includes('connector');
-    if (m.secrets.length > 0 && !connector)
+    if (m.secrets.length + m.optionalSecrets.length > 0 && !connector)
       ctx.addIssue({
         code: 'custom',
         path: ['secrets'],

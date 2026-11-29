@@ -443,6 +443,20 @@ export const INSTANCES_DIR = 'instances';
 export const CORE_STORE = 'core';
 /** An instance's id: lower-case words and dashes, as a plugin's. */
 const INSTANCE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+/**
+ * The directory of the stores the nodes of one plugin share (bot-os.md D185), in the data volume:
+ * `<data>/shared/<plugin>/`.
+ */
+export const SHARED_DIR = 'shared';
+const SHARED = 'shared:';
+/**
+ * The id of the store the nodes of a plugin share (D185): no instance's, whose ids have no colon,
+ * so the clean-up of orphaned instances never sees it.
+ */
+export const sharedStoreId = (plugin: string): string => {
+  if (!INSTANCE_ID.test(plugin)) throw new Error(`not a plugin id: ${JSON.stringify(plugin)}`);
+  return `${SHARED}${plugin}`;
+};
 
 /** How the stores keep their files. */
 export interface StoresOptions {
@@ -478,18 +492,24 @@ export class Stores {
     return new BackendFiles(backend, this.fileLimits, this.now, () => this.changed(id));
   }
 
-  /** Where an instance's documents are, on disk: the core's in `core/`, the others' in `instances/`. */
+  /**
+   * Where an instance's documents are, on disk: the core's in `core/`, a plugin's shared ones in
+   * `shared/<plugin>/` (D185), the others' in `instances/`.
+   */
   dirOf(id: string): string | undefined {
     if (this.dataDir === undefined) return undefined;
+    if (id.startsWith(SHARED)) return path.join(this.dataDir, SHARED_DIR, id.slice(SHARED.length));
     return id === CORE_STORE
       ? path.join(this.dataDir, CORE_STORE)
       : path.join(this.dataDir, INSTANCES_DIR, id);
   }
 
-  /** The instances that keep a store, sorted (the core's left out). */
+  /** The instances that keep a store, sorted (the core's and the plugins' shared ones left out). */
   ids(): string[] {
     if (this.dataDir === undefined)
-      return [...this.memory.keys()].filter((id) => id !== CORE_STORE).sort();
+      return [...this.memory.keys()]
+        .filter((id) => INSTANCE_ID.test(id) && id !== CORE_STORE)
+        .sort();
     try {
       return fs
         .readdirSync(path.join(this.dataDir, INSTANCES_DIR), { withFileTypes: true })

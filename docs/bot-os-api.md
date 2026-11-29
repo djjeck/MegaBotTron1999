@@ -55,6 +55,7 @@ instance does not start.
 | `config`          | A zod object: what is set at deploy. The core validates it at load; a bad value names the plugin and the key. Every default is in the schema, per field (`.default()`, nested ones included), never merged in code after parsing, and each field says what it is (`.describe()`): the editor shows both. Two more keys, through `.meta()`, shape its form (bot-os.md D127): `choices: { value: 'label' }` on an enum draws it as radio buttons by those labels, and `shownWhen: { key: value }` on a field shows it only while a sibling key has that value (its default counted), the field taken away when a change makes it not apply                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `settings`        | A zod object: what the owner changes at runtime, each key with its default and its help (`.describe()`). Kept in the plugin's store, offered to every control surface (P11)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `secrets`         | The secrets it needs, by name (`znc_password`). Only a `connector` may declare any (P9); the manifest of any other kind that does is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `optionalSecrets` | The secrets it reads when they are provided and does without when not (§4.9, bot-os.md D185): a deprecated way in beside its login, never required at the load. Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `configSecrets`   | The keys of its `config` whose values name a secret (§4.9): a connector run as several nodes, each with a credential its node's config names. Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `configSensitive` | The keys of its `config` whose values are sensitive (§4.9, bot-os.md D124): sealed in the graph's file and its history under `bot_os_key`, opened for the running node only, never shown back by any view of the graph; the editor writes them and says whether they are set. Any kind of plugin                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `login`           | A connector that logs in from its node (§4.5, bot-os.md D116, D118): its instance offers a `login` and keeps the credentials in its store, never in Docker secrets; the secrets it declares, if any, are required as any connector's. Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1204,7 +1205,8 @@ A plugin's safety stop is `ctx.stop(reason)`; how it sends, its outbox handle's 
 A connector's context also has `secrets.get(name)`, for the secrets it declared or its config names
 (§4.9), `secrets.has(name)`, whether one it declared is provided, `secrets.remember(value)`, a value
 it holds marked secret (bot-os.md D116), `secrets.store`, its store's documents sealed at rest for
-the credentials it keeps (§4.9, bot-os.md D123), `account`, its node's account (§4.5), on which it
+the credentials it keeps (§4.9, bot-os.md D123), `secrets.shared`, a store sealed the same way that
+every node of its plugin shares (§4.9, D185), `account`, its node's account (§4.5), on which it
 makes its connector, and `readers()`, what each chat-in edge leaving its node reads
 (`{ reads, senders? }`, §2.1), as the graph says, of the nodes that read now: about to start,
 starting or running, not disabled, stopped, inactive or failed (bot-os.md D66). Asked again, it says
@@ -2148,12 +2150,13 @@ secrets (those it declares and those its config names), each by name, whether it
 those names), and where it comes from, a Docker secret, never its value; no other kind of plugin has
 `ctx.secrets`; a secret declared or named and not provided, or a value that is no secret's name,
 fails the load (and the graph's check), naming it and its file, a connector that logs in from its
-node (`login`, §4.5) included. `secrets.remember(value)` marks a value the connector holds as
-secret, to be redacted as the Docker secrets are: a credential it keeps in its store, a value typed
-in its login. `core.secretStore` keeps the core's own secrets (a login done later through the UI),
-each in `/data/core/secrets/<name>.json` of mode 600: AES-256-GCM with a random IV and the secret's
-name as additional data, under a key derived (HKDF-SHA256) from the `bot_os_key` Docker secret;
-without that secret it stores nothing.
+node (`login`, §4.5) included; one it declares in `optionalSecrets` (D185) is given when provided
+(`has` says whether) and never fails the load. `secrets.remember(value)` marks a value the connector
+holds as secret, to be redacted as the Docker secrets are: a credential it keeps in its store, a
+value typed in its login. `core.secretStore` keeps the core's own secrets (a login done later
+through the UI), each in `/data/core/secrets/<name>.json` of mode 600: AES-256-GCM with a random IV
+and the secret's name as additional data, under a key derived (HKDF-SHA256) from the `bot_os_key`
+Docker secret; without that secret it stores nothing.
 
 **Credentials sealed at rest** (bot-os.md D123, `Sealer`, `SealedStore`): a connector keeps what a
 login gives it through `ctx.secrets.store`, a view of its own store whose documents are written
@@ -2167,6 +2170,13 @@ login's state says so (`atRest: "clear"`, a warning in the node's panel: provide
 **A changed or missing key:** a sealed document that does not open reads as none, so the connector
 runs needing a login, its login's `error` saying why (`its kept login does not open: …`) until it
 logs in again; nothing crashes.
+
+**Shared by the nodes of a plugin** (D185): `ctx.secrets.shared` is a store every node of one
+connector plugin reads and writes, `<data>/shared/<plugin>/`, sealed as `ctx.secrets.store` is (its
+additional data `shared:<plugin>/<document>`), so that a credential one node keeps (a key saved
+under a name) is another's to use without being typed again. It is no instance's store (its id,
+`shared:<plugin>`, is none an instance can have): the instances' listing and the clean-up of
+orphaned stores leave it out.
 
 **Sensitive config fields** (bot-os.md D124, `packages/core/src/sensitive.ts`): a plugin marks the
 keys of its config whose values must never be shown back in its manifest's `configSensitive` (a
@@ -3127,15 +3137,24 @@ its bytes is for later.
   so its node has no chat ports, its `interface` alone, one card in the editor. The `anthropic`
   connector is one.
 - **`anthropic`** (`packages/connectors/src/plugins/anthropic.ts`, on the Anthropic SDK): the Claude
-  API's account (`anthropic:api`, or the name it is given), made from its `anthropic_api_key` secret
-  at `create`, a `ServiceConnector`. Its configuration holds the defaults of `ask` (§4.13): `model`
-  (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset: the model's own) and `cacheTtl`. It
-  offers `ask` as its interface's action, for the plugins an edge binds to it. A system prompt is
-  sent with a cache breakpoint, so calls that share one pay for it once; `cacheTtl` says how long it
-  stays cached: `5m` (the API's default) or `1h`, for calls more than five minutes apart (writing it
-  costs more, reading it the same), and a request may ask its own. **A model connector**
-  (`model: true`, §4.5, bot-os.md D117): it logs each call, whoever asked, as an `anthropic.call`
-  record,
+  API's account (`anthropic:api`, or the name it is given), a `ServiceConnector` made at `create`
+  from its API key, which it takes from its node's panel (`login: true`, bot-os.md D185,
+  `anthropic-login.ts`): a key pasted under a name, checked with the API (`check`, a list of the
+  models by default, which spends nothing), saved in the keyring its nodes share
+  (`ctx.secrets.shared`, document `keys`: `{ name, key, saved, by }` each), its node keeping the
+  name (`login`: `{ key }`); or a key saved already, picked by its name (an action `use:<name>`,
+  labelled with the key's last characters, never the key). A key is shown by its last characters
+  only (`ExampleBot (…AbCd)`). Without a key it runs as `LoginNeeded`, its `ask` answering
+  `{ ok: false, error: 'it needs an API key: log in from its node' }` with no call; a node whose
+  saved key was deleted says so. `anthropic_api_key` is in its `optionalSecrets`: a deprecated
+  fallback a node with no key of its own runs on, its login saying so and the start warning. Its
+  configuration holds the defaults of `ask` (§4.13): `model` (`claude-opus-5-5`), `maxTokens`
+  (16000), `effort` (unset: the model's own) and `cacheTtl`. It offers `ask` as its interface's
+  action, for the plugins an edge binds to it. A system prompt is sent with a cache breakpoint, so
+  calls that share one pay for it once; `cacheTtl` says how long it stays cached: `5m` (the API's
+  default) or `1h`, for calls more than five minutes apart (writing it costs more, reading it the
+  same), and a request may ask its own. **A model connector** (`model: true`, §4.5, bot-os.md D117):
+  it logs each call, whoever asked, as an `anthropic.call` record,
   `{ node, model, ok, error?, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens, usd, images?, imageBytes? }`
   (`node` the calling node, `(owner)` for the panel; `images` and `imageBytes`, the count and the
   bytes of the images it showed, D152; never the prompt, the images or the answer), its cost from

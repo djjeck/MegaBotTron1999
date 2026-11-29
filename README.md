@@ -93,11 +93,11 @@ with its own authentication, rather than publishing the port.
   keeps at rest: the core's own secrets, the connectors' logins and the config fields a plugin marks
   sensitive, docs/bot-os.md D123, D124; without it, a Telegram login is kept in clear and its node
   says so; keep it, as a changed key makes them unreadable and each connector then needs a login
-  again), and each connector's own (`znc_password`, `anthropic_api_key`; the Telegram connectors
-  take none: they log in from their node, below). Optional, `github_token` (a GitHub token, to raise
-  the API's limit of 60 requests an hour for installing and updating modules from GitHub links;
-  `GITHUB_TOKEN` in the environment is read too, though the secret is the safer place), and a token
-  for each self-hosted Git server (below).
+  again), and each connector's own (`znc_password`; the Telegram and Claude API connectors take
+  none: they log in from their node, below; `anthropic_api_key` is a deprecated fallback, D185).
+  Optional, `github_token` (a GitHub token, to raise the API's limit of 60 requests an hour for
+  installing and updating modules from GitHub links; `GITHUB_TOKEN` in the environment is read too,
+  though the secret is the safer place), and a token for each self-hosted Git server (below).
 - **Telegram, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D116, D118): a
   `telegram-bot` or `telegram-user` node takes no Docker secret. Add it, **Apply**, and its card
   says `needs login`; open its panel, and under **Login**: for a bot, paste the token @BotFather
@@ -115,6 +115,20 @@ with its own authentication, rather than publishing the port.
   shows in Telegram's Devices, where it can be ended from the phone. The `telegram_bot_token` and
   `telegram_user_*` secrets of earlier releases are read no more: remove them from the deployment,
   and log in from the node instead.
+
+- **The Claude API, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D185): an
+  `anthropic` node takes its API key from its panel. Add it, **Apply**, and its card says
+  `needs login` (its `ask` answers that it needs a key, so the nodes calling it keep running); under
+  **Login**, give the key a name (`ExampleBot`) and paste it, created in the Claude Console: it is
+  checked with the API (a list of the models, which costs nothing), then saved, sealed under
+  `bot_os_key`, in a keyring every `anthropic` node shares. A key can't be shown again, so another
+  `anthropic` node reuses it by its name: **Use ExampleBot (…AbCd)**, no key typed. Then **Restart
+  now**. **Stop using this key** (this node only) and **Delete the saved key** (every node using it
+  needs a key again at its restart; revoke the key itself in the Console). One key per node gives
+  the organization's usage and cost reports, which split spending by API key, a figure per node. The
+  `anthropic_api_key` Docker secret of earlier releases is a deprecated fallback: a node with no key
+  of its own runs on it, its panel and the start's log saying so; log in from the node, then remove
+  the secret.
 
 - **Self-hosted Git servers** (private module repositories, [docs/bot-os.md](docs/bot-os.md) D102):
   the shell fetches modules only from GitHub and the servers you add. Put the server's token (one

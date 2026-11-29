@@ -521,6 +521,8 @@ export {
   INSTANCES_DIR,
   type Migration,
   type MigrationStore,
+  SHARED_DIR,
+  sharedStoreId,
   type Store,
   type StoreFileInfo,
   type StoreFiles,

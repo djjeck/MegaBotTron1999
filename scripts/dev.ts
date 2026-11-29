@@ -6,9 +6,9 @@
  * Its web UI listens on every interface, as the image's does, so that other machines and phones on
  * the network can test it (`WEB_HOST` narrows it); the banner lists the addresses to open. Its UI
  * password is the same on every machine, `DEV_PASSWORD`, written in the README and printed before
- * each start, so that nobody has to be told it. On its first run it makes a placeholder
- * `anthropic_api_key`, so that the Claude API's node starts (any call it makes fails),
- * and seeds `.dev/data/graph.json` from `scripts/dev-graph.json`: a synthetic graph, a node of most
+ * each start, so that nobody has to be told it. It makes no `anthropic_api_key`: the Claude API's
+ * node logs in from its panel (docs/bot-os.md D185), and runs needing a login until then. On its
+ * first run it seeds `.dev/data/graph.json` from `scripts/dev-graph.json`: a synthetic graph, a node of most
  * of the image's plugins in two lanes, its connectors on made-up accounts that need a login. `--reset`
  * clears the volume first, for the seed graph again. The web UI is built when it has not been: after
  * a change to it, `npm run build` and a reload show it; a change to the rest needs a restart.
@@ -44,8 +44,6 @@ const secret = (name: string, value: string): void => {
 };
 // A random password of an older run is replaced, which ends its sessions once.
 secret('web_ui_password', DEV_PASSWORD);
-if (!fs.existsSync(path.join(secretsDir, 'anthropic_api_key')))
-  secret('anthropic_api_key', 'not-a-real-key');
 
 const graph = path.join(data, 'graph.json');
 if (!fs.existsSync(graph)) fs.copyFileSync(path.join(root, 'scripts', 'dev-graph.json'), graph);

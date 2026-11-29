@@ -8,6 +8,9 @@ import {
   widgetIssues,
 } from '@megabottron1999/core';
 import { secretsWith } from '@megabottron1999/core/test/secrets.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
@@ -21,6 +24,7 @@ import {
   IMAGE_MAX_BASE64,
   IMAGES_MAX,
   imagesRefusal,
+  NEEDS_KEY,
   REQUEST_MAX,
 } from './anthropic.ts';
 
@@ -446,6 +450,99 @@ describe('the anthropic plugin', () => {
     await core.start();
     expect(core.state('anthropic')?.state).toBe('running');
     expect(core.connector('anthropic')?.account).toBe('anthropic:supervisor');
+  });
+});
+
+describe('its login from its node (D185)', () => {
+  // Made up: no key of anyone's.
+  const KEY = 'sk-ant-api03-notarealkeyatallxyzAbCd';
+  const graph = {
+    version: 2 as const,
+    nodes: [
+      { id: 'quest-ai', plugin: 'anthropic' },
+      { id: 'helper-ai', plugin: 'anthropic' },
+    ],
+    edges: [],
+  };
+
+  it('needs a key without one, saves one by its name, and a second node reuses it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anthropic-'));
+    const keys: string[] = [];
+    const run = async () => {
+      const core = new Core({
+        clock: new VirtualClock(1000),
+        dataDir: dir,
+        secrets: secretsWith({ bot_os_key: 'a-key-for-the-tests-only-0123456789' }),
+        graph,
+      });
+      core.register(
+        anthropicPlugin({
+          client: (key) => (keys.push(key), fakeClient({ text: 'hello' })),
+          check: (key) => (key === KEY ? Promise.resolve() : Promise.reject(new Error('401'))),
+        })
+      );
+      await core.start();
+      return core;
+    };
+    const first = await run();
+    // No key: it runs needing a login, and its ask answers so, without a call.
+    expect(first.connector('quest-ai')?.status()).toMatchObject({
+      state: 'closed',
+      phase: 'needs login',
+    });
+    expect(await first.controls.act('quest-ai', 'ask', { prompt: 'hi' })).toEqual({
+      output: { ok: false, error: NEEDS_KEY },
+    });
+    expect(keys).toEqual([]);
+    expect(
+      await first.controls.loginAct('quest-ai', 'save', { name: 'ExampleBot', key: KEY })
+    ).toMatchObject({ value: { status: 'done', atRest: 'sealed', as: 'ExampleBot (…AbCd)' } });
+    // The second node is offered the saved key, by its name, never the key.
+    const offered = first.controls.login('helper-ai');
+    expect(JSON.stringify(offered)).not.toContain(KEY);
+    expect(offered).toMatchObject({
+      value: {
+        actions: expect.arrayContaining([
+          { name: 'use:ExampleBot', label: 'Use ExampleBot (…AbCd)' },
+        ]) as unknown,
+      },
+    });
+    expect(await first.controls.loginAct('helper-ai', 'use:ExampleBot', {})).toMatchObject({
+      value: { status: 'done', restart: true },
+    });
+    await first.stop();
+    // Restarted, both ask with the one saved key; nothing in the volume holds it in clear.
+    const second = await run();
+    expect(await second.controls.act('quest-ai', 'ask', { prompt: 'hi' })).toMatchObject({
+      output: { ok: true, text: 'hello' },
+    });
+    expect(await second.controls.act('helper-ai', 'ask', { prompt: 'hi' })).toMatchObject({
+      output: { ok: true },
+    });
+    expect(keys).toEqual([KEY, KEY]);
+    const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true });
+    for (const file of files.filter((d) => d.isFile()))
+      expect(fs.readFileSync(path.join(file.parentPath, file.name), 'utf8')).not.toContain(KEY);
+    await second.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('runs on the deprecated Docker secret without a key of its own, and warns of it', async () => {
+    const warnings: string[] = [];
+    const core = new Core({
+      clock: new VirtualClock(),
+      secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
+      print: (line) => {
+        if (line.includes('deprecated')) warnings.push(line);
+      },
+    });
+    core.register(anthropicPlugin({ client: () => fakeClient({ text: 'hello' }) }));
+    await core.start();
+    expect(core.controls.login('anthropic')).toMatchObject({
+      value: { status: 'done', as: 'the anthropic_api_key Docker secret' },
+    });
+    expect(warnings).toHaveLength(1);
+    await core.stop();
   });
 });
 

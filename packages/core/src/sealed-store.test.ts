@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { secretsWith } from '#test/secrets.ts';
 import { VirtualClock } from './clock.ts';
 import { Core } from './core.ts';
@@ -6,7 +10,7 @@ import { LoginNeeded } from './login.ts';
 import { definePlugin } from './plugin.ts';
 import { SealedStore } from './sealed-store.ts';
 import { isSealed, REDACTED, Sealer, SealError } from './secrets.ts';
-import { Stores } from './store.ts';
+import { SHARED_DIR, sharedStoreId, Stores } from './store.ts';
 
 const KEY = 'a-key-made-up-for-the-tests-only';
 
@@ -147,5 +151,90 @@ describe('a connector’s sealed store (D123)', () => {
       },
     });
     await lost.stop();
+  });
+});
+
+describe('a store the nodes of a plugin share (D185)', () => {
+  const keyring = definePlugin({
+    manifest: {
+      id: 'keyring',
+      kinds: ['connector'],
+      description: 'shares a key',
+      account: 'keyring:me',
+      optionalSecrets: ['keyring_key'],
+      interface: {
+        actions: {
+          save: { help: 'Saves', input: z.object({ name: z.string() }) },
+          read: { help: 'Reads', input: z.object({}), output: z.unknown() },
+          secret: { help: 'Its secret', input: z.object({}), output: z.string().nullable() },
+        },
+      },
+    },
+    create: (ctx) => ({
+      connector: new LoginNeeded(ctx.account ?? 'keyring:me', 'keyring'),
+      interface: {
+        actions: {
+          save: (v: unknown) => void ctx.secrets?.shared.write('keys', v),
+          read: () => ctx.secrets?.shared.read('keys'),
+          secret: () =>
+            ctx.secrets?.has('keyring_key') === true ? ctx.secrets.get('keyring_key') : null,
+        },
+      },
+    }),
+  });
+  const graph = {
+    version: 2 as const,
+    nodes: [
+      { id: 'first', plugin: 'keyring' },
+      { id: 'second', plugin: 'keyring' },
+    ],
+    edges: [],
+  };
+
+  it('lets one node read what another wrote, sealed, under shared/<plugin>, no instance', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-'));
+    const core = new Core({
+      clock: new VirtualClock(1),
+      dataDir: dir,
+      secrets: secretsWith({ bot_os_key: KEY }),
+      graph,
+    });
+    core.register(keyring);
+    await core.start();
+    expect(await core.controls.act('first', 'save', { name: 'ExampleBot' })).toMatchObject({
+      output: undefined,
+    });
+    expect(await core.controls.act('second', 'read', {})).toEqual({
+      output: { name: 'ExampleBot' },
+    });
+    const file = path.join(dir, SHARED_DIR, 'keyring', 'keys.json');
+    expect(isSealed(JSON.parse(fs.readFileSync(file, 'utf8')))).toBe(true);
+    expect(new Stores(dir).ids()).not.toContain('keyring');
+    expect(new Stores().ids()).toEqual([]);
+    await core.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('gives an optional secret when provided, and loads without it', async () => {
+    const run = async (secrets: Record<string, string>) => {
+      const core = new Core({ clock: new VirtualClock(1), secrets: secretsWith(secrets), graph });
+      core.register(keyring);
+      await core.start();
+      const out = await core.controls.act('first', 'secret', {});
+      await core.stop();
+      return out;
+    };
+    expect(await run({ keyring_key: 'key-from-a-file' })).toEqual({ output: 'key-from-a-file' });
+    expect(await run({})).toEqual({ output: null });
+  });
+
+  it('keeps the shared stores apart from the instances, by an id no instance can have', () => {
+    const stores = new Stores();
+    stores.open(sharedStoreId('keyring')).write('keys', {});
+    expect(stores.ids()).toEqual([]);
+    expect(new Stores('/data').dirOf(sharedStoreId('keyring'))).toBe(
+      path.join('/data', SHARED_DIR, 'keyring')
+    );
+    expect(() => sharedStoreId('Not A Plugin')).toThrow('not a plugin id');
   });
 });

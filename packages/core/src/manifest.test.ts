@@ -17,6 +17,7 @@ describe('parseManifest', () => {
       events: {},
       answers: [],
       secrets: [],
+      optionalSecrets: [],
       configSecrets: [],
       configSensitive: [],
       login: false,
@@ -405,6 +406,10 @@ describe('parseManifest', () => {
 
   it('keeps secrets for connectors, and accounts too', () => {
     expect(() => parseManifest({ ...base, secrets: ['token'] })).toThrow(
+      /secrets: only a connector may hold secrets/u
+    );
+    // An optional one too (D185).
+    expect(() => parseManifest({ ...base, optionalSecrets: ['token'] })).toThrow(
       /secrets: only a connector may hold secrets/u
     );
     expect(() => parseManifest({ ...base, kinds: ['connector'] })).toThrow(
