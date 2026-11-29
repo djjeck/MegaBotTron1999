@@ -671,6 +671,9 @@ export function bindProblem(output: PortView, input: PortView): string | undefin
   if (output.type !== 'interface' || input.type !== 'interface') return undefined;
   if (input.plugin !== undefined && output.plugin !== undefined && input.plugin !== output.plugin)
     return no;
+  // The kind it needs (D183), as the core compares it.
+  if (input.kind !== undefined && output.kinds !== undefined && !output.kinds.includes(input.kind))
+    return `${output.plugin ?? output.label} is not ${/^[aeiou]/u.test(input.kind) ? 'an' : 'a'} ${input.kind}: ${no}`;
   const missing = input.members.filter((m) => !output.members.includes(m));
   return missing.length === 0
     ? undefined

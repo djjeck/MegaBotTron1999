@@ -332,6 +332,7 @@ export function playerPlugin(): Plugin {
       inputs: {
         state: {
           type: 'interface',
+          kind: 'state',
           members: PLAYER_STATE_MEMBERS,
           help: "Its bot's readiness state: each command's readiness (the owner's plays by hand too), its commands, and the sends it tells it of, for its parser",
         },

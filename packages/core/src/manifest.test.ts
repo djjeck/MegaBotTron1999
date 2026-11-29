@@ -10,7 +10,9 @@ describe('parseManifest', () => {
       ...base,
       archived: false,
       inputs: {},
-      outputs: { interface: { type: 'interface', plugin: 'test-plugin', members: [] } },
+      outputs: {
+        interface: { type: 'interface', plugin: 'test-plugin', kinds: ['state'], members: [] },
+      },
       games: { registers: [] },
       events: {},
       answers: [],
@@ -78,7 +80,12 @@ describe('parseManifest', () => {
       chat: { type: 'chat-in', network: 'irc' },
       'one-events': { type: 'events', namespace: 'one' },
       'two-events': { type: 'events', namespace: 'two' },
-      interface: { type: 'interface', plugin: 'test-plugin', members: ['state.s', 'actions.a'] },
+      interface: {
+        type: 'interface',
+        plugin: 'test-plugin',
+        kinds: ['connector', 'actor'],
+        members: ['state.s', 'actions.a'],
+      },
     });
     expect(() =>
       parseManifest({ ...base, inputs: { self: { type: 'interface', plugin: 'test-plugin' } } })

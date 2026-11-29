@@ -19,7 +19,8 @@
  *   is enough.
  * - `interface`: a plugin's declared interface (§2): its reads and actions; an input names the
  *   members it uses, none for a plugin it only needs started first. An input that names no plugin
- *   is a contract: any interface that declares its members binds it.
+ *   is a contract: any interface that declares its members binds it, of a node of the kind it
+ *   names (`kind`, bot-os.md D183) when it names one.
  * - `commands`: a plugin's chat commands (§2 `interface.commands`, bot-os.md D109), served by a
  *   connector that answers them in its chats (a `telegram-bot`, its chat surface). The connector's
  *   output, declared (`{ type: 'commands' }`); the plugin's input, derived from its manifest's
@@ -35,6 +36,24 @@
  * Nothing in here knows of any game or any network.
  */
 import { z } from 'zod';
+
+/**
+ * The kinds of node (bot-os.md D179), as a manifest declares them and an interface input names the
+ * one it needs (D183).
+ */
+export const KINDS = [
+  'connector',
+  'parser',
+  'actor',
+  // A game's state, a collection, a script with no sends: the graph's data (`stats` until D181).
+  'state',
+  'agent',
+  'simulator',
+  'view',
+  // A simulated person, whose sittings its players share (D133); its attention output confirms it (D179).
+  'attention',
+] as const;
+export type Kind = (typeof KINDS)[number];
 
 /** The port types, by their stable id. */
 export const PORT_TYPES = [
@@ -220,12 +239,17 @@ export const inputSchema = z.discriminatedUnion('type', [
       plugin: z.string().regex(ID).optional(),
       /** The members it uses (`state.game`, `actions.review`); none: it only needs it first. */
       members: z.array(z.string().min(1)).default([]),
+      /**
+       * The kind of node it needs (bot-os.md D183): only an interface of a plugin of that kind binds
+       * it, and the editor draws it in that kind's colour. A contract's way to say what it takes.
+       */
+      kind: z.enum(KINDS).optional(),
       ...common,
       /** By default, the node whose id is the plugin's; a contract has no default. */
       bind: z.strictObject({ node: z.string().regex(ID) }).optional(),
     })
-    .refine((p) => p.plugin !== undefined || p.members.length > 0, {
-      message: 'an interface input names its plugin, or the members it uses',
+    .refine((p) => p.plugin !== undefined || p.members.length > 0 || p.kind !== undefined, {
+      message: 'an interface input names its plugin, the members it uses, or its kind',
       path: ['members'],
     }),
   z.strictObject({
@@ -367,7 +391,13 @@ export type OutputPort =
   | Exclude<DeclaredOutput, { type: 'commands' }>
   | (Extract<DeclaredOutput, { type: 'commands' }> & { network?: string })
   | { type: 'events'; namespace: string }
-  | { type: 'interface'; plugin: string; members: string[] };
+  | {
+      type: 'interface';
+      plugin: string;
+      members: string[];
+      /** Its plugin's kinds (D179), which an input's `kind` names one of (D183). */
+      kinds?: Kind[];
+    };
 
 /**
  * A port in words: `chat-in of irc`, `chat-out of any network`, `events of dice`, `interface of
@@ -388,9 +418,12 @@ export function describePort(p: ManifestInputPort | InputPort | OutputPort): str
       ? 'events of the node its edge comes from'
       : `events of config ${p.namespace.config}`;
   }
-  return p.plugin === undefined
-    ? `interface with ${p.members.join(', ')}`
-    : `interface of ${p.plugin}`;
+  if (p.plugin !== undefined) return `interface of ${p.plugin}`;
+  const kind = 'kind' in p && p.kind !== undefined ? p.kind : undefined;
+  const members = p.members.length === 0 ? '' : `with ${p.members.join(', ')}`;
+  return kind === undefined
+    ? `interface ${members}`
+    : `interface of ${/^[aeiou]/u.test(kind) ? 'an' : 'a'} ${kind}${members === '' ? '' : ` ${members}`}`;
 }
 
 /** Why an output cannot feed an input, or undefined if it can. */
@@ -415,6 +448,9 @@ export function mismatch(input: InputPort, output: OutputPort): string | undefin
   if (input.type === 'attention') return output.type === 'attention' ? undefined : no;
   if (output.type === 'commands' || output.type === 'attention') return no;
   if (output.type !== 'interface' || (input.plugin ?? output.plugin) !== output.plugin) return no;
+  // The kind it needs (D183): an interface of a plugin of another kind does not bind it.
+  if (input.kind !== undefined && output.kinds !== undefined && !output.kinds.includes(input.kind))
+    return `${output.plugin} is not ${/^[aeiou]/u.test(input.kind) ? 'an' : 'a'} ${input.kind}: ${no}`;
   const missing = input.members.filter((m) => !output.members.includes(m));
   return missing.length === 0
     ? undefined

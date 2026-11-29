@@ -299,6 +299,7 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
           : {
               parser: {
                 type: 'interface' as const,
+                kind: 'parser' as const,
                 members: TURN_PARSER_MEMBERS,
                 bind: { node: model.parser },
                 help: `Its parser, ${model.parser}: a player's sends it hands on, whose answers it pairs`,

@@ -39,6 +39,14 @@ describe('an input’s colour: the kind it needs', () => {
     expect(inputTone({ type: 'attention' }, kindOfPlugin)).toBe('attention');
   });
 
+  it('an interface input that names the kind it needs, that kind’s (D183)', () => {
+    expect(inputTone({ type: 'interface', kind: 'state' }, kindOfPlugin)).toBe('state');
+    // A connector's is a chat one's or an AI service's: its kind alone does not say which.
+    expect(inputTone({ type: 'interface', kind: 'connector' }, kindOfPlugin)).toBe('grey');
+    // Its plugin, named, wins.
+    expect(inputTone({ type: 'interface', plugin: 'llm', kind: 'state' }, kindOfPlugin)).toBe('ai');
+  });
+
   it('an interface input that names its plugin, that plugin’s kind', () => {
     expect(inputTone({ type: 'interface', plugin: 'llm' }, kindOfPlugin)).toBe('ai');
     expect(inputTone({ type: 'interface', plugin: 'ledger' }, kindOfPlugin)).toBe('state');

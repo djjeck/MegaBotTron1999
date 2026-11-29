@@ -20,54 +20,55 @@ the server that guards them.
   disc (`ports.ts`, docs/bot-os.md D181): an output in its node's colour (grey when the node is
   greyed), an input in the colour of the kind it needs (a chat-in or commands input a chat
   connector's, an attention input attention's, an interface input that names its plugin that
-  plugin's kind, from the plugins offered; one by contract, and a connector's chat-out input, which
-  take any, grey), events orange with a bolt, an optional input hollow while no edge binds it, the
-  check's mark a ring around it, its name and what it takes in a tooltip on hover and on focus,
-  which is its accessible name; each binding a wire in its source's colour (the check's, when it
-  refuses or warns of it), solid but for a dry run; the legend shows these rules in samples. Each
-  card is drawn as docs/design/graph-editor.md says (docs/bot-os.md D179, D181): whole in its kind's
-  colour family (`kinds.ts`; the tokens in `styles.css`, from docs/design/tokens.css, a card setting
-  `--k-*` from its kind's), its first kind, a connector a chat one or an AI service, seven kinds in
-  all (attention, chat connector, AI service, parser, state, actor, view), any other grey; its band
-  with its kind's icon (or its plugin's own, its manifest's `icon`), its id, its plugin, its side, a
-  model's coin and a pill for an exception only; a screen with one readout (`readout.ts`): its
-  widget's while it runs, else its summary, else whom a connector is logged in as; its icon large as
-  art (`Icon.tsx`, the set of docs/design/icons.json); its ports; and its tray (`tray.ts`): up to
-  two buttons for what the owner does to it most, its state's own first (**Log in**, **Clear stop**
-  or **Undo**, **Go to** the node it waits on, **Copy error**, **Remove** one added, **Undo** one
-  disabled), then a view's **Open**, then its plugin's quick actions (its manifest's `quickActions`,
-  called on the running node, the answer said on the bar), each in its style (solid, a call now;
-  dashed, a change of the draft); **More**, which opens its panel; and its enabled switch, a change
-  of the draft, dashed until Apply. A click on them neither drags nor selects the card. Zoomed out
-  (`zoom.ts`), a card draws less at its size: under 0.6, compact (its band's colour, its icon large
-  and white, its name on a footer, a live number as a chip, an exception as a corner badge); under
-  0.35, its icon alone, the badge kept; what is sized on screen reads the map's zoom from `--zoom`
-  (`ZoomScale.tsx`). Its height is its ports' alone (`nodeHeight`: 104, 22 a row, 44), the same in
-  every state. Over its kind, its state (D64), its reason on its screen in place of its readout:
-  disabled or inactive, grey and dashed (inactive, waiting on the node it needs); stopped, a red
-  band and border, its stop's source, reason and time on a hatched screen; failed, or failed to load
-  (naming the package or module and its error, with a banner of what failed and where to fix it,
-  D143), red with the error; loading, a skeleton; needs login, an amber pill. A running node and a
-  connected account carry no pill, said only to a screen reader (D180). A change the next Apply
-  makes (disabled, its stop cleared, added) rings it, dashed, with a tab that names it; what the
-  check refuses or warns of rings it in its colour, its problem on the screen's last line, a
-  refusal's tab saying it blocks Apply (D89); selected, a solid ring, which wins. The page is the
-  map, filling the area between the bars, with no minimap (D181): its toolbar at the top left, in
-  groups (the instance, a green dot when on, **Turn off** and **Kill all**, or **Turn on**; the
-  draft, **Apply n**, the count of changes, which opens the review, greyed while a refusal blocks
-  it, **Discard**, and the check's pill, _2 warnings_ or _1 refusal blocks Apply_, or _No changes_;
-  **Find a node**, `/` to focus it, Enter selecting the first match by its id, plugin or kind and
-  panning to it; **Kill selected**; drilled into a lane, the breadcrumb); at the bottom left the
-  zoom controls, with the zoom in percent, and the legend as the filter (`Chrome.tsx`, `filter.ts`):
-  a chip per kind present with its count, a click hiding it, dashed and struck through while hidden;
-  the states (Needs you, Stopped, Off, Pending), a click showing those alone; the ports and wires in
-  samples; **Clear n filters**; hidden, one **Legend** button that counts the filters on (open or
-  not, kept per browser). A filter moves nothing: what it hides fades to 25 % and takes no clicks,
-  its edges with it, and a deck still counts it. **Add a node**, a floating "+" button, is at the
-  bottom right. The panel of what is selected opens beside the map (below it on a phone). Chats flow
-  left to right (docs/bot-os.md D60): a connector is drawn as two cards (`cards.ts`), its **in**
-  card (`telegram-user · in`) at the left, whose chat-in output feeds the readers, and its **out**
-  card (`telegram-user · out`) in a column of its own at the right, whose chat-out input takes the
+  plugin's kind, from the plugins offered, one that names the kind it needs that kind's (D183); one
+  by contract alone, and a connector's chat-out input, which take any, grey), events orange with a
+  bolt, an optional input hollow while no edge binds it, the check's mark a ring around it, its name
+  and what it takes in a tooltip on hover and on focus, which is its accessible name; each binding a
+  wire in its source's colour (the check's, when it refuses or warns of it), solid but for a dry
+  run; the legend shows these rules in samples. Each card is drawn as docs/design/graph-editor.md
+  says (docs/bot-os.md D179, D181): whole in its kind's colour family (`kinds.ts`; the tokens in
+  `styles.css`, from docs/design/tokens.css, a card setting `--k-*` from its kind's), its first
+  kind, a connector a chat one or an AI service, seven kinds in all (attention, chat connector, AI
+  service, parser, state, actor, view), any other grey; its band with its kind's icon (or its
+  plugin's own, its manifest's `icon`), its id, its plugin, its side, a model's coin and a pill for
+  an exception only; a screen with one readout (`readout.ts`): its widget's while it runs, else its
+  summary, else whom a connector is logged in as; its icon large as art (`Icon.tsx`, the set of
+  docs/design/icons.json); its ports; and its tray (`tray.ts`): up to two buttons for what the owner
+  does to it most, its state's own first (**Log in**, **Clear stop** or **Undo**, **Go to** the node
+  it waits on, **Copy error**, **Remove** one added, **Undo** one disabled), then a view's **Open**,
+  then its plugin's quick actions (its manifest's `quickActions`, called on the running node, the
+  answer said on the bar), each in its style (solid, a call now; dashed, a change of the draft);
+  **More**, which opens its panel; and its enabled switch, a change of the draft, dashed until
+  Apply. A click on them neither drags nor selects the card. Zoomed out (`zoom.ts`), a card draws
+  less at its size: under 0.6, compact (its band's colour, its icon large and white, its name on a
+  footer, a live number as a chip, an exception as a corner badge); under 0.35, its icon alone, the
+  badge kept; what is sized on screen reads the map's zoom from `--zoom` (`ZoomScale.tsx`). Its
+  height is its ports' alone (`nodeHeight`: 104, 22 a row, 44), the same in every state. Over its
+  kind, its state (D64), its reason on its screen in place of its readout: disabled or inactive,
+  grey and dashed (inactive, waiting on the node it needs); stopped, a red band and border, its
+  stop's source, reason and time on a hatched screen; failed, or failed to load (naming the package
+  or module and its error, with a banner of what failed and where to fix it, D143), red with the
+  error; loading, a skeleton; needs login, an amber pill. A running node and a connected account
+  carry no pill, said only to a screen reader (D180). A change the next Apply makes (disabled, its
+  stop cleared, added) rings it, dashed, with a tab that names it; what the check refuses or warns
+  of rings it in its colour, its problem on the screen's last line, a refusal's tab saying it blocks
+  Apply (D89); selected, a solid ring, which wins. The page is the map, filling the area between the
+  bars, with no minimap (D181): its toolbar at the top left, in groups (the instance, a green dot
+  when on, **Turn off** and **Kill all**, or **Turn on**; the draft, **Apply n**, the count of
+  changes, which opens the review, greyed while a refusal blocks it, **Discard**, and the check's
+  pill, _2 warnings_ or _1 refusal blocks Apply_, or _No changes_; **Find a node**, `/` to focus it,
+  Enter selecting the first match by its id, plugin or kind and panning to it; **Kill selected**;
+  drilled into a lane, the breadcrumb); at the bottom left the zoom controls, with the zoom in
+  percent, and the legend as the filter (`Chrome.tsx`, `filter.ts`): a chip per kind present with
+  its count, a click hiding it, dashed and struck through while hidden; the states (Needs you,
+  Stopped, Off, Pending), a click showing those alone; the ports and wires in samples; **Clear n
+  filters**; hidden, one **Legend** button that counts the filters on (open or not, kept per
+  browser). A filter moves nothing: what it hides fades to 25 % and takes no clicks, its edges with
+  it, and a deck still counts it. **Add a node**, a floating "+" button, is at the bottom right. The
+  panel of what is selected opens beside the map (below it on a phone). Chats flow left to right
+  (docs/bot-os.md D60): a connector is drawn as two cards (`cards.ts`), its **in** card
+  (`telegram-user · in`) at the left, whose chat-in output feeds the readers, and its **out** card
+  (`telegram-user · out`) in a column of its own at the right, whose chat-out input takes the
   senders' edges, each marked by its own icon (a tray, a paper plane); one node in the graph file
   all the same. A service connector, with no chat (`anthropic`, docs/bot-os.md D148), has no
   chat-out input and is one card, as any other node. Each card is placed on its own, either selects

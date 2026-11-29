@@ -767,6 +767,26 @@ describe('an edge dragged (#4)', () => {
     expect(bindProblem(face, port({ type: 'interface', plugin: 'cards', members: [] }))).toBe(
       'interface port cannot bind interface port'
     );
+    // The kind it needs (D183): a node of another kind does not bind it.
+    const ofState = port({ type: 'interface', kind: 'state', members: [], label: 'a state' });
+    expect(
+      bindProblem(
+        port({ type: 'interface', plugin: 'ledger', kinds: ['state'], members: [] }),
+        ofState
+      )
+    ).toBeUndefined();
+    expect(
+      bindProblem(
+        port({ type: 'interface', plugin: 'bot', kinds: ['actor'], members: [] }),
+        ofState
+      )
+    ).toBe('bot is not a state: interface port cannot bind a state');
+    expect(
+      bindProblem(
+        port({ type: 'interface', kinds: ['actor'], members: [] }),
+        port({ type: 'interface', kind: 'attention', members: [] })
+      )
+    ).toBe('interface port is not an attention: interface port cannot bind interface port');
   });
 
   it('binds a connector’s commands output to a plugin’s commands input alone (D109)', () => {

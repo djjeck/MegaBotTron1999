@@ -303,7 +303,8 @@ manifest: {
   kinds: ['view'],
   description: "The ledger's page",
   inputs: {
-    // By plugin, or by contract (`members`, no plugin); optional: a view starts with none wired.
+    // By plugin, or by contract (`members`, no plugin, and the `kind` of node it reads, D183);
+    // optional: a view starts with none wired.
     ledger: { type: 'interface', plugin: 'ledger', optional: true },
   },
   view: {
@@ -472,7 +473,7 @@ hears a namespace's events only through a port an edge binds.
 | `chat-in`   | `chat`: a connector's account, of its network (derived)                                                                         | `{ type: 'chat-in', network?, when?, sameAs? }` (declared); its edge carries the chats it `reads` and its `senders`                                                                   |
 | `chat-out`  | `{ type: 'chat-out', network?, many?, owner?, single?, photos? }` (declared in `outputs`); its edge carries what it `sends`     | `chat`: a connector's account (derived), bound to any number of senders; their edges carry the chats sent to and `commands`                                                           |
 | `events`    | `events` (`<ns>-events` with more than one): each namespace it registers (derived)                                              | `{ type: 'events', namespace }`, bound to any number of instances; it hears only theirs; `namespace` may be `{ config: key }`, or `{ edge: true }`: its one edge's (below, D156)      |
-| `interface` | `interface`: its declared reads and actions (every plugin has one, derived)                                                     | `{ type: 'interface', plugin, members }`; none for a plugin it only needs started first; no `plugin`: a contract                                                                      |
+| `interface` | `interface`: its declared reads and actions (every plugin has one, derived)                                                     | `{ type: 'interface', plugin, members, kind? }`; none for a plugin it only needs started first; no `plugin`: a contract, of a node of its `kind` (D183)                               |
 | `commands`  | `{ type: 'commands' }` (declared in `outputs`, a connector's alone, of its account's network); its edges carry what each serves | `commands`: a plugin's chat commands (derived from `interface.commands`), bound to any number of connectors; each edge carries `serves`, `chats`, `privateChats`, `senders`, `dryRun` |
 | `attention` | `{ type: 'attention' }` (declared in `outputs`): a simulated person's attention, bound to any number of players                 | `{ type: 'attention', bind? }` (declared): the person whose sittings it plays in, one edge; it carries nothing                                                                        |
 
@@ -573,7 +574,12 @@ name: its `ctx.connector('channel')` and `ctx.outbox('channel')` name the two.
 An interface input that names no plugin is a **contract**: any node whose interface declares its
 members binds it (`interface with state.ready, actions.sent`), so each instance of one plugin may
 use another plugin's interface (each player its own bot's readiness state, §5). It has no default
-edge: the graph binds it.
+edge: the graph binds it. **It may name the kind of node it needs** (`kind`, one of the manifest's
+kinds, bot-os.md D183): only an interface of a plugin of that kind binds it
+(`script is not a state: interface of script cannot bind interface of a state with state.ready`),
+and the editor draws it in that kind's colour and wires it only to a node of that kind. An input may
+name its kind alone (`interface of an attention`), a node it needs of that kind, whatever its
+plugin. A view node's config inputs take one too (`inputs.<port>.kind`).
 
 **An events input whose namespace its node's config names** (bot-os.md D57): a plugin that learns
 what it listens to from its node's config (the `reactor`, §5) declares
@@ -3228,80 +3234,81 @@ its bytes is for later.
 - **`player`** (`packages/turns/src/player.ts`, bot-os.md D134): one plugin run as one node per game
   bot (P3, P17), in place of the turn actor, each with its own id, configuration, store, timer and
   state. Its ports: `chat`, a chat-out output on `telegram`, which sends to the private chat with
-  its bot or to a group; `state`, a contract (`state.ready`, `state.commands`, `state.bot`,
-  `actions.sent`, `READINESS_MEMBERS`, bot-os.md D141) bound to its bot's readiness state (the
-  generic `readinessPlugin`, or a game's state plugin that keeps a readiness, below), required, so
-  that drift on the parser that state requires stops it; and `attention`, its person (§2.1, D133),
-  required. **It only sends** (bot-os.md D99): it reads no chat, and an edge to a chat-in of it is
-  refused. **Its one chat is its edge's alone** (bot-os.md D97): its chat-out edge names exactly one
-  chat (`single`), the bot's `@username` or, as the owner prefers (bot-os.md D139), a group's id
-  (`-100…`), a group its bot is in and its bot's parser's edge reads; and it allows the forms it may
-  send (the editor keeps it so, D137, D140). Its configuration: `commands`, the commands it plays in
-  order, each `{ command, whileHeld?, whenReady?, forms? }` (`command` and `whileHeld` by name or
-  alias, resolved to the name; `forms`, the forms it may send it as, in order, D140: unset, every
-  one, all its names bare, then, in a group, all of them addressed to its bot, `/play@QuestBot`, its
-  state's `bot`, so that on a tie a bot's own bare alias goes before an addressed form); **unset,
-  the defaults** (bot-os.md D137), every form: every command its state declares (its read
-  `commands`) but an interactive one, in its order; `settleS` (10 by default, below); and `marginS`
-  (5 by default, D146): it sends a command no sooner than that many seconds after it became ready (a
-  bot's answers are dated to the whole second, and its clock may run behind), and a wait for a
-  command due ends in its person's reaction from that moment (`react({ after })`). Each command's
-  policy comes from its mechanics: a turn, whenever ready (the bot's rest over); a command whose
-  success clears another's hold (a reset), only while that other is held (cooling down); any other,
-  whenever ready. An entry overrides it: `whileHeld`, only while that command is held; `whenReady`,
-  whenever ready (not both). The editor draws `commands` as a checklist of its state's
-  (`configPlays`, §4.16). **No schedule of its own:** given a sitting, it plays, one at a time, each
-  of its commands that is ready (its state's `state.ready`), allowed by its policy (D142: its state
-  alone decides readiness; the outbox holds back no game's cooldown), each after its person's
-  reaction time (a glance first, then the answer read, scaled to its length); after each live send
-  it waits for the answer its state reads (looking every 5 seconds, up to two minutes; one dated in
-  the second of the send counts, a message's date being the whole second), then looks again, so that
-  a command an answer unlocks, or one a reset makes ready again, is taken in the same sitting. **The
-  form, by reach** (bot-os.md D140, `chat-group.ts`): the players of one `playerPlugin` registration
-  whose chat-out edges send to the same chat from the same account are a group (a registry in
-  memory, each joining at its start under its outbox's `account` and its chat). A form reaches the
-  players of the group whose bot takes it (`commandOf` on its state's `commands`: bare, every one
-  whose bot declares that name; addressed, its bot's alone) and is allowed only if every one of them
-  would play its command now: in a sitting of its own person, the command ticked and its policy
-  allowing it, ready (and not sent in the sitting unless ready again), not covered by another's
-  claim, and the form one its config allows. Of its forms allowed, it sends the one of widest reach,
-  the first in its order on a tie (`pickForm`); none allowed, the command waits. **Settling first:**
-  while a player its widest form reaches has a send its state read no answer to, younger than two
-  minutes, or will have that command ready within `settleS` seconds, it waits (until then, or 5
-  seconds for an answer; at most two minutes in all, then it picks with what it knows); and with
-  nothing ready, a command of its own due within `settleS` keeps it in the sitting until then. It
-  picks and claims the players its form reaches (covered for their command, until its hand-off or
-  two minutes) in the same tick it sends, so no other sends an overlapping form. **In a sitting that
-  follows the owner's play** (D138), or one they wrote during, or one in which another player of its
-  account sent a command (D139, D140), it first waits, the same way, for the answer to the last send
-  its state knows of and has read no answer to (sent less than two minutes before), so that what
-  that answer unlocks or holds is known (a bare turn another sent in the group, its bot's turn
-  taken, is not sent again); then it plays its whole checklist, the turn included. A command it sent
-  in the sitting goes again only if it became ready again since (its readiness `since` after the
-  send), at most 20 sends a sitting; when nothing is left, it sleeps until the next sitting. Its
-  next step is the durable timer `play`, and the sitting it is in is kept in its store (`state`), so
-  a restart takes the sitting up where it was (one whose step came due more than 10 minutes before
-  is dropped). Through a live chat-out edge it sends through its outbox (refused `not connected`, it
-  waits for the account, trying each minute) and tells its state each command sent, with its
-  message's id, which hands it to its parser to pair the bot's answer (D141), and hands it off to
-  every other player of its account, whatever its chat, each telling its own state (D139, D140), its
-  claim then ending; through a dry-run edge (bot-os.md D64, as a new one is drawn) it logs each
-  command (`sent`, `/play (dry run)`) and sends nothing, each command once a sitting since no answer
-  comes; a send refused or failed is not tried again in that sitting, and a command its state
-  declares none of is never played (said once). It plays while its node runs and the instance is on;
-  its safety stop (`kill`) stops its node (`ctx.stop`), which drops its sitting until the owner
-  clears the stop in the editor. It declares no chat command, since two nodes would clash: the owner
-  reaches each with `/plugins <id>` and its read `status` (its chat, its commands, its last play and
-  its next: its next step in a sitting, else its person's next sitting, or `follows your play`),
-  which its node's widget and a view (`player-view`, **Plays**, its input `player` bound to it; its
-  page until 0.1.79, D177) show (D112). Each step is published as `player.step` (`sitting`, `sent`,
-  `read`, `done`, `waiting`, `failed`, `stopped`); its commands sent, by command, go in the owner's
-  summary (§4.17, D92). The image offers both (`src/main.ts`): the editor adds one `attention` node
-  per person and one player per bot, each on its own instance, its `chat` edge to the owner's
-  `telegram-user` node, its `state` edge from its bot's readiness state and its `attention` edge
-  from its person. The turn parsers and the readiness states are not the image's: each is made from
-  a game's grammar and mechanics, so a game's module offers them. **A game's module declares its
-  commands' mechanics** on its state's side (`ReadinessSpec.mechanics`, D132, D141): a cooldown
+  its bot or to a group; `state`, a contract of a `state` (`state.ready`, `state.commands`,
+  `state.bot`, `actions.sent`, `READINESS_MEMBERS`, bot-os.md D141) bound to its bot's readiness
+  state (the generic `readinessPlugin`, or a game's state plugin that keeps a readiness, below),
+  required, so that drift on the parser that state requires stops it; and `attention`, its person
+  (§2.1, D133), required. **It only sends** (bot-os.md D99): it reads no chat, and an edge to a
+  chat-in of it is refused. **Its one chat is its edge's alone** (bot-os.md D97): its chat-out edge
+  names exactly one chat (`single`), the bot's `@username` or, as the owner prefers (bot-os.md
+  D139), a group's id (`-100…`), a group its bot is in and its bot's parser's edge reads; and it
+  allows the forms it may send (the editor keeps it so, D137, D140). Its configuration: `commands`,
+  the commands it plays in order, each `{ command, whileHeld?, whenReady?, forms? }` (`command` and
+  `whileHeld` by name or alias, resolved to the name; `forms`, the forms it may send it as, in
+  order, D140: unset, every one, all its names bare, then, in a group, all of them addressed to its
+  bot, `/play@QuestBot`, its state's `bot`, so that on a tie a bot's own bare alias goes before an
+  addressed form); **unset, the defaults** (bot-os.md D137), every form: every command its state
+  declares (its read `commands`) but an interactive one, in its order; `settleS` (10 by default,
+  below); and `marginS` (5 by default, D146): it sends a command no sooner than that many seconds
+  after it became ready (a bot's answers are dated to the whole second, and its clock may run
+  behind), and a wait for a command due ends in its person's reaction from that moment
+  (`react({ after })`). Each command's policy comes from its mechanics: a turn, whenever ready (the
+  bot's rest over); a command whose success clears another's hold (a reset), only while that other
+  is held (cooling down); any other, whenever ready. An entry overrides it: `whileHeld`, only while
+  that command is held; `whenReady`, whenever ready (not both). The editor draws `commands` as a
+  checklist of its state's (`configPlays`, §4.16). **No schedule of its own:** given a sitting, it
+  plays, one at a time, each of its commands that is ready (its state's `state.ready`), allowed by
+  its policy (D142: its state alone decides readiness; the outbox holds back no game's cooldown),
+  each after its person's reaction time (a glance first, then the answer read, scaled to its
+  length); after each live send it waits for the answer its state reads (looking every 5 seconds, up
+  to two minutes; one dated in the second of the send counts, a message's date being the whole
+  second), then looks again, so that a command an answer unlocks, or one a reset makes ready again,
+  is taken in the same sitting. **The form, by reach** (bot-os.md D140, `chat-group.ts`): the
+  players of one `playerPlugin` registration whose chat-out edges send to the same chat from the
+  same account are a group (a registry in memory, each joining at its start under its outbox's
+  `account` and its chat). A form reaches the players of the group whose bot takes it (`commandOf`
+  on its state's `commands`: bare, every one whose bot declares that name; addressed, its bot's
+  alone) and is allowed only if every one of them would play its command now: in a sitting of its
+  own person, the command ticked and its policy allowing it, ready (and not sent in the sitting
+  unless ready again), not covered by another's claim, and the form one its config allows. Of its
+  forms allowed, it sends the one of widest reach, the first in its order on a tie (`pickForm`);
+  none allowed, the command waits. **Settling first:** while a player its widest form reaches has a
+  send its state read no answer to, younger than two minutes, or will have that command ready within
+  `settleS` seconds, it waits (until then, or 5 seconds for an answer; at most two minutes in all,
+  then it picks with what it knows); and with nothing ready, a command of its own due within
+  `settleS` keeps it in the sitting until then. It picks and claims the players its form reaches
+  (covered for their command, until its hand-off or two minutes) in the same tick it sends, so no
+  other sends an overlapping form. **In a sitting that follows the owner's play** (D138), or one
+  they wrote during, or one in which another player of its account sent a command (D139, D140), it
+  first waits, the same way, for the answer to the last send its state knows of and has read no
+  answer to (sent less than two minutes before), so that what that answer unlocks or holds is known
+  (a bare turn another sent in the group, its bot's turn taken, is not sent again); then it plays
+  its whole checklist, the turn included. A command it sent in the sitting goes again only if it
+  became ready again since (its readiness `since` after the send), at most 20 sends a sitting; when
+  nothing is left, it sleeps until the next sitting. Its next step is the durable timer `play`, and
+  the sitting it is in is kept in its store (`state`), so a restart takes the sitting up where it
+  was (one whose step came due more than 10 minutes before is dropped). Through a live chat-out edge
+  it sends through its outbox (refused `not connected`, it waits for the account, trying each
+  minute) and tells its state each command sent, with its message's id, which hands it to its parser
+  to pair the bot's answer (D141), and hands it off to every other player of its account, whatever
+  its chat, each telling its own state (D139, D140), its claim then ending; through a dry-run edge
+  (bot-os.md D64, as a new one is drawn) it logs each command (`sent`, `/play (dry run)`) and sends
+  nothing, each command once a sitting since no answer comes; a send refused or failed is not tried
+  again in that sitting, and a command its state declares none of is never played (said once). It
+  plays while its node runs and the instance is on; its safety stop (`kill`) stops its node
+  (`ctx.stop`), which drops its sitting until the owner clears the stop in the editor. It declares
+  no chat command, since two nodes would clash: the owner reaches each with `/plugins <id>` and its
+  read `status` (its chat, its commands, its last play and its next: its next step in a sitting,
+  else its person's next sitting, or `follows your play`), which its node's widget and a view
+  (`player-view`, **Plays**, its input `player` bound to it; its page until 0.1.79, D177) show
+  (D112). Each step is published as `player.step` (`sitting`, `sent`, `read`, `done`, `waiting`,
+  `failed`, `stopped`); its commands sent, by command, go in the owner's summary (§4.17, D92). The
+  image offers both (`src/main.ts`): the editor adds one `attention` node per person and one player
+  per bot, each on its own instance, its `chat` edge to the owner's `telegram-user` node, its
+  `state` edge from its bot's readiness state and its `attention` edge from its person. The turn
+  parsers and the readiness states are not the image's: each is made from a game's grammar and
+  mechanics, so a game's module offers them. **A game's module declares its commands' mechanics** on
+  its state's side (`ReadinessSpec.mechanics`, D132, D141): a cooldown
   (`{ "/daily": { cooldownMin: 1440 } }`), a reset at set wall-clock times
   (`{ "/market": { resetsAt: { times: ["00:00"], timeZone: "Europe/Rome" } } }`, D165), an announced
   unlock (`{ "/chest": { unlock: { forMin: 30 } } }`, the announcement its parser's `announcedBy` or
@@ -3690,11 +3697,11 @@ its bytes is for later.
     pure steps: `hold(section, key, { until?, why, commands? } | undefined)` (a ban: every command,
     or those named, held until then; `undefined` lifts it), `succeed(section, command, t)`,
     `unlock(section, command, t)` and `lock(section, command)` (an unlock withdrawn): no wrapper of
-    the parser's. It adds a second input, `parser`, a contract on its parser (`actions.sent`, bound
-    by default to the node of the parser's id), to which it hands a player's sends; its bot's
-    commands with their mechanics and its bot's name to its manifest (`botCommands`, `botUsername`),
-    for the editor's checklist; and the player's contract (`READINESS_MEMBERS`): `state.ready()`,
-    each command's readiness now, by name, the turn first,
+    the parser's. It adds a second input, `parser`, a contract on its parser, of a `parser`
+    (`actions.sent`, bound by default to the node of the parser's id), to which it hands a player's
+    sends; its bot's commands with their mechanics and its bot's name to its manifest
+    (`botCommands`, `botUsername`), for the editor's checklist; and the player's contract
+    (`READINESS_MEMBERS`): `state.ready()`, each command's readiness now, by name, the turn first,
     `{ ready, since?, until?, why?, sent?, answer? }` (ready since when, or held until when, none
     until an unlock, and why; its last send, `{ t, byHand }`, and the last answer read to it,
     `{ t, length }`), a game's hold told over the command's own unless that one ends later;

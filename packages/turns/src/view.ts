@@ -16,6 +16,7 @@
  */
 import {
   definePlugin,
+  KINDS,
   type ManifestInput,
   type Plugin,
   selectorSchema,
@@ -46,6 +47,12 @@ export const viewConfig = z.object({
           .array(z.string().regex(MEMBER, 'expected state.<name> or actions.<name>'))
           .default([])
           .describe('Members it needs beyond those its sections use'),
+        kind: z
+          .enum(KINDS)
+          .optional()
+          .describe(
+            'The kind of node it reads, when it names no plugin: only one of that kind binds it'
+          ),
         help: z.string().min(1).optional().describe('What it is for, shown with the port'),
       })
     )
@@ -89,6 +96,7 @@ export function viewManifest(config: Readonly<Record<string, unknown>>): Manifes
           type: 'interface' as const,
           ...(i.plugin === undefined ? {} : { plugin: i.plugin }),
           members: i.members,
+          ...(i.kind === undefined ? {} : { kind: i.kind }),
           optional: true,
           ...(i.help === undefined ? {} : { help: i.help }),
         },

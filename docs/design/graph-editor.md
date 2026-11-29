@@ -178,8 +178,9 @@ lists, the family of the node it acts on; in the toolbar, the UI's (the primary 
 - **An output takes its node's colour** (`port` of its family; grey when the node is greyed).
 - **An input takes the colour of the kind it needs:** `chat-in` and `commands` a chat connector's;
   `attention` attention's; an `interface` input that names its plugin (its `plugin`, bot-os-api.md
-  §2.1) that plugin's kind; an `interface` input by contract (members only), and a connector's
-  `chat-out` input, which take any sender, **grey**.
+  §2.1) that plugin's kind, one that names the kind it needs (its `kind`, bot-os.md D183) that
+  kind's; an `interface` input by contract alone (members only), and a connector's `chat-out` input,
+  which take any sender, **grey**.
 - **Events are orange**, `--events`, with a white bolt, on both sides.
 - **An optional input** is hollow while no edge binds it: the body's colour, a 3–4 px dashed rim in
   its colour. Wired, it is drawn as any other, and its wire is solid; its tooltip says it is

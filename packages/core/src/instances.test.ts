@@ -292,7 +292,7 @@ describe('contracts', () => {
         description: 'turns',
         inputs: { parser: { type: 'interface' } },
       })
-    ).toThrow('an interface input names its plugin, or the members it uses');
+    ).toThrow('an interface input names its plugin, the members it uses, or its kind');
   });
 
   it('leave withInstances a graph without the plugin when it lists none', () => {

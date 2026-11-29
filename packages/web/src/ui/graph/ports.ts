@@ -3,12 +3,13 @@
  * saying whether it is an input or an output, its colour whose it is. An output takes its node's
  * kind (grey when the node is greyed, or of no kind with a colour); an input, the kind it needs: a
  * chat-in or a commands input a chat connector's, an attention input attention's, an interface input
- * that names its plugin that plugin's kind; an interface input by contract, and a connector's
- * chat-out input, which take any, grey. Events are orange both ways. A wire takes its source's
+ * that names its plugin that plugin's kind, one that names the kind it needs (D183) that kind's; an
+ * interface input by contract alone, and a connector's chat-out input, which take any, grey. Events are orange both ways. A wire takes its source's
  * colour, its output's, so that both its ends share it. Pure, tested apart from React.
  */
 import type { PortView } from '#src/ui/api.ts';
 import type { CardKind } from './kinds.ts';
+import { CARD_KINDS } from './kinds.ts';
 
 /** A port's colour family: a kind's, grey for any, or the events' orange. */
 export type PortTone = CardKind | 'grey' | 'events';
@@ -25,7 +26,7 @@ export function outputTone(
 
 /** The colour an input takes: the kind it needs, `kindOfPlugin` the kind of a plugin by its id. */
 export function inputTone(
-  port: Pick<PortView, 'type'> & { plugin?: string | undefined },
+  port: Pick<PortView, 'type'> & { plugin?: string | undefined; kind?: string | undefined },
   kindOfPlugin: (plugin: string) => CardKind | undefined
 ): PortTone {
   switch (port.type) {
@@ -37,7 +38,12 @@ export function inputTone(
     case 'attention':
       return 'attention';
     case 'interface':
-      return (port.plugin === undefined ? undefined : kindOfPlugin(port.plugin)) ?? 'grey';
+      if (port.plugin !== undefined) return kindOfPlugin(port.plugin) ?? 'grey';
+      // The kind it needs (D183), when the editor draws it: a connector's is a chat one's or an AI
+      // service's, which its kind alone does not say.
+      return (CARD_KINDS as readonly string[]).includes(port.kind ?? '')
+        ? (port.kind as CardKind)
+        : 'grey';
     default:
       return 'grey';
   }

@@ -58,6 +58,14 @@ describe('viewManifest', () => {
     expect(m.view).toMatchObject({ title: 'The cast', selector: { read: 'list' } });
   });
 
+  it('takes the kind an input needs, when it names no plugin (D183)', () => {
+    const m = parseManifest(
+      viewManifest({ inputs: { person: { kind: 'attention', members: ['state.status'] } } })
+    );
+    expect(m.inputs['person']).toMatchObject({ type: 'interface', kind: 'attention' });
+    expect(viewManifest({ inputs: { person: { kind: 'robot' } } }).inputs).toBeUndefined();
+  });
+
   it('takes its theme from its config (D175)', () => {
     const theme = { light: { accent: '#0f766e' }, density: 'spacious' as const };
     expect(viewManifest({ theme }).view).toEqual({ title: 'View', sections: [], theme });

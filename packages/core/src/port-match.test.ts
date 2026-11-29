@@ -1,0 +1,103 @@
+/**
+ * Ports matched by what a node is and what it carries (bot-os.md D183): an interface input's kind,
+ * an events input's types, an interface input's contract.
+ */
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { GraphError, type GraphInput, resolveGraph } from './graph.ts';
+import { describePlugin } from './graph-view.ts';
+import { type Manifest, type ManifestInput, parseManifest } from './manifest.ts';
+import { describePort, type InputPort, mismatch, type OutputPort } from './ports.ts';
+
+const manifests = (...ms: ManifestInput[]): Map<string, Manifest> =>
+  new Map(ms.map((m) => [m.id, parseManifest(m)]));
+
+const problems = (g: GraphInput, ms: Map<string, Manifest>): string[] => {
+  try {
+    resolveGraph(g, ms);
+    return [];
+  } catch (e) {
+    return e instanceof GraphError ? e.problems : [String(e)];
+  }
+};
+
+const graph = (nodes: [string, string][], edges: { from: string; to: string }[]): GraphInput => ({
+  version: 2,
+  nodes: nodes.map(([id, plugin]) => ({ id, plugin })),
+  edges,
+});
+
+/** A plugin of `kind` that offers `state.ready`. */
+const offering = (id: string, kind: 'state' | 'actor'): ManifestInput => ({
+  id,
+  kinds: [kind],
+  description: id,
+  interface: { state: { ready: { help: 'ready', output: z.number() } } },
+});
+
+describe("an interface input's kind (D183)", () => {
+  const reader: ManifestInput = {
+    id: 'reader',
+    kinds: ['actor'],
+    description: 'reads a state',
+    inputs: { state: { type: 'interface', kind: 'state', members: ['state.ready'] } },
+  };
+
+  it('binds an interface of a plugin of its kind alone, and says why another does not', () => {
+    const ms = manifests(reader, offering('store', 'state'), offering('script', 'actor'));
+    const input = ms.get('reader')?.inputs['state'] as InputPort;
+    expect(describePort(input)).toBe('interface of a state with state.ready');
+    const store = ms.get('store')?.outputs['interface'] as OutputPort;
+    expect(store).toEqual({
+      type: 'interface',
+      plugin: 'store',
+      kinds: ['state'],
+      members: ['state.ready'],
+    });
+    expect(mismatch(input, store)).toBeUndefined();
+    expect(mismatch(input, ms.get('script')?.outputs['interface'] as OutputPort)).toBe(
+      'script is not a state: interface of script cannot bind interface of a state with state.ready'
+    );
+    expect(
+      problems(
+        graph(
+          [
+            ['reader', 'reader'],
+            ['script', 'script'],
+          ],
+          [{ from: 'script.interface', to: 'reader.state' }]
+        ),
+        ms
+      )
+    ).toEqual([
+      'node reader: input port state: script is not a state: interface of script cannot bind interface of a state with state.ready (edge script.interface → reader.state)',
+    ]);
+  });
+
+  it('may name its kind alone, an article before a vowel, and is drawn with it', () => {
+    const ms = manifests({
+      id: 'watcher',
+      kinds: ['view'],
+      description: 'watches a person',
+      inputs: { person: { type: 'interface', kind: 'attention', optional: true } },
+      view: { title: 'Watch', sections: [] },
+    });
+    const input = ms.get('watcher')?.inputs['person'] as InputPort;
+    expect(describePort(input)).toBe('interface of an attention');
+    expect(describePlugin(ms.get('watcher') as Manifest).inputs['person']).toEqual({
+      type: 'interface',
+      members: [],
+      kind: 'attention',
+      label: 'interface of an attention',
+      optional: true,
+    });
+    expect(() =>
+      parseManifest({
+        id: 'bad',
+        kinds: ['actor'],
+        description: 'bad',
+        inputs: { x: { type: 'interface', kind: 'robot' } },
+      })
+    ).toThrow('inputs.x.kind');
+  });
+});

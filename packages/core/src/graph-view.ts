@@ -17,7 +17,7 @@ import {
   nodeInputs,
   viewPath,
 } from './graph.ts';
-import { type BotCommand, type Manifest } from './manifest.ts';
+import { type BotCommand, type Kind, type Manifest } from './manifest.ts';
 import { HIDDEN, isSensitiveForm, SENSITIVE_TEXT } from './sensitive.ts';
 
 /** A config with its sensitive keys' values shown as set (D124). */
@@ -265,7 +265,15 @@ export type PortView = (
        */
       types?: EventTypeView[];
     }
-  | { type: 'interface'; plugin?: string; members: string[] }
+  | {
+      type: 'interface';
+      plugin?: string;
+      members: string[];
+      /** An input's: the kind of node it needs (D183). */
+      kind?: Kind;
+      /** An output's: its plugin's kinds (D179). */
+      kinds?: Kind[];
+    }
   /** A simulated person's attention (bot-os.md D133): carries nothing of its own. */
   | { type: 'attention' }
   | {
@@ -429,6 +437,7 @@ function inputView(
     type: 'interface',
     ...(p.plugin === undefined ? {} : { plugin: p.plugin }),
     members: [...p.members],
+    ...(p.kind === undefined ? {} : { kind: p.kind }),
     ...base,
   };
 }

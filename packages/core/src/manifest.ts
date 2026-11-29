@@ -10,6 +10,8 @@ import {
   type DeclaredInput,
   type DeclaredOutput,
   inputSchema,
+  type Kind,
+  KINDS,
   type ManifestInputPort,
   type OutputPort,
   outputSchema,
@@ -26,19 +28,7 @@ import {
   widgetSchema,
 } from './widgets.ts';
 
-export const KINDS = [
-  'connector',
-  'parser',
-  'actor',
-  // A game's state, a collection, a script with no sends: the graph's data (`stats` until D181).
-  'state',
-  'agent',
-  'simulator',
-  'view',
-  // A simulated person, whose sittings its players share (D133); its attention output confirms it (D179).
-  'attention',
-] as const;
-export type Kind = (typeof KINDS)[number];
+export { type Kind, KINDS } from './ports.ts';
 
 /** An icon's name, as the editor names its icons (`table`, bot-os.md D181). */
 const ICON_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
@@ -821,6 +811,7 @@ function normalise<
     version?: string | undefined;
     account?: string | undefined;
     chat: boolean;
+    kinds: Kind[];
     requires: string[];
     uses: Record<string, string[]>;
     games: { registers: string[]; consumes: string[] };
@@ -892,6 +883,7 @@ function normalise<
   outputs['interface'] = {
     type: 'interface',
     plugin: m.id,
+    kinds: [...m.kinds],
     members: [
       ...Object.keys(m.interface.state ?? {}).map((n) => `state.${n}`),
       ...Object.keys(m.interface.actions ?? {}).map((n) => `actions.${n}`),
