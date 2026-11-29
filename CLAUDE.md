@@ -23,6 +23,8 @@ knows no game. See [README.md](README.md) for the overview.
   design choice against them; a choice that breaks one changes the principle there, with its reason,
   or is dropped.
 - [docs/bot-os-api.md](docs/bot-os-api.md): the plugin API, as built.
+- [docs/design/graph-editor.md](docs/design/graph-editor.md): the graph editor's design target
+  (D181), with its tokens, icons and pictures; work on `packages/web/src/ui/graph/` follows it.
 - Each package's README.
 
 ### Validate after every edit
