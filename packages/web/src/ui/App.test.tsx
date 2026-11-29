@@ -259,7 +259,7 @@ describe('App', () => {
   it('shows the login again when the session expires', async () => {
     fakeApi({
       'GET /session': [200, { authenticated: true }],
-      'GET /graph/view': [401, { error: 'log in first' }],
+      'GET /status': [401, { error: 'log in first' }],
     });
     render(<App />);
     expect(await screen.findByLabelText('Password')).toBeDefined();

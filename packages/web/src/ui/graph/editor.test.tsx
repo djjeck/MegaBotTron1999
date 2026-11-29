@@ -276,8 +276,8 @@ describe('the graph editor', () => {
     await waitFor(() =>
       expect(within(actor).getByTestId('port in parser').className).toContain('refused')
     );
-    expect(within(actor).getByTestId('port in parser').getAttribute('title')).toContain(
-      '✗ node actor-a: input port parser (interface of parser) is not bound'
+    expect(within(actor).getByTestId('port in parser').textContent).toContain(
+      'refused: node actor-a: input port parser (interface of parser) is not bound'
     );
     expect(screen.getByLabelText('node parser').className).toContain('refused');
     expect(screen.getByText('5 problems')).toBeDefined();
@@ -525,7 +525,7 @@ describe('the graph editor', () => {
     expect(actor.className).not.toContain('refused');
     expect(within(actor).getByText(text).className).toBe('warning');
     expect(within(actor).getByTestId('port in chat').className).toContain('warned');
-    expect(within(actor).getByTestId('port in chat').getAttribute('title')).toContain(`⚠ ${text}`);
+    expect(within(actor).getByTestId('port in chat').textContent).toContain(`warning: ${text}`);
     expect(screen.getByText('2 warnings')).toBeDefined();
     expect(screen.queryByText(/problems?$/u)).toBeNull();
     expect(

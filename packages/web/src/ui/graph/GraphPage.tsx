@@ -66,6 +66,7 @@ import {
   useEdgesState,
   useNodesState,
 } from '@xyflow/react';
+import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AccountControl,
@@ -77,9 +78,7 @@ import type {
   GraphFileView,
   GraphNode,
   GraphProblem,
-  GraphViewData,
   InstanceInfo,
-  PortTypeInfo,
   PortView,
   Status,
 } from '#src/ui/api.ts';
@@ -121,6 +120,9 @@ import {
 import { DraggedEdge } from './DraggedEdge.tsx';
 import { EdgeDetails } from './EdgeDetails.tsx';
 import { TextView } from './GraphText.tsx';
+import { Icon } from './Icon.tsx';
+import type { CardKind } from './kinds.ts';
+import { kindOf } from './kinds.ts';
 import type { LaneNodeType } from './LaneNode.tsx';
 import { LaneNode } from './LaneNode.tsx';
 import type { Hover } from './lanes.ts';
@@ -135,6 +137,9 @@ import type { PluginNodeType } from './PluginNode.tsx';
 import { nodeHeight, PluginNode } from './PluginNode.tsx';
 import type { PortEdgeData, PortEdgeType } from './PortEdge.tsx';
 import { PortEdge } from './PortEdge.tsx';
+import type { PortTone } from './ports.ts';
+import { inputTone, outputTone, toneColour } from './ports.ts';
+import { cardState } from './readout.ts';
 import { Review } from './Review.tsx';
 import { keepSame } from './stable.ts';
 import '@xyflow/react/dist/style.css';
@@ -183,6 +188,19 @@ const CHECK_AFTER_MS = 300;
 export const SHEETS = ['text', 'costs'] as const;
 export type Sheet = (typeof SHEETS)[number];
 
+/** A port's disc in the legend, in a tone's colour: an events one with its bolt, an optional one hollow. */
+function Sample(props: { tone: PortTone; optional?: boolean }) {
+  return (
+    <span
+      className={`port-sample${props.optional === true ? ' optional' : ''}`}
+      style={{ '--port': toneColour(props.tone) } as CSSProperties}
+      aria-hidden="true"
+    >
+      {props.tone === 'events' ? <Icon name="p-events" duo={1} stroke={2.6} /> : null}
+    </span>
+  );
+}
+
 export function GraphPage({
   loggedOut,
   restarted,
@@ -196,28 +214,20 @@ export function GraphPage({
   const accounts = useLoad(() => api<AccountControl[]>('/accounts'), loggedOut, 10_000);
   const instances = useLoad(() => api<InstanceInfo[]>('/instances'), loggedOut, 60_000);
   const secrets = useLoad(() => api<{ names: string[] }>('/secrets'), loggedOut, 600_000);
-  // The port types' looks (bot-os-api.md §2.1), as the core gives them with the running graph.
-  const running = useLoad(() => api<GraphViewData | null>('/graph/view'), loggedOut, 600_000);
-  const portTypes = useMemo(
-    (): Record<string, PortTypeInfo> => running.data?.portTypes ?? {},
-    [running.data]
-  );
   // The plugins load in the background (D143): as the start moves on, what they make is read again.
   const phase = status.data?.boot?.phase;
   const lastPhase = useRef<string>(undefined);
   const [booted, setBooted] = useState(0);
   const { reload: reloadAvailable } = available;
-  const { reload: reloadRunning } = running;
   const { reload: reloadFile } = file;
   useEffect(() => {
     const was = lastPhase.current;
     lastPhase.current = phase;
     if (was === undefined || was === phase) return;
     reloadAvailable();
-    reloadRunning();
     reloadFile();
     setBooted((n) => n + 1);
-  }, [phase, reloadAvailable, reloadRunning, reloadFile]);
+  }, [phase, reloadAvailable, reloadFile]);
 
   /** The saved file's graph, as the draft last started from it. */
   const [saved, setSaved] = useState<Graph>();
@@ -293,6 +303,14 @@ export function GraphPage({
   const plugins = useMemo(
     () => new Map((available.data ?? []).map((p) => [p.id, p])),
     [available.data]
+  );
+  /** A plugin's card kind, by its id: the colour of an interface input that names it (D181). */
+  const kindOfPlugin = useCallback(
+    (id: string): CardKind | undefined => {
+      const p = plugins.get(id);
+      return p === undefined ? undefined : kindOf(p);
+    },
+    [plugins]
   );
   const live = useMemo(
     () => new Map((status.data?.plugins ?? []).map((p) => [p.id, p])),
@@ -460,7 +478,9 @@ export function GraphPage({
             drift: drifts.get(c.node),
             connection: accountOf.get(c.node)?.connection,
             as: accountOf.get(c.node)?.as,
-            portTypes,
+            inputTones: Object.fromEntries(
+              Object.entries(c.view.inputs).map(([name, p]) => [name, inputTone(p, kindOfPlugin)])
+            ),
             disabled: draftNodes.get(c.node)?.disabled === true,
             cleared: clears.has(c.node),
             problems: placed.nodes.get(c.node) ?? [],
@@ -489,7 +509,7 @@ export function GraphPage({
     accountOf,
     placed,
     warned,
-    portTypes,
+    kindOfPlugin,
     clears,
     setNodes,
     selectedNodes,
@@ -501,6 +521,9 @@ export function GraphPage({
   useEffect(() => {
     const inputs = new Map(views.map((v) => [v.id, v.inputs]));
     const outputs = new Map(views.map((v) => [v.id, v.outputs]));
+    const disabledNodes = new Set(
+      (draft?.nodes ?? []).filter((n) => n.disabled === true).map((n) => n.id)
+    );
     const drawn = (draft?.edges ?? []).map((e): PortEdgeType => {
       const from = endOf(e.from);
       const to = endOf(e.to);
@@ -513,14 +536,18 @@ export function GraphPage({
           : input?.optional === true;
       const problems = placed.edges.get(edgeKey(e)) ?? [];
       const warnings = warned.edges.get(edgeKey(e)) ?? [];
+      // Its source's colour, its output's (D181), but for the check's refusal and warning.
+      const source = viewsById.get(from.node);
+      const output = from.port === undefined ? undefined : source?.outputs[from.port];
+      const greyed = cardState(live.get(from.node), disabledNodes.has(from.node)).look === 'grey';
       const colour =
         problems.length > 0
-          ? '#b91c1c'
+          ? 'var(--bad)'
           : warnings.length > 0
-            ? '#b45309'
-            : e.type === undefined
-              ? 'gray'
-              : (portTypes[e.type]?.colour ?? 'gray');
+            ? 'var(--warn)'
+            : output === undefined || source === undefined
+              ? toneColour('grey')
+              : toneColour(outputTone(output, kindOf(source), greyed));
       return {
         id: edgeKey(e),
         type: 'port',
@@ -529,7 +556,12 @@ export function GraphPage({
         target: targetCard(e, viewsById),
         ...(to.port === undefined ? {} : { targetHandle: to.port }),
         className: `${e.type ?? ''}${optional ? ' optional' : ''}${problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : ''}`,
-        style: { stroke: colour, strokeWidth: 2, ...(optional ? { strokeDasharray: '6 4' } : {}) },
+        style: {
+          stroke: colour,
+          strokeWidth: 2.5,
+          strokeLinecap: 'round',
+          ...(optional ? { strokeDasharray: '6 4' } : {}),
+        },
         data: {
           name: edgeKey(e),
           colour,
@@ -558,7 +590,7 @@ export function GraphPage({
         EDGE_KEYS
       );
     });
-  }, [draft, views, viewsById, placed, warned, portTypes, setEdges]);
+  }, [draft, views, viewsById, placed, warned, live, setEdges]);
 
   // A hover dims what it does not reach (D69): the nodes and edges drawn with `dimmed`.
   const shown = useMemo(() => {
@@ -1163,14 +1195,26 @@ export function GraphPage({
                 style={{ position: 'static', margin: 0 }}
               />
               <div className="legend" role="group" aria-label="legend">
-                {Object.values(portTypes).map((t) => (
-                  <span key={t.id} className="legend-item" title={t.description}>
-                    <span className={`port-sample ${t.shape}`} style={{ background: t.colour }} />
-                    {t.id}
-                  </span>
-                ))}
-                <span className="legend-item">
-                  <span className="edge-sample optional" /> optional port
+                {/* The rules of the ports and wires (D181, graph-editor.md §6), in samples. */}
+                <span
+                  className="legend-item"
+                  title="an output, and its wires, in its node's colour"
+                >
+                  <Sample tone="actor" />
+                  <Sample tone="state" /> output: its node’s colour
+                </span>
+                <span className="legend-item" title="an input in the colour of the kind it needs">
+                  <Sample tone="chat" />
+                  <Sample tone="attention" /> input: the kind it needs
+                </span>
+                <span className="legend-item" title="an input that takes any node of its type">
+                  <Sample tone="grey" /> takes any
+                </span>
+                <span className="legend-item" title="events, both ways">
+                  <Sample tone="events" /> events
+                </span>
+                <span className="legend-item" title="an optional input: hollow">
+                  <Sample tone="chat" optional /> optional
                 </span>
                 <span
                   className="legend-item"

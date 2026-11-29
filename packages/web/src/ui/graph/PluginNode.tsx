@@ -10,8 +10,10 @@
  *   else its summary (D72), else whom a connector is logged in as (D120); when the node has an
  *   exception, why, in its place; the check's problem (D89) on its last line. Beside it, its icon as
  *   art;
- * - **its ports,** inputs on the left and outputs on the right, each in its type's shape and colour
- *   (`PORT_TYPE_INFO`), a row each; an edge is dragged from an output to an input;
+ * - **its ports,** inputs on the left and outputs on the right, a row each, each a disc (§6,
+ *   `ports.ts`): an output in its node's colour, an input in the colour of the kind it needs, events
+ *   orange, an optional input hollow, its name in a tooltip; an edge is dragged from an output to an
+ *   input;
  * - **its tray,** where its actions go (phase 3 of the design).
  *
  * Its state (D64) is drawn over its kind: grey for one disabled or inactive (a node it needs is
@@ -23,18 +25,21 @@
  */
 import type { Node, NodeProps } from '@xyflow/react';
 import { Handle, Position } from '@xyflow/react';
+import type { CSSProperties } from 'react';
+import { useId } from 'react';
 import type {
   AccountControl,
   DriftCounts,
   NodeView,
   PluginControl,
-  PortTypeInfo,
   PortView,
 } from '#src/ui/api.ts';
 import type { CardSide } from './cards.ts';
 import { cardTitle } from './cards.ts';
 import { Icon } from './Icon.tsx';
 import { iconOf, KIND_INFO, kindOf } from './kinds.ts';
+import type { PortTone } from './ports.ts';
+import { inputNeed, inputTone, outputTone, toneColour } from './ports.ts';
 import type { Readout, Tone } from './readout.ts';
 import { cardState, widgetReadout } from './readout.ts';
 import { useNow } from './Widget.tsx';
@@ -53,7 +58,11 @@ export interface PluginNodeData extends Record<string, unknown> {
   connection?: AccountControl['connection'];
   /** Whom a connector is logged in as, as its login says (`@ExampleBot`, D120). */
   as?: string | undefined;
-  portTypes: Record<string, PortTypeInfo>;
+  /**
+   * The colour of each of its inputs, by name: the kind each needs (`ports.ts`), an interface
+   * input's from the plugin it names, which the editor knows from the plugins offered.
+   */
+  inputTones?: Record<string, PortTone>;
   /** Disabled in the draft (D64). */
   disabled?: boolean;
   /** Its stop cleared in the draft, for the next Apply. */
@@ -85,43 +94,59 @@ export const nodeHeight = (view: Pick<NodeView, 'inputs' | 'outputs'>): number =
   PORT_ROW * Math.max(Object.keys(view.inputs).length, Object.keys(view.outputs).length, 1) +
   TRAY_HEIGHT;
 
+/**
+ * A port (§6): a disc on the card's edge, in its tone's colour, an events port orange with a bolt,
+ * an optional input hollow, the check's mark a ring around it. Its name and what it takes show in a
+ * tooltip on hover and on focus, and are its accessible name; the rest (its type, its help, where its
+ * commands are served, the check's lines) under it.
+ */
 function Port(props: {
   name: string;
   port: PortView;
   side: 'in' | 'out';
   index: number;
-  info: PortTypeInfo | undefined;
+  tone: PortTone;
   problems: string[] | undefined;
   warnings: string[] | undefined;
   note?: string | undefined;
 }) {
-  const { name, port, side, index, info, problems = [], warnings = [], note } = props;
+  const { name, port, side, index, tone, problems = [], warnings = [], note } = props;
+  const tip = useId();
   const top = HEAD_HEIGHT + PORT_ROW * index + PORT_ROW / 2;
-  const title =
-    `${name}: ${port.label}${port.optional ? ' (optional)' : ''}${port.help === undefined ? '' : ` — ${port.help}`}` +
-    (note === undefined ? '' : `\n${note}`) +
-    problems.map((p) => `\n✗ ${p}`).join('') +
-    warnings.map((w) => `\n⚠ ${w}`).join('');
-  const refused = problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : '';
+  const optional = side === 'in' && port.optional;
+  const need = side === 'in' ? inputNeed(tone, (k) => KIND_INFO[k].label) : port.label;
+  const more = [
+    ...(side === 'in' ? [`${port.label}${optional ? ', optional' : ''}`] : []),
+    ...(port.help === undefined ? [] : [port.help]),
+    ...(note === undefined ? [] : [note]),
+    ...problems.map((p) => `refused: ${p}`),
+    ...warnings.map((w) => `warning: ${w}`),
+  ];
+  const mark = problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : '';
   return (
-    <>
-      <Handle
-        id={name}
-        type={side === 'in' ? 'target' : 'source'}
-        position={side === 'in' ? Position.Left : Position.Right}
-        className={`port ${info?.shape ?? 'square'}${port.optional ? ' optional' : ''}${refused}`}
-        style={{ top, background: info?.colour ?? 'gray' }}
-        title={title}
-        data-testid={`port ${side} ${name}`}
-      />
-      <span
-        className={`port-name ${side}${refused}`}
-        style={{ top: top - PORT_ROW / 2 }}
-        title={title}
-      >
-        {name}
+    <Handle
+      id={name}
+      type={side === 'in' ? 'target' : 'source'}
+      position={side === 'in' ? Position.Left : Position.Right}
+      className={`port tone-${tone}${optional ? ' optional' : ''}${mark}`}
+      style={{ top, '--port': toneColour(tone) } as CSSProperties}
+      tabIndex={0}
+      aria-label={`${name}: ${need}`}
+      aria-describedby={tip}
+      data-testid={`port ${side} ${name}`}
+    >
+      {tone === 'events' ? <Icon name="p-events" duo={1} stroke={2.6} /> : null}
+      <span className={`port-tip ${side}`} role="tooltip" id={tip}>
+        <span className="first">
+          <strong>{name}</strong> · {need}
+        </span>
+        {more.map((m) => (
+          <span key={m} className="more">
+            {m}
+          </span>
+        ))}
       </span>
-    </>
+    </Handle>
   );
 }
 
@@ -193,7 +218,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
     drift,
     connection,
     as,
-    portTypes,
+    inputTones = {},
     problems = [],
     portProblems = {},
     warnings = [],
@@ -335,7 +360,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
           port={port}
           side="in"
           index={i}
-          info={portTypes[port.type]}
+          tone={inputTones[name] ?? inputTone(port, () => undefined)}
           problems={portProblems[name]}
           warnings={portWarnings[name]}
           note={portNotes[name]}
@@ -348,7 +373,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
           port={port}
           side="out"
           index={i}
-          info={portTypes[port.type]}
+          tone={outputTone(port, kind, state.look === 'grey')}
           problems={portProblems[name]}
           warnings={portWarnings[name]}
         />

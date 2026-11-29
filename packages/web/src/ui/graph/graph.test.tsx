@@ -44,26 +44,30 @@ describe('GraphPage', () => {
     expect(actor.querySelector('.pill')).toBeNull();
     const parser = screen.getByLabelText('node parser');
     expect(within(parser).getByText('drift 1/2')).toBeDefined();
-    // Each port in its type's shape and colour, inputs left and outputs right.
+    // Each port a disc (D181), inputs left and outputs right, named in a tooltip: events orange,
+    // an optional input hollow.
     const events = within(actor).getByTestId('port in game-events');
-    expect(events.className).toContain('diamond');
+    expect(events.className).toContain('tone-events');
     expect(events.className).toContain('optional');
     expect(events.className).toContain('react-flow__handle-left');
-    expect(events.getAttribute('title')).toBe(
-      'game-events: events of game (optional) — what happens'
+    expect(events.getAttribute('aria-label')).toBe('game-events: reads events');
+    expect(within(events).getByRole('tooltip').textContent).toBe(
+      'game-events · reads eventsevents of game, optionalwhat happens'
     );
     // The connector is two cards (D60): its in card, whose chat-in output feeds the readers, and
     // its out card, whose chat-out input takes the senders' edges.
     const out = within(screen.getByLabelText('node chat · in')).getByTestId('port out chat');
-    expect(out.className).toContain('circle');
+    // An output in its node's colour: a chat connector's.
+    expect(out.className).toContain('tone-chat');
     expect(out.className).toContain('react-flow__handle-right');
-    await waitFor(() => expect(out.style.background).toBe('#2f7ed8'), slow);
+    expect(out.style.getPropertyValue('--port')).toBe('var(--kind-chat-port)');
     const outCard = screen.getByLabelText('node chat · out');
     expect(within(outCard).getByText('chat · out')).toBeDefined();
     expect(within(outCard).queryByTestId('port out chat')).toBeNull();
     const into = within(outCard).getByTestId('port in chat');
     expect(into.className).toContain('react-flow__handle-left');
-    expect(into.style.background).toBe('#8a4fd1');
+    // Its chat-out input takes any sender: grey.
+    expect(into.className).toContain('tone-grey');
     expect(
       within(screen.getByLabelText('node chat · in')).queryByTestId('port in chat')
     ).toBeNull();
@@ -78,7 +82,17 @@ describe('GraphPage', () => {
       'edge parser.events → actor-a.game-events',
       'edge parser.interface → actor-a.parser',
     ]);
-    expect(rhombi[0]?.style.getPropertyValue('--edge-colour')).not.toBe('');
+    // Each wire in its source's colour, its output's (D181): the chat connector's, the actor's,
+    // the events' orange, the parser's.
+    expect(rhombi.map((r) => r.style.getPropertyValue('--edge-colour'))).toEqual([
+      'var(--kind-chat-port)',
+      'var(--kind-actor-port)',
+      'var(--events)',
+      'var(--kind-parser-port)',
+    ]);
+    // An interface input in the kind of the plugin it names, which the editor knows from the
+    // plugins offered.
+    expect(within(actor).getByTestId('port in parser').className).toContain('tone-parser');
     expect(rhombi[0]?.getAttribute('title')).toBe(
       'chat.chat → actor-a.chat (chat-in): open its settings'
     );
@@ -102,7 +116,17 @@ describe('GraphPage', () => {
         .querySelector('[data-id="actor-a.chat → chat.chat"]')
         ?.classList.contains('optional')
     ).toBe(false);
-    expect(screen.getByText('optional port')).toBeDefined();
+    // The legend shows the rules of the ports and wires (D181), in samples.
+    const legend = screen.getByRole('group', { name: 'legend' });
+    expect([...legend.querySelectorAll('.legend-item')].map((i) => i.textContent?.trim())).toEqual([
+      'output: its node’s colour',
+      'input: the kind it needs',
+      'takes any',
+      'events',
+      'optional',
+      'dry run',
+    ]);
+    expect(legend.querySelectorAll('.port-sample.optional')).toHaveLength(1);
   });
 
   it('draws a stopped node red, an inactive one and a disabled one greyed, and a dry-run edge hollow', async () => {

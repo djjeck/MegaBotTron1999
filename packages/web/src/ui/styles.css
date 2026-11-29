@@ -804,12 +804,6 @@ main.wide > .page {
   align-items: center;
 }
 
-.port-sample {
-  display: inline-block;
-  width: 0.7rem;
-  height: 0.7rem;
-}
-
 .edge-sample.optional {
   display: inline-block;
   width: 1.5rem;
@@ -1546,46 +1540,123 @@ main.wide > .page {
   color: var(--warn);
 }
 
-.port-name {
-  position: absolute;
-  font-size: inherit;
-  line-height: 22px;
-  white-space: nowrap;
-}
-
-.port-name.in {
-  left: 10px;
-}
-
-.port-name.out {
-  right: 10px;
-}
-
-/* Each port type's own shape (PORT_TYPE_INFO); its colour is set inline. */
+/*
+ * A port (PluginNode.tsx, ports.ts; docs/design/graph-editor.md §6, bot-os.md D181): a disc on the
+ * card's edge, in its tone's colour (--port), ringed in its card's body; an events port with a
+ * bolt; an optional input hollow, its rim dashed; the check's mark a ring around it. Its name in a
+ * tooltip, on hover and on focus.
+ */
 .react-flow__handle.port {
-  width: 10px;
-  height: 10px;
-  border: 1px solid var(--fg);
-}
-
-.port.circle,
-.port-sample.circle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2.5px solid var(--k-body);
   border-radius: 50%;
+  background: var(--port);
+  color: #ffffff;
+  box-shadow: 0 1.5px 0 rgb(0 0 0 / 30%);
+  font-size: 12px;
 }
 
-.port.square,
-.port-sample.square {
-  border-radius: 1px;
+.react-flow__handle.port .icon {
+  pointer-events: none;
 }
 
-.port.diamond,
-.port-sample.diamond {
-  border-radius: 1px;
-  rotate: 45deg;
+.react-flow__handle.port.optional {
+  border: 3.5px dashed var(--port);
+  background: var(--k-body);
+  box-shadow: 0 0 0 1.5px var(--k-body);
+  color: var(--port);
 }
 
-.port.optional {
-  border-style: dashed;
+.react-flow__handle.port.refused {
+  box-shadow:
+    0 0 0 2.5px var(--bad),
+    0 1.5px 0 rgb(0 0 0 / 30%);
+}
+
+.react-flow__handle.port.warned {
+  box-shadow:
+    0 0 0 2.5px var(--warn),
+    0 1.5px 0 rgb(0 0 0 / 30%);
+}
+
+.react-flow__handle.port:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.port-tip {
+  position: absolute;
+  top: -5px;
+  z-index: 5;
+  display: none;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #1c1917;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgb(0 0 0 / 30%);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.port-tip.in {
+  left: 22px;
+}
+
+.port-tip.out {
+  right: 22px;
+}
+
+.port-tip strong {
+  font-weight: 750;
+}
+
+.port-tip .more {
+  color: rgb(255 255 255 / 75%);
+  font-size: 11.5px;
+}
+
+.react-flow__handle.port:hover .port-tip,
+.react-flow__handle.port:focus-visible .port-tip {
+  display: flex;
+}
+
+@media (prefers-color-scheme: dark) {
+  .port-tip {
+    border: 1px solid var(--line2);
+  }
+}
+
+/* The legend's samples of the rules: discs in their colours, an optional one hollow. */
+.port-sample {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--port);
+  color: #ffffff;
+  font-size: 9px;
+}
+
+.port-sample + .port-sample {
+  margin-left: -3px;
+}
+
+.port-sample.optional {
+  border: 3px dashed var(--port);
+  background: transparent;
 }
 
 fieldset.schema {
@@ -1641,15 +1712,6 @@ fieldset.schema textarea {
 ul.problems {
   color: var(--bad);
   padding-left: 1.2rem;
-}
-
-.react-flow__handle.port.refused {
-  outline: 2px solid var(--bad);
-  outline-offset: 2px;
-}
-
-.port-name.refused {
-  color: var(--bad);
 }
 
 .field.refused input,
@@ -2546,15 +2608,6 @@ svg.chat-kind {
 ul.warnings {
   color: var(--warn);
   padding-left: 1.2rem;
-}
-
-.react-flow__handle.port.warned {
-  outline: 2px dashed var(--warn);
-  outline-offset: 2px;
-}
-
-.port-name.warned {
-  color: var(--warn);
 }
 
 .edge-handle.warned .rhombus {
