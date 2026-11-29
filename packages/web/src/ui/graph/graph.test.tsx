@@ -45,10 +45,10 @@ describe('GraphPage', () => {
     const parser = screen.getByLabelText('node parser');
     expect(within(parser).getByText('drift 1/2')).toBeDefined();
     // Each port a disc (D181), inputs left and outputs right, named in a tooltip: events orange,
-    // an optional input hollow.
+    // an optional input wired drawn as any other, its tooltip saying it is optional.
     const events = within(actor).getByTestId('port in game-events');
     expect(events.className).toContain('tone-events');
-    expect(events.className).toContain('optional');
+    expect(events.className).not.toContain('optional');
     expect(events.className).toContain('react-flow__handle-left');
     expect(events.getAttribute('aria-label')).toBe('game-events: reads events');
     expect(within(events).getByRole('tooltip').textContent).toBe(
@@ -96,7 +96,7 @@ describe('GraphPage', () => {
     expect(rhombi[0]?.getAttribute('title')).toBe(
       'chat.chat → actor-a.chat (chat-in): open its settings'
     );
-    // The edges: one per binding, the optional one dashed.
+    // The edges: one per binding.
     await waitFor(() => expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(4));
     // Left to right: the in card, the actor, the out card, past every other.
     const x = (label: string): number =>
@@ -107,15 +107,12 @@ describe('GraphPage', () => {
       );
     expect(x('node chat · in')).toBeLessThan(x('node actor-a'));
     expect(x('node actor-a')).toBeLessThan(x('node chat · out'));
-    const dashed = container.querySelector('.react-flow__edge.optional path') as SVGElement | null;
-    expect(dashed?.style.strokeDasharray).toBe('6 4');
-    // A chat-out edge is dashed by its sender's output, not by the connector's input, which is
-    // optional only in that it takes any number of them.
-    expect(
-      container
-        .querySelector('[data-id="actor-a.chat → chat.chat"]')
-        ?.classList.contains('optional')
-    ).toBe(false);
+    // No wire is dashed for its input being optional: a dash means a dry run alone.
+    const wire = container.querySelector(
+      '[data-id="parser.events → actor-a.game-events"] path'
+    ) as SVGElement | null;
+    expect(wire?.style.strokeDasharray).toBe('');
+    expect(container.querySelector('.react-flow__edge.optional')).toBeNull();
     // The legend shows the rules of the ports and wires (D181), in samples.
     const legend = screen.getByRole('group', { name: 'legend' });
     expect([...legend.querySelectorAll('.legend-item')].map((i) => i.textContent?.trim())).toEqual([
@@ -123,10 +120,25 @@ describe('GraphPage', () => {
       'input: the kind it needs',
       'takes any',
       'events',
-      'optional',
+      'optional, unwired',
       'dry run',
     ]);
     expect(legend.querySelectorAll('.port-sample.optional')).toHaveLength(1);
+  });
+
+  it('draws an optional input hollow while no edge binds it', async () => {
+    fakeCore({
+      file: {
+        ...VIEW.graph,
+        edges: VIEW.graph.edges.filter((e) => e.to !== 'actor-a.game-events'),
+      },
+    });
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const actor = await screen.findByLabelText('node actor-a', {}, slow);
+    const events = within(actor).getByTestId('port in game-events');
+    expect(events.className).toContain('optional');
+    // A required input unbound is drawn whole: the check refuses it instead.
+    expect(within(actor).getByTestId('port in chat').className).not.toContain('optional');
   });
 
   it('draws a stopped node red, an inactive one and a disabled one greyed, and a dry-run edge hollow', async () => {

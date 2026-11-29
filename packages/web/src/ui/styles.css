@@ -1115,12 +1115,6 @@ main.wide > .page {
   align-items: center;
 }
 
-.edge-sample.optional {
-  display: inline-block;
-  width: 1.5rem;
-  border-top: 2px dashed var(--muted);
-}
-
 .rhombus-sample.hollow {
   display: inline-block;
   width: 0.55rem;
@@ -2227,7 +2221,7 @@ main.wide > .page {
   }
 }
 
-/* The legend's samples of the rules: discs in their colours, an optional one hollow. */
+/* The legend's samples of the rules: discs in their colours, an optional one (unwired) hollow. */
 .port-sample {
   display: inline-flex;
   align-items: center;

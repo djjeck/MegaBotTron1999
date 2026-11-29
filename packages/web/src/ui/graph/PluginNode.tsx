@@ -12,7 +12,7 @@
  *   art;
  * - **its ports,** inputs on the left and outputs on the right, a row each, each a disc (§6,
  *   `ports.ts`): an output in its node's colour, an input in the colour of the kind it needs, events
- *   orange, an optional input hollow, its name in a tooltip; an edge is dragged from an output to an
+ *   orange, an optional input hollow while no edge binds it, its name in a tooltip; an edge is dragged from an output to an
  *   input;
  * - **its tray,** its actions (§3, §5, `tray.ts`): up to two buttons for what the owner does to it
  *   most (its state's own, a view's Open, its plugin's quick actions), More (its panel), and its
@@ -86,6 +86,8 @@ export interface PluginNodeData extends Record<string, unknown> {
   /** The check's warnings (D89) on the node, and on each of its ports by name: they refuse nothing. */
   warnings?: string[];
   portWarnings?: Record<string, string[]>;
+  /** Its inputs an edge binds, by name: an optional input is hollow only while unbound. */
+  bound?: string[];
   /** A line more about some of its ports, by name: where its commands are served (D109). */
   portNotes?: Record<string, string>;
   /** A connector's in or out card; none for a node of one card. */
@@ -109,7 +111,7 @@ export const nodeHeight = (view: Pick<NodeView, 'inputs' | 'outputs'>): number =
 
 /**
  * A port (§6): a disc on the card's edge, in its tone's colour, an events port orange with a bolt,
- * an optional input hollow, the check's mark a ring around it. Its name and what it takes show in a
+ * an optional input hollow while no edge binds it, the check's mark a ring around it. Its name and what it takes show in a
  * tooltip on hover and on focus, and are its accessible name; the rest (its type, its help, where its
  * commands are served, the check's lines) under it.
  */
@@ -122,12 +124,17 @@ function Port(props: {
   problems: string[] | undefined;
   warnings: string[] | undefined;
   note?: string | undefined;
+  /** An edge binds it. */
+  bound?: boolean;
 }) {
   const { name, port, side, index, tone, problems = [], warnings = [], note } = props;
   const tip = useId();
   const top = HEAD_HEIGHT + PORT_ROW * index + PORT_ROW / 2;
   const optional = side === 'in' && port.optional;
   const need = side === 'in' ? inputNeed(tone, (k) => KIND_INFO[k].label) : port.label;
+  // Hollow only while unbound: wired, an optional input is drawn as any other (its tooltip still
+  // says it is optional).
+  const hollow = optional && props.bound !== true;
   const more = [
     ...(side === 'in' ? [`${port.label}${optional ? ', optional' : ''}`] : []),
     ...(port.help === undefined ? [] : [port.help]),
@@ -141,7 +148,7 @@ function Port(props: {
       id={name}
       type={side === 'in' ? 'target' : 'source'}
       position={side === 'in' ? Position.Left : Position.Right}
-      className={`port tone-${tone}${optional ? ' optional' : ''}${mark}`}
+      className={`port tone-${tone}${hollow ? ' optional' : ''}${mark}`}
       style={{ top, '--port': toneColour(tone) } as CSSProperties}
       tabIndex={0}
       aria-label={`${name}: ${need}`}
@@ -314,6 +321,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
     warnings = [],
     portWarnings = {},
     portNotes = {},
+    bound = [],
     side,
   } = data;
   const state = cardState(live, data.disabled === true, data.cleared === true);
@@ -409,6 +417,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
           problems={portProblems[name]}
           warnings={portWarnings[name]}
           note={portNotes[name]}
+          bound={bound.includes(name)}
         />
       ))}
       {outputs.map(([name, port], i) => (

@@ -21,15 +21,15 @@ the server that guards them.
   greyed), an input in the colour of the kind it needs (a chat-in or commands input a chat
   connector's, an attention input attention's, an interface input that names its plugin that
   plugin's kind, from the plugins offered; one by contract, and a connector's chat-out input, which
-  take any, grey), events orange with a bolt, an optional input hollow, the check's mark a ring
-  around it, its name and what it takes in a tooltip on hover and on focus, which is its accessible
-  name; each binding a wire in its source's colour (the check's, when it refuses or warns of it),
-  dashed when the input is optional; the legend shows these rules in samples. Each card is drawn as
-  docs/design/graph-editor.md says (docs/bot-os.md D179, D181): whole in its kind's colour family
-  (`kinds.ts`; the tokens in `styles.css`, from docs/design/tokens.css, a card setting `--k-*` from
-  its kind's), its first kind, a connector a chat one or an AI service, seven kinds in all
-  (attention, chat connector, AI service, parser, state, actor, view), any other grey; its band with
-  its kind's icon (or its plugin's own, its manifest's `icon`), its id, its plugin, its side, a
+  take any, grey), events orange with a bolt, an optional input hollow while no edge binds it, the
+  check's mark a ring around it, its name and what it takes in a tooltip on hover and on focus,
+  which is its accessible name; each binding a wire in its source's colour (the check's, when it
+  refuses or warns of it), solid but for a dry run; the legend shows these rules in samples. Each
+  card is drawn as docs/design/graph-editor.md says (docs/bot-os.md D179, D181): whole in its kind's
+  colour family (`kinds.ts`; the tokens in `styles.css`, from docs/design/tokens.css, a card setting
+  `--k-*` from its kind's), its first kind, a connector a chat one or an AI service, seven kinds in
+  all (attention, chat connector, AI service, parser, state, actor, view), any other grey; its band
+  with its kind's icon (or its plugin's own, its manifest's `icon`), its id, its plugin, its side, a
   model's coin and a pill for an exception only; a screen with one readout (`readout.ts`): its
   widget's while it runs, else its summary, else whom a connector is logged in as; its icon large as
   art (`Icon.tsx`, the set of docs/design/icons.json); its ports; and its tray (`tray.ts`): up to

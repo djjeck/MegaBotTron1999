@@ -1,7 +1,7 @@
 /**
  * The graph editor (P17, D55), the UI's home page and its main one: the instance's saved graph
  * (`GET /graph/file`) as a draft, drawn with React Flow, each plugin instance a node with its
- * ports, each binding an edge in its port type's colour (dashed when the input is optional), with a
+ * ports, each binding an edge in its source's colour, with a
  * rhombus at its midpoint that opens its panel (`PortEdge.tsx`), and on
  * each node its state (D64) and drift (`GET /status`, `GET /drift`).
  *
@@ -598,6 +598,10 @@ export function GraphPage({
         portProblems,
         warnings: warned.nodes.get(c.node) ?? [],
         portWarnings,
+        // Its inputs an edge binds: an optional one is drawn hollow only while none does.
+        bound: Object.keys(c.view.inputs).filter((p) =>
+          draft.edges.some((e) => e.to === `${c.node}.${p}`)
+        ),
         // Where its chat commands are served (D109), on its commands input.
         ...(c.view.inputs['commands']?.type === 'commands'
           ? { portNotes: { commands: servedNote(c.node, draft.edges) } }
@@ -803,20 +807,11 @@ export function GraphPage({
 
   // The edges as React Flow draws them, kept as they were selected.
   useEffect(() => {
-    const inputs = new Map(views.map((v) => [v.id, v.inputs]));
     const outputs = new Map(views.map((v) => [v.id, v.outputs]));
     const drawn = (draft?.edges ?? []).flatMap((e): PortEdgeType[] => {
       const ends = endsOf(e);
       if (ends === undefined) return [];
       const from = endOf(e.from);
-      const to = endOf(e.to);
-      // A chat-out edge is the sender's: dashed when its output is optional, whatever the
-      // connector's input, which takes any number (D60).
-      const input = to.port === undefined ? undefined : inputs.get(to.node)?.[to.port];
-      const optional =
-        input?.type === 'chat-out'
-          ? from.port !== undefined && outputs.get(from.node)?.[from.port]?.optional === true
-          : input?.optional === true;
       const problems = placed.edges.get(edgeKey(e)) ?? [];
       const warnings = warned.edges.get(edgeKey(e)) ?? [];
       // Its source's colour, its output's (D181), but for the check's refusal and warning.
@@ -834,12 +829,11 @@ export function GraphPage({
           ...(ends.sourceHandle === undefined ? {} : { sourceHandle: ends.sourceHandle }),
           target: ends.target,
           ...(ends.targetHandle === undefined ? {} : { targetHandle: ends.targetHandle }),
-          className: `${e.type ?? ''}${optional ? ' optional' : ''}${problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : ''}`,
+          className: `${e.type ?? ''}${problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : ''}`,
           style: {
             stroke: colour,
             strokeWidth: 2.5,
             strokeLinecap: 'round',
-            ...(optional ? { strokeDasharray: '6 4' } : {}),
           },
           data: {
             name: edgeKey(e),

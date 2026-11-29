@@ -278,8 +278,8 @@ export function Legend(props: {
       <span className="legend-item" title="events, both ways">
         <Sample tone="events" /> events
       </span>
-      <span className="legend-item" title="an optional input: hollow">
-        <Sample tone="chat" optional /> optional
+      <span className="legend-item" title="an optional input no edge binds yet: hollow">
+        <Sample tone="chat" optional /> optional, unwired
       </span>
       <span
         className="legend-item"

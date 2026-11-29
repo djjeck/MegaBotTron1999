@@ -1,6 +1,6 @@
 /**
- * One edge of the graph editor (D55): a curve from an output to an input in its port type's colour
- * (dashed when the input is optional), and at its midpoint a rhombus in the same colour, the
+ * One edge of the graph editor (D55): a curve from an output to an input in its source's colour
+ * (solid, but for a dry run), and at its midpoint a rhombus in the same colour, the
  * edge's handle. An edge carries configuration (a chat-in edge's reads, a chat-out edge's sends and
  * commands) that a line does not show; the rhombus says there is something to open. It is a button: a click, or
  * Enter or Space once focused, selects the edge (as a click on its line does) and so opens its

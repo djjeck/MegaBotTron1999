@@ -181,7 +181,9 @@ lists, the family of the node it acts on; in the toolbar, the UI's (the primary 
   §2.1) that plugin's kind; an `interface` input by contract (members only), and a connector's
   `chat-out` input, which take any sender, **grey**.
 - **Events are orange**, `--events`, with a white bolt, on both sides.
-- **An optional input** is hollow: the body's colour, a 3–4 px dashed rim in its colour.
+- **An optional input** is hollow while no edge binds it: the body's colour, a 3–4 px dashed rim in
+  its colour. Wired, it is drawn as any other, and its wire is solid; its tooltip says it is
+  optional.
 - **The check's mark on a port** (D89, D180): a 2.5 px ring in amber or red around its disc.
 - **Wires** take their source's colour (its output's), 2.5 px, round caps, so both ends of an edge
   share a colour. A dry run keeps D64's drawing: dashed, a hollow rhombus at its middle.
