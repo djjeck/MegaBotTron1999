@@ -317,7 +317,8 @@ const changeSchema = z
 
 const BASE = {
   id: COLLECTION,
-  kinds: ['stats'],
+  kinds: ['state'],
+  icon: 'table',
   description: 'Records of a schema its config gives, media included, edited in its panel',
   config: collectionConfig,
 } satisfies ManifestInput;

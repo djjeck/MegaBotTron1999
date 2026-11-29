@@ -253,9 +253,12 @@ describe('the nodes as the graph view shows them', () => {
     // The plugin alone, as the editor's palette offers it: its manifest's account, no node's.
     expect(describePlugin(actor)).not.toHaveProperty('account');
     expect(describePlugin(irc)).toMatchObject({ plugin: 'irc', account: 'irc:me' });
-    // A model connector says so (D117), for its `$` mark; the others say nothing of it.
+    // A model connector says so (D117), for its coin; the others say nothing of it.
     expect(describePlugin(irc)).not.toHaveProperty('model');
     expect(describePlugin({ ...irc, model: true })).toMatchObject({ model: true });
+    // The icon a plugin names for its nodes (D181); none, nothing.
+    expect(describePlugin(irc)).not.toHaveProperty('icon');
+    expect(describePlugin({ ...irc, icon: 'table' })).toMatchObject({ icon: 'table' });
     // A parser's bot commands and a player's checklist (D137), as declared; none, nothing.
     expect(describePlugin(irc)).not.toHaveProperty('botCommands');
     expect(describePlugin(irc)).not.toHaveProperty('botUsername');

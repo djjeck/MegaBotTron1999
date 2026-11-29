@@ -208,7 +208,7 @@ describe('a script node’s config', () => {
     expect(odd.events['odd.seen']?.description).toBeUndefined();
     expect(odd.events['odd.seen']?.safeParse({ when: new Date() }).success).toBe(true);
     const quiet = parseManifest(scriptManifest({ events: 'nonsense' }, 'quiet'));
-    expect(quiet.kinds).toEqual(['stats']);
+    expect(quiet.kinds).toEqual(['state']);
     expect(quiet.games.registers).toEqual([]);
   });
 

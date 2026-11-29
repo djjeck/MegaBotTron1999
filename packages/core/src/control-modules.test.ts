@@ -37,7 +37,7 @@ describe('the plugins available', () => {
         id: 'image-plugin',
         plugin: 'image-plugin',
         description: 'A test plugin',
-        kinds: ['stats'],
+        kinds: ['state'],
         // What the editor draws and forms a node of it with.
         inputs: {},
         outputs: { interface: { type: 'interface', optional: false } },
@@ -48,7 +48,7 @@ describe('the plugins available', () => {
       {
         id: 'dice-stats',
         description: 'Counts rolls',
-        kinds: ['stats'],
+        kinds: ['state'],
         module: 'dice',
       },
     ]);
@@ -95,7 +95,7 @@ describe('the control API’s modules', () => {
         expect.objectContaining({
           id: 'image-plugin',
           description: 'A test plugin',
-          kinds: ['stats'],
+          kinds: ['state'],
         }),
       ],
     ]);

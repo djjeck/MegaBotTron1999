@@ -201,6 +201,7 @@ export type ScriptConfig = z.output<typeof scriptConfig>;
 const BASE: ManifestInput = {
   id: SCRIPT,
   kinds: ['actor'],
+  icon: 'code',
   description: 'Runs TypeScript typed in the editor, on the ports its config declares',
   config: scriptConfig,
   audit: ['code'],
@@ -243,7 +244,7 @@ export function scriptManifest(
   const events = recordOf(config['events']);
   return {
     ...BASE,
-    kinds: Object.keys(outputs).length > 0 ? ['actor'] : ['stats'],
+    kinds: Object.keys(outputs).length > 0 ? ['actor'] : ['state'],
     inputs: recordOf(config['inputs']) as ManifestInput['inputs'],
     outputs: outputs as ManifestInput['outputs'],
     games: { registers: Object.keys(events).length > 0 ? [id] : [] },

@@ -105,7 +105,7 @@ describe('a script node exported as a plugin (D79)', () => {
     );
     expect(
       exportScript('bare', {}, { events: [], interfaces: [], outputs: [], own: [] }).plugin
-    ).toContain("kinds: ['stats']");
+    ).toContain("kinds: ['state']");
   });
 
   it('type-checks as the repository’s strict TypeScript does', () => {

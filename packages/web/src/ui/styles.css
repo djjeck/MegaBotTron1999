@@ -807,7 +807,7 @@ main.wide > .page {
   --kind-c: 0.1;
 }
 
-.plugin-node.kind-stats {
+.plugin-node.kind-state {
   --kind-h: 165;
   --kind-c: 0.1;
 }

@@ -189,7 +189,7 @@ export const greeter = definePlugin({
 });
 ```
 
-- **The manifest** declares its kinds (connector, parser, actor, stats, agent, simulator, view,
+- **The manifest** declares its kinds (connector, parser, actor, state, agent, simulator, view,
   attention: what the editor draws it as, its ports confirming it, docs/bot-os.md D179), its input
   ports and the chats it sends through (its `chat-out` outputs), the event types it registers (each
   schema's `.describe()` saying what it is), its configuration, settings and secrets as zod schemas,

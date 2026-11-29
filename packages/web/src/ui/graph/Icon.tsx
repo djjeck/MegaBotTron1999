@@ -21,7 +21,7 @@ const PATHS: Record<CardKind | CardSymbol, string[]> = {
   // Play: it acts.
   actor: ['M6 4l13 8-13 8z'],
   // Bars: a state kept.
-  stats: ['M3 20h18', 'M6 20v-8', 'M12 20V5', 'M18 20v-5'],
+  state: ['M3 20h18', 'M6 20v-8', 'M12 20V5', 'M18 20v-5'],
   // A spark: a decision.
   agent: ['M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z'],
   // A cube: a game played out.

@@ -53,7 +53,7 @@ const live = (state: PluginControl['state'], more: Partial<PluginControl> = {}):
 describe('a card’s kind (D179)', () => {
   it('is its first kind; a connector a chat one by its chat ports, else a service one', () => {
     expect(kindOf(ACTOR)).toBe('actor');
-    expect(kindOf({ ...ACTOR, kinds: ['stats', 'actor'] })).toBe('stats');
+    expect(kindOf({ ...ACTOR, kinds: ['state', 'actor'] })).toBe('state');
     expect(kindOf(CHAT)).toBe('chat');
     // Each of a chat connector's two cards, though each has one of its chat ports.
     expect(cardsOf(CHAT).map((c) => kindOf(c.view))).toEqual(['chat', 'chat']);

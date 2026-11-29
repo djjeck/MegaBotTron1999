@@ -275,7 +275,7 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
   return definePlugin({
     manifest: {
       id: spec.id,
-      kinds: ['stats'],
+      kinds: ['state'],
       description: spec.description,
       // The events it applied and refused since the last summary, for the owner (bot-os.md D92).
       summary: true,

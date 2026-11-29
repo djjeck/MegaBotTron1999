@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ManifestError, parseManifest } from './manifest.ts';
 
-const base = { id: 'test-plugin', kinds: ['stats'], description: 'a test' };
+const base = { id: 'test-plugin', kinds: ['state'], description: 'a test' };
 
 describe('parseManifest', () => {
   it('fills in the defaults', () => {
@@ -182,6 +182,22 @@ describe('parseManifest', () => {
     expect(parseManifest({ ...base, kinds: ['attention'], outputs }).kinds).toEqual(['attention']);
     expect(() => parseManifest({ ...base, kinds: ['attention'] })).toThrow(
       'outputs: an attention declares an attention output (D179)'
+    );
+  });
+
+  it('reads the old kind stats as state (D181), each kind once', () => {
+    expect(parseManifest({ ...base, kinds: ['stats'] }).kinds).toEqual(['state']);
+    expect(parseManifest({ ...base, kinds: ['actor', 'stats', 'state'] }).kinds).toEqual([
+      'actor',
+      'state',
+    ]);
+  });
+
+  it('names the icon its nodes are drawn with, as the editor names one (D181)', () => {
+    expect(parseManifest({ ...base, icon: 'table' }).icon).toBe('table');
+    expect(parseManifest(base)).not.toHaveProperty('icon');
+    expect(() => parseManifest({ ...base, icon: 'A table' })).toThrow(
+      'icon: expected an icon name, as table'
     );
   });
 

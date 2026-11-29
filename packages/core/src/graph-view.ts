@@ -312,6 +312,8 @@ export interface PluginView {
   plugin: string;
   description: string;
   kinds: string[];
+  /** The icon its nodes are drawn with, one of the editor's (D181); none: its kind's. */
+  icon?: string;
   /**
    * A connector's account: its manifest's on a plugin (the programmatic wiring's), its node's on a
    * node (`nodeAccount`: the one the graph names, else `<network>:<node id>`, D119).
@@ -330,7 +332,7 @@ export interface PluginView {
   secrets: string[];
   /** It logs in from its node (D116, D118): its credentials in its store. */
   login?: boolean;
-  /** A connector to a model, which bills by the call (D117): its node is marked with a `$`. */
+  /** A connector to a model, which bills by the call (D117): its node is marked with a coin. */
   model?: boolean;
   configSecrets: string[];
   /** The keys of its config whose values are never shown back (D124): written, said set or not. */
@@ -501,6 +503,7 @@ export function describePlugin(m: Manifest): PluginView {
     plugin: m.id,
     description: m.description,
     kinds: [...m.kinds],
+    ...(m.icon === undefined ? {} : { icon: m.icon }),
     ...(m.account === undefined ? {} : { account: m.account, network: networkOf(m.account) }),
     ...(m.config === undefined ? {} : { configSchema: jsonSchema(m.config) }),
     ...(m.settings === undefined ? {} : { settingsSchema: jsonSchema(m.settings) }),

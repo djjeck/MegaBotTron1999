@@ -882,10 +882,12 @@ export class Core {
   /**
    * Whether a node's sends to a chat wait for an answer, for the send-queue watchdog (D93): it acts
    * (as drift pauses only what acts, P5), and a node up that registers events reads that chat on the
-   * account (a chat-in edge naming it, without case, or every chat): an answer can be heard.
+   * account (a chat-in edge naming it, without case, or every chat): an answer can be heard. A node
+   * that hears the owner's notices sends them to the owner, and waits for none (D181).
    */
   private awaitsAnswers(plugin: string, account: string, chat: string): boolean {
-    if (this.entries.get(plugin)?.manifest.kinds.includes('actor') !== true) return false;
+    const m = this.entries.get(plugin)?.manifest;
+    if (m?.kinds.includes('actor') !== true || m.notices) return false;
     return this.chatReaders(account, chat).some((e) => e.node.manifest.games.registers.length > 0);
   }
 

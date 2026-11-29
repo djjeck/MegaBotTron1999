@@ -80,7 +80,7 @@ export const plugins: Plugin[] = [
   definePlugin({
     manifest: {
       id: ${JSON.stringify(id)},
-      kinds: [${sends ? "'actor'" : "'stats'"}],
+      kinds: [${sends ? "'actor'" : "'state'"}],
       description: ${JSON.stringify(`Exported from the script node ${id}`)},
       inputs: ${literal(ports.inputs, '      ')},
       outputs: ${literal(ports.outputs, '      ')},

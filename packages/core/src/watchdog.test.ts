@@ -45,14 +45,15 @@ const parser = definePlugin({
   },
 });
 
-/** A sender: `kind` says whether it acts. */
-const sender = (id: string, kind: 'actor' | 'stats') =>
+/** A sender: `kind` says whether it acts; `notices`, that it tells the owner (D181). */
+const sender = (id: string, kind: 'actor' | 'state', notices = false) =>
   definePlugin({
     manifest: {
       id,
       kinds: [kind],
       description: 'sends',
       outputs: { chat: { type: 'chat-out' } },
+      notices,
     },
     create: keep,
   });
@@ -86,6 +87,7 @@ const graph: GraphInput = {
     { id: 'parser', plugin: 'parser' },
     { id: 'actor', plugin: 'actor' },
     { id: 'notifier', plugin: 'notifier' },
+    { id: 'herald', plugin: 'herald' },
     { id: 'follower', plugin: 'follower' },
     { id: 'watcher', plugin: 'watcher' },
   ],
@@ -93,6 +95,7 @@ const graph: GraphInput = {
     { from: 'tg.chat', to: 'parser.chat', type: 'chat-in', reads: ['#lobby'] },
     { from: 'actor.chat', to: 'tg.chat', type: 'chat-out', sends: ['#LOBBY', '#quiet'] },
     { from: 'notifier.chat', to: 'tg.chat', type: 'chat-out', sends: ['#lobby'] },
+    { from: 'herald.chat', to: 'tg.chat', type: 'chat-out', sends: ['#lobby'] },
     { from: 'actor.interface', to: 'follower.actor' },
   ],
 };
@@ -106,7 +109,8 @@ function instance(heard: Notice[]) {
     fakeConnectorPlugin('tg', account),
     parser,
     sender('actor', 'actor'),
-    sender('notifier', 'stats'),
+    sender('notifier', 'state'),
+    sender('herald', 'actor', true),
     follower,
     watcher(heard)
   );
@@ -142,9 +146,11 @@ describe('the send-queue watchdog in the core (D93)', () => {
     });
     ctx('parser').bus.publish('quest.answer', { text: 'on its own' });
     expect(lobby().outcome).toBe('sent');
-    // Not watched: a node that does not act, and a chat no parser reads.
+    // Not watched: a node that does not act, an actor that tells the owner (owner-notice, D181),
+    // and a chat no parser reads.
     for (let i = 0; i < 5; i++) {
       expect(ctx('notifier').outbox('chat').send('#lobby', '/inventory').outcome).toBe('sent');
+      expect(ctx('herald').outbox('chat').send('#lobby', '/inventory').outcome).toBe('sent');
       expect(out.send('#quiet', '/inventory').outcome).toBe('sent');
     }
     clock.advance(60_000);

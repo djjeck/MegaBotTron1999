@@ -30,7 +30,8 @@ export const KINDS = [
   'connector',
   'parser',
   'actor',
-  'stats',
+  // A game's state, a collection, a script with no sends: the graph's data (`stats` until D181).
+  'state',
   'agent',
   'simulator',
   'view',
@@ -38,6 +39,9 @@ export const KINDS = [
   'attention',
 ] as const;
 export type Kind = (typeof KINDS)[number];
+
+/** An icon's name, as the editor names its icons (`table`, bot-os.md D181). */
+const ICON_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 
 /** A plugin's id: lower-case words and dashes; `core` is the core's. */
 export const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
@@ -135,8 +139,20 @@ export const manifestSchema = z
      * one of the image's own. Still accepted, so that a module that declares it loads.
      */
     version: z.string().optional(),
-    kinds: z.array(z.enum(KINDS)).min(1),
+    /**
+     * Its kinds (bot-os.md D179). `stats`, the old name of `state`, is read as it when the manifest
+     * loads (D181), so that a module that declares it keeps loading.
+     */
+    kinds: z
+      .array(z.enum([...KINDS, 'stats']))
+      .min(1)
+      .transform((kinds) => [...new Set(kinds.map((k): Kind => (k === 'stats' ? 'state' : k)))]),
     description: z.string().min(1),
+    /**
+     * The icon the editor draws its nodes with, in their kind's colour (bot-os.md D181): one of the
+     * editor's names (`table`); a name it does not know, its kind's icon.
+     */
+    icon: z.string().regex(ICON_NAME, 'expected an icon name, as table').optional(),
     /**
      * An archive (bot-os.md D32): kept in the repository, built and tested, but refused in every
      * instance's graph; only a run that says `allowArchived` (a test, the dev kit, a manual-test
@@ -198,7 +214,7 @@ export const manifestSchema = z
     login: z.boolean().default(false),
     /**
      * A connector to a model that bills by the call (docs/bot-os-api.md §4.5, bot-os.md D117): it
-     * spends money, so the editor marks its node with a `$`, and it logs each call with its cost.
+     * spends money, so the editor marks its node with a coin, and it logs each call with its cost.
      */
     model: z.boolean().default(false),
     /**
