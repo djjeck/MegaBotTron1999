@@ -2,10 +2,12 @@
 
 ## Project Vision
 
-Issue #88: a node's kind is declared in its manifest, drawn on its card by an icon and a tint, and
-the common actions are on the card, so the graph shows its architecture at a glance (D111). It is
-the first step of the UI's design overhaul, done one surface at a time: each part is redesigned as
-it is touched, with no up-front pass. Lanes drawn as nodes of their own are #92, not this plan.
+Issue #88: a node's kind is declared in its manifest, drawn on its card, and the common actions are
+on the card, so the graph shows its architecture at a glance (D111). It is the first step of the
+UI's design overhaul. Since D181, the target is docs/design/graph-editor.md, built in its six phases
+(its §12, each phase's "done when" its acceptance); the owner reviews after its second phase and
+decides whether to go on or to iterate on the design first. Its phases 5 (lanes) and 6 (the chrome:
+the legend as the filter) cover #92's lanes and this plan's old legend and filter.
 
 ---
 
@@ -16,66 +18,44 @@ person with no player (D179).
 
 ---
 
-## Phase 2: Kinds drawn
+## Phase 2: Kinds drawn ✅
 
-**Status**: 🔄 In Progress
-
-**Goal**: Each card shows its kind by an icon and a tint, with a legend and a filter on the map.
-
-### 2.1 A card's kind, drawn ✅
-
-An icon and a tint per kind, the card's symbols in one SVG set, only exceptions badged, the check's
-marks ringed apart from a stop (D180).
-
-### 2.2 The legend and the filter ⬜
-
-**Goal**: A legend of the kinds, toggled on the map, and a filter by kind.
-
-**Tasks**:
-
-- ⬜ The legend, beside the ports' legend
-- ⬜ A filter by kind: the other cards dimmed
-
-**Acceptance Criteria**:
-
-- `npm run validate` passes
+An icon and a tint per kind, only exceptions badged (D180); then D181's design phases 1 and 2: the
+card in its kind's colour with a screen and its art, `stats` renamed `state`, a manifest's `icon`;
+ports as discs coloured by kind, wires in their source's colour.
 
 ---
 
-## Phase 3: Quick actions on the card
+## Phase 3: D181's remaining phases
 
-**Status**: ⬜ Not Started
+**Status**: ⬜ Not Started, waiting for the owner's review of phases 1 and 2
 
-**Goal**: The common actions are on the card, from core controls and declared `quick` actions.
+**Goal**: The rest of docs/design/graph-editor.md §12, a phase at a time.
 
-### 3.1 The core's actions on the card ⬜
-
-**Goal**: Enable or disable and Clear stop on every node, and each kind's own: a view's Open and
-link, a connector's login or "as", a parser's drift, an actor's dry runs, a service connector's
-cost.
+### 3.1 Actions on the card (D181 phase 3) ⬜
 
 **Tasks**:
 
-- ⬜ A row of actions on the card, within its fixed height
-- ⬜ A draft change (applied by Apply) and a live call drawn apart
+- ⬜ The tray: the state's actions, a view's Open, More, the switch as a draft change
+- ⬜ `quickActions` in the manifest, checked at load (declared, no required input, at most two)
+- ⬜ `attention`'s `sitNow` action, Wake now on its card
 
-**Acceptance Criteria**:
+**Acceptance Criteria**: Wake now on an attention node calls its `sitNow` action, and the switch
+shows pending until Apply; `npm run validate` passes.
 
-- `npm run validate` passes
+### 3.2 Zoom (D181 phase 4) ⬜
 
-### 3.2 Declared `quick` actions ⬜
+**Acceptance Criteria**: the compact and icon tiers drawn on React Flow's zoom, with the badge and
+the chip; `npm run validate` passes.
 
-**Goal**: A plugin names up to two of its `interface.actions` `quick`; `attention` gets Wake now and
-Skip the next sitting.
+### 3.3 Lanes (D181 phase 5, #92) ⬜
 
-**Tasks**:
+**Acceptance Criteria**: collapse and open, the collapsed card, the zoomed-out tile, drill-in with
+stubs and the breadcrumb; `npm run validate` passes.
 
-- ⬜ `quick` on an action; the manifest check refuses a third
-- ⬜ `attention`'s two actions, and `quick` on them
-- ⬜ The decision, `docs/bot-os-api.md`
+### 3.4 Chrome (D181 phase 6) ⬜
 
-**Acceptance Criteria**:
-
-- `npm run validate` passes
+**Acceptance Criteria**: the toolbar's groups, Find, the legend as the filter, the fading, the
+minimap gone; `npm run validate` passes.
 
 ---
