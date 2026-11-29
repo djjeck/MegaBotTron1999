@@ -191,6 +191,17 @@ export interface TurnParserInterface {
 /** The members of the contract, as an input names them. */
 export const TURN_PARSER_MEMBERS = ['actions.sent'];
 
+/** A send a parser is told of (`actions.sent`): its chat, its message's id, when, its command. */
+export const sentSchema = z.object({
+  chat: z.string(),
+  id: z.string().optional(),
+  t: z.number(),
+  command: z.string().optional(),
+});
+
+/** The contract's schemas (bot-os.md D183), as an input carries them: what it sends a parser. */
+export const TURN_PARSER_CONTRACT = { 'actions.sent': { input: sentSchema } };
+
 /** How long after a send the first message of the bot in private still answers it. */
 export const ANSWER_WINDOW_MS = 2 * 60_000;
 /** How many of the owner's sends are kept, to match replies to. */
@@ -437,12 +448,7 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
         actions: {
           sent: {
             help: "A command sent by a player (its own, or another's of its account), whose answer it matches: a turn when it names none; counted only if it reaches its bot",
-            input: z.object({
-              chat: z.string(),
-              id: z.string().optional(),
-              t: z.number(),
-              command: z.string().optional(),
-            }),
+            input: sentSchema,
           },
         },
       },

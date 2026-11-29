@@ -682,6 +682,9 @@ export function bindProblem(output: PortView, input: PortView): string | undefin
   // The kind it needs (D183), as the core compares it.
   if (input.kind !== undefined && output.kinds !== undefined && !output.kinds.includes(input.kind))
     return `${output.plugin ?? output.label} is not ${/^[aeiou]/u.test(input.kind) ? 'an' : 'a'} ${input.kind}: ${no}`;
+  // Its contract (D183): the core's verdict on each plugin offered, which the editor cannot make.
+  const refused = output.plugin === undefined ? undefined : input.refuses?.[output.plugin];
+  if (refused !== undefined) return refused;
   const missing = input.members.filter((m) => !output.members.includes(m));
   return missing.length === 0
     ? undefined

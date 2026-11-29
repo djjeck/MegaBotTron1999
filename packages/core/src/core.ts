@@ -734,11 +734,22 @@ export class Core {
    * (the load says why).
    */
   available(): AvailablePlugin[] {
+    const offered = this.offered();
+    return this.plugins.flatMap((p) => {
+      const m = offered.find((o) => o.id === p.manifest.id);
+      if (m === undefined) return [];
+      const module = this.origins.get(p)?.module;
+      return [
+        { id: m.id, ...describePlugin(m, offered), ...(module === undefined ? {} : { module }) },
+      ];
+    });
+  }
+
+  /** The manifests of the plugins offered, each that reads (the load says why one does not). */
+  private offered(): Manifest[] {
     return this.plugins.flatMap((p) => {
       try {
-        const m = parseManifest(p.manifest);
-        const module = this.origins.get(p)?.module;
-        return [{ id: m.id, ...describePlugin(m), ...(module === undefined ? {} : { module }) }];
+        return [parseManifest(p.manifest)];
       } catch {
         return [];
       }
@@ -1694,6 +1705,7 @@ export class Core {
         ? (raw['nodes'] as unknown[])
         : ([] as unknown[]);
     const out: Record<string, Record<string, PortView>> = {};
+    const offered = this.offered();
     for (const n of nodes) {
       if (!isObject(n) || typeof n['id'] !== 'string' || typeof n['plugin'] !== 'string') continue;
       const plugin = this.plugins.find((p) => p.manifest.id === n['plugin']);
@@ -1707,7 +1719,7 @@ export class Core {
       const config = isObject(n['config']) ? n['config'] : undefined;
       const manifest =
         base.node === undefined ? base : nodeManifest(base, n['id'], config).manifest;
-      out[n['id']] = describeInputs(manifest, nodeInputs(manifest, config).ports);
+      out[n['id']] = describeInputs(manifest, nodeInputs(manifest, config).ports, offered);
     }
     return out;
   }

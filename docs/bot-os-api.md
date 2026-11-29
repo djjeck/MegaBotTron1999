@@ -473,7 +473,7 @@ hears a namespace's events only through a port an edge binds.
 | `chat-in`   | `chat`: a connector's account, of its network (derived)                                                                         | `{ type: 'chat-in', network?, when?, sameAs? }` (declared); its edge carries the chats it `reads` and its `senders`                                                                                                      |
 | `chat-out`  | `{ type: 'chat-out', network?, many?, owner?, single?, photos? }` (declared in `outputs`); its edge carries what it `sends`     | `chat`: a connector's account (derived), bound to any number of senders; their edges carry the chats sent to and `commands`                                                                                              |
 | `events`    | `events` (`<ns>-events` with more than one): each namespace it registers (derived)                                              | `{ type: 'events', namespace, types? }`, bound to any number of instances; it hears only theirs; `namespace` may be `{ config: key }`, or `{ edge: true }`: its one edge's (below, D156); `types`, those it needs (D183) |
-| `interface` | `interface`: its declared reads and actions (every plugin has one, derived)                                                     | `{ type: 'interface', plugin, members, kind? }`; none for a plugin it only needs started first; no `plugin`: a contract, of a node of its `kind` (D183)                                                                  |
+| `interface` | `interface`: its declared reads and actions (every plugin has one, derived)                                                     | `{ type: 'interface', plugin, members, kind? }`; none for a plugin it only needs started first; no `plugin`: a contract, of a node of its `kind`, its members' schemas its `contract` (D183)                             |
 | `commands`  | `{ type: 'commands' }` (declared in `outputs`, a connector's alone, of its account's network); its edges carry what each serves | `commands`: a plugin's chat commands (derived from `interface.commands`), bound to any number of connectors; each edge carries `serves`, `chats`, `privateChats`, `senders`, `dryRun`                                    |
 | `attention` | `{ type: 'attention' }` (declared in `outputs`): a simulated person's attention, bound to any number of players                 | `{ type: 'attention', bind? }` (declared): the person whose sittings it plays in, one edge; it carries nothing                                                                                                           |
 
@@ -587,6 +587,35 @@ kinds, bot-os.md D183): only an interface of a plugin of that kind binds it
 and the editor draws it in that kind's colour and wires it only to a node of that kind. An input may
 name its kind alone (`interface of an attention`), a node it needs of that kind, whatever its
 plugin. A view node's config inputs take one too (`inputs.<port>.kind`).
+
+**A contract may carry its members' schemas** (`contract`, bot-os.md D183): by member
+(`state.<read>`, `actions.<action>`), the zod schemas of what it sends (`input`) and of what it
+expects back (`output`); its members are among the input's. Only an interface whose members fit
+binds it: what the contract sends must be taken by the member's `input`, and what the member gives
+must fit what the contract expects. The core compares them as JSON Schemas, structurally (types,
+literals and enums, an object's required keys and properties, an array's items, a record's values, a
+union's branches), and refuses only what surely does not fit, saying where
+(`ledger does not fit its contract: state.bot: its output is a number, not string`); what it cannot
+judge (a reference, an intersection, a schema of any value) fits. A member that leaves a side unsaid
+fits on that side. The editor, which cannot compare schemas, takes the core's verdict: an input's
+view carries `refuses`, the plugins offered whose interface does not fit it, with why
+(`GET /available`, `POST /graph/check`'s `inputs`); a plugin whose ports its node's config declares
+is not judged there. The `player`'s `state` carries the readiness contract (`READINESS_CONTRACT`), a
+state's `parser` the parser's (`TURN_PARSER_CONTRACT`), the same schemas the plugins that offer them
+declare.
+
+```ts
+inputs: {
+  state: {
+    type: 'interface',
+    kind: 'state',
+    contract: {
+      'state.bot': { output: z.string() },
+      'actions.sent': { input: z.object({ chat: z.string(), t: z.number() }) },
+    },
+  },
+},
+```
 
 **An events input whose namespace its node's config names** (bot-os.md D57): a plugin that learns
 what it listens to from its node's config (the `reactor`, §5) declares

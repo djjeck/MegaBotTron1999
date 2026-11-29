@@ -93,7 +93,12 @@ import {
   type PlayerSend,
   widestReach,
 } from '#src/chat-group.ts';
-import { type Readiness, READINESS_MEMBERS, type ReadinessInterface } from '#src/readiness.ts';
+import {
+  type Readiness,
+  READINESS_CONTRACT,
+  READINESS_MEMBERS,
+  type ReadinessInterface,
+} from '#src/readiness.ts';
 import { ANSWER_WINDOW_MS, commandOf } from '#src/turn-parser.ts';
 
 export const PLAYER = 'player';
@@ -334,6 +339,7 @@ export function playerPlugin(): Plugin {
           type: 'interface',
           kind: 'state',
           members: PLAYER_STATE_MEMBERS,
+          contract: READINESS_CONTRACT,
           help: "Its bot's readiness state: each command's readiness (the owner's plays by hand too), its commands, and the sends it tells it of, for its parser",
         },
         attention: {

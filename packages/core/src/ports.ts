@@ -21,7 +21,8 @@
  * - `interface`: a plugin's declared interface (§2): its reads and actions; an input names the
  *   members it uses, none for a plugin it only needs started first. An input that names no plugin
  *   is a contract: any interface that declares its members binds it, of a node of the kind it
- *   names (`kind`, bot-os.md D183) when it names one.
+ *   names (`kind`, bot-os.md D183) when it names one, whose members' schemas fit its `contract`
+ *   when it carries one.
  * - `commands`: a plugin's chat commands (§2 `interface.commands`, bot-os.md D109), served by a
  *   connector that answers them in its chats (a `telegram-bot`, its chat surface). The connector's
  *   output, declared (`{ type: 'commands' }`); the plugin's input, derived from its manifest's
@@ -37,6 +38,7 @@
  * Nothing in here knows of any game or any network.
  */
 import { z } from 'zod';
+import { type MemberSchemas, memberUnfit } from './schema-fit.ts';
 
 /**
  * The kinds of node (bot-os.md D179), as a manifest declares them and an interface input names the
@@ -126,8 +128,11 @@ export const PORT_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 /** A network, the part of an account before the colon (`irc`, `telegram-bot`). */
 export const NETWORK = /^[a-z][a-z0-9-]*$/u;
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+/** A member of an interface, as an input names it: `state.<read>` or `actions.<action>`. */
+const MEMBER = /^(?:state|actions)\.[A-Za-z_$][\w$]*$/u;
+const zodSchema = z.custom<z.ZodType>((v) => v instanceof z.ZodType, 'expected a zod schema');
 /** An event type, `<namespace>.<name>` (as the manifest's `EVENT_TYPE`). */
-const EVENT_TYPE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*.[a-z][A-Za-z0-9]*$/u;
+const EVENT_TYPE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][A-Za-z0-9]*$/u;
 
 const chats = z.array(z.string().min(1));
 
@@ -256,6 +261,18 @@ export const inputSchema = z.discriminatedUnion('type', [
        * it, and the editor draws it in that kind's colour. A contract's way to say what it takes.
        */
       kind: z.enum(KINDS).optional(),
+      /**
+       * Its contract (bot-os.md D183): the schemas of the members it uses, by member, each its
+       * `input` (what it sends: an action's, a read's) and `output` (what it expects back), as zod
+       * schemas. Only an interface whose members' schemas fit them binds it: what it sends taken by
+       * the member, what the member gives fitting what it expects. Its members are among `members`.
+       */
+      contract: z
+        .record(
+          z.string().regex(MEMBER, 'expected state.<read> or actions.<action>'),
+          z.strictObject({ input: zodSchema.optional(), output: zodSchema.optional() })
+        )
+        .optional(),
       ...common,
       /** By default, the node whose id is the plugin's; a contract has no default. */
       bind: z.strictObject({ node: z.string().regex(ID) }).optional(),
@@ -414,6 +431,8 @@ export type OutputPort =
       members: string[];
       /** Its plugin's kinds (D179), which an input's `kind` names one of (D183). */
       kinds?: Kind[];
+      /** Its members' schemas (D183), for a contract to compare; not drawn. */
+      schemas?: Record<string, MemberSchemas>;
     };
 
 /**
@@ -475,10 +494,27 @@ export function mismatch(input: InputPort, output: OutputPort): string | undefin
   // The kind it needs (D183): an interface of a plugin of another kind does not bind it.
   if (input.kind !== undefined && output.kinds !== undefined && !output.kinds.includes(input.kind))
     return `${output.plugin} is not ${/^[aeiou]/u.test(input.kind) ? 'an' : 'a'} ${input.kind}: ${no}`;
-  const missing = input.members.filter((m) => !output.members.includes(m));
-  return missing.length === 0
-    ? undefined
-    : `${output.plugin} does not declare ${missing.join(', ')}`;
+  const members = [...new Set([...input.members, ...Object.keys(input.contract ?? {})])];
+  const missing = members.filter((m) => !output.members.includes(m));
+  if (missing.length > 0) return `${output.plugin} does not declare ${missing.join(', ')}`;
+  return contractUnfit(input, output);
+}
+
+/**
+ * Why an interface does not fit an interface input's contract (D183), its members' schemas as the
+ * contract expects them, or undefined (no contract, or a member not offered, which `mismatch`
+ * says).
+ */
+export function contractUnfit(
+  input: Extract<InputPort, { type: 'interface' }>,
+  output: Extract<OutputPort, { type: 'interface' }>
+): string | undefined {
+  for (const [member, expected] of Object.entries(input.contract ?? {})) {
+    const offered = output.schemas?.[member];
+    const why = offered === undefined ? undefined : memberUnfit(member, offered, expected);
+    if (why !== undefined) return `${output.plugin} does not fit its contract: ${why}`;
+  }
+  return undefined;
 }
 
 /**

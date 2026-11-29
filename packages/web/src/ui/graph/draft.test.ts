@@ -778,6 +778,20 @@ describe('an edge dragged (#4)', () => {
     expect(bindProblem(face, port({ type: 'interface', plugin: 'cards', members: [] }))).toBe(
       'interface port cannot bind interface port'
     );
+    // Its contract (D183): the core's verdict, by plugin.
+    const contract = port({
+      type: 'interface',
+      members: [],
+      refuses: {
+        ledger: 'ledger does not fit its contract: state.bot: its output is a number, not string',
+      },
+    });
+    expect(bindProblem(port({ type: 'interface', plugin: 'ledger', members: [] }), contract)).toBe(
+      'ledger does not fit its contract: state.bot: its output is a number, not string'
+    );
+    expect(
+      bindProblem(port({ type: 'interface', plugin: 'other', members: [] }), contract)
+    ).toBeUndefined();
     // The kind it needs (D183): a node of another kind does not bind it.
     const ofState = port({ type: 'interface', kind: 'state', members: [], label: 'a state' });
     expect(

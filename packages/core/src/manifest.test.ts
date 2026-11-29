@@ -85,6 +85,8 @@ describe('parseManifest', () => {
         plugin: 'test-plugin',
         kinds: ['connector', 'actor'],
         members: ['state.s', 'actions.a'],
+        // Its members' schemas, for a contract (D183).
+        schemas: { 'state.s': expect.any(Object), 'actions.a': expect.any(Object) },
       },
     });
     expect(() =>

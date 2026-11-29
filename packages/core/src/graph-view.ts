@@ -29,6 +29,7 @@ const hideConfig = (
     Object.entries(config).map(([k, v]) => [k, keys.includes(k) ? { ...HIDDEN } : v])
   );
 import {
+  contractUnfit,
   describePort,
   type InputPort,
   type ManifestInputPort,
@@ -273,6 +274,12 @@ export type PortView = (
       members: string[];
       /** An input's: the kind of node it needs (D183). */
       kind?: Kind;
+      /**
+       * An input's with a contract (D183): the plugins offered whose interface surely does not fit
+       * it, with why, for the editor, which cannot compare schemas; a plugin whose ports its node's
+       * config declares is not judged here, its node's interface not being its plugin's.
+       */
+      refuses?: Record<string, string>;
       /** An output's: its plugin's kinds (D179). */
       kinds?: Kind[];
     }
@@ -404,7 +411,8 @@ export const jsonSchema = (schema: z.ZodType): JsonSchema =>
 
 function inputView(
   p: ManifestInputPort | InputPort,
-  declared: ManifestInputPort = p as ManifestInputPort
+  declared: ManifestInputPort = p as ManifestInputPort,
+  offered: readonly Manifest[] = []
 ): PortView {
   const base = {
     label: describePort(p),
@@ -441,8 +449,25 @@ function inputView(
     ...(p.plugin === undefined ? {} : { plugin: p.plugin }),
     members: [...p.members],
     ...(p.kind === undefined ? {} : { kind: p.kind }),
+    ...refusals(p, offered),
     ...base,
   };
+}
+
+/** The plugins among `offered` whose interface does not fit an input's contract (D183), with why. */
+function refusals(
+  p: Extract<InputPort, { type: 'interface' }>,
+  offered: readonly Manifest[]
+): { refuses?: Record<string, string> } {
+  if (p.contract === undefined) return {};
+  const refuses: Record<string, string> = {};
+  for (const m of offered) {
+    const out = m.outputs['interface'];
+    if (m.node !== undefined || out?.type !== 'interface') continue;
+    const why = contractUnfit(p, out);
+    if (why !== undefined) refuses[m.id] = why;
+  }
+  return Object.keys(refuses).length === 0 ? {} : { refuses };
 }
 
 /** The event types of `events` in `namespace`, in order, each with its description. */
@@ -484,6 +509,11 @@ function outputView(p: OutputPort, events: Manifest['events']): PortView {
       optional: false,
       ...(p.help === undefined ? {} : { help: p.help }),
     };
+  if (p.type === 'interface') {
+    // Its members' schemas are the check's (D183), drawn in the node's interface, not here.
+    const { schemas: _, ...port } = p;
+    return { ...structuredClone(port), label: describePort(p), optional: false };
+  }
   if (p.type !== 'chat-out')
     return { ...structuredClone(p), label: describePort(p), optional: false };
   return {
@@ -511,7 +541,11 @@ function outputView(p: OutputPort, events: Manifest['events']): PortView {
  * A plugin as the editor shows it: its manifest's ports, interface, secrets and event types, and
  * the JSON Schemas of its config and settings, for the forms (P11).
  */
-export function describePlugin(m: Manifest): PluginView {
+export function describePlugin(
+  m: Manifest,
+  /** The plugins offered, for a contract's refusals (D183). */
+  offered: readonly Manifest[] = []
+): PluginView {
   const i = m.interface;
   return {
     plugin: m.id,
@@ -530,7 +564,9 @@ export function describePlugin(m: Manifest): PluginView {
     ...(m.account === undefined ? {} : { account: m.account, network: networkOf(m.account) }),
     ...(m.config === undefined ? {} : { configSchema: jsonSchema(m.config) }),
     ...(m.settings === undefined ? {} : { settingsSchema: jsonSchema(m.settings) }),
-    inputs: Object.fromEntries(Object.entries(m.inputs).map(([k, p]) => [k, inputView(p)])),
+    inputs: Object.fromEntries(
+      Object.entries(m.inputs).map(([k, p]) => [k, inputView(p, p, offered)])
+    ),
     outputs: Object.fromEntries(
       Object.entries(m.outputs).map(([k, p]) => [k, outputView(p, m.events)])
     ),
@@ -580,10 +616,12 @@ export function describePlugin(m: Manifest): PluginView {
  */
 export function describeInputs(
   m: Manifest,
-  ports: Readonly<Record<string, InputPort>>
+  ports: Readonly<Record<string, InputPort>>,
+  /** The plugins offered, for a contract's refusals (D183). */
+  offered: readonly Manifest[] = []
 ): Record<string, PortView> {
   return Object.fromEntries(
-    Object.entries(ports).map(([k, p]) => [k, inputView(p, m.inputs[k] ?? p)])
+    Object.entries(ports).map(([k, p]) => [k, inputView(p, m.inputs[k] ?? p, offered)])
   );
 }
 

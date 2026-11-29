@@ -53,6 +53,7 @@ describe("an interface input's kind (D183)", () => {
       plugin: 'store',
       kinds: ['state'],
       members: ['state.ready'],
+      schemas: { 'state.ready': { output: expect.any(z.ZodType) } },
     });
     expect(mismatch(input, store)).toBeUndefined();
     expect(mismatch(input, ms.get('script')?.outputs['interface'] as OutputPort)).toBe(
@@ -173,5 +174,98 @@ describe("an events input's types (D183)", () => {
         inputs: { events: { type: 'events', namespace: 'game', types: ['turn'] } },
       })
     ).toThrow(/inputs.events/u);
+  });
+});
+
+describe("an interface input's contract (D183)", () => {
+  const bot = z.string();
+  const sent = z.object({ chat: z.string(), t: z.number() });
+  /** A state offering `state.bot` and `actions.sent`, of the schemas given. */
+  const state = (id: string, botOut: z.ZodType, sentIn: z.ZodType): ManifestInput => ({
+    id,
+    kinds: ['state'],
+    description: id,
+    interface: {
+      state: { bot: { help: 'its bot', output: botOut } },
+      actions: { sent: { help: 'a send', input: sentIn } },
+    },
+  });
+  const player: ManifestInput = {
+    id: 'player',
+    kinds: ['actor'],
+    description: 'plays',
+    inputs: {
+      state: {
+        type: 'interface',
+        kind: 'state',
+        contract: { 'state.bot': { output: bot }, 'actions.sent': { input: sent } },
+      },
+    },
+  };
+
+  it('binds an interface whose members fit it, and says why one does not', () => {
+    const ms = manifests(
+      player,
+      // It takes less than the player sends, and gives what it expects: it fits.
+      state('fits', z.string(), z.object({ chat: z.string() })),
+      state('numbered', z.number(), sent),
+      state('wanting', z.string(), z.object({ chat: z.string(), id: z.string() }))
+    );
+    const input = ms.get('player')?.inputs['state'] as InputPort;
+    // Its contract's members are its members.
+    expect(input).toMatchObject({ members: ['state.bot', 'actions.sent'] });
+    const out = (id: string) => ms.get(id)?.outputs['interface'] as OutputPort;
+    expect(mismatch(input, out('fits'))).toBeUndefined();
+    expect(mismatch(input, out('numbered'))).toBe(
+      'numbered does not fit its contract: state.bot: its output is a number, not string'
+    );
+    expect(mismatch(input, out('wanting'))).toBe(
+      'wanting does not fit its contract: actions.sent: its input.id is missing'
+    );
+    expect(
+      problems(
+        graph(
+          [
+            ['player', 'player'],
+            ['numbered', 'numbered'],
+          ],
+          [{ from: 'numbered.interface', to: 'player.state' }]
+        ),
+        ms
+      )
+    ).toEqual([
+      'node player: input port state: numbered does not fit its contract: state.bot: its output is a number, not string (edge numbered.interface → player.state)',
+    ]);
+  });
+
+  it('gives the editor the plugins offered it refuses, with why, and no schema', () => {
+    const ms = manifests(
+      player,
+      state('fits', z.string(), sent),
+      state('numbered', z.number(), sent),
+      // A plugin whose ports its node's config declares is not judged by its plugin's.
+      { ...state('declared', z.number(), sent), node: () => state('declared', z.number(), sent) }
+    );
+    const offered = [...ms.values()];
+    const view = describePlugin(ms.get('player') as Manifest, offered).inputs['state'];
+    expect(view).toEqual({
+      type: 'interface',
+      members: ['state.bot', 'actions.sent'],
+      kind: 'state',
+      refuses: {
+        numbered:
+          'numbered does not fit its contract: state.bot: its output is a number, not string',
+      },
+      label: 'interface of a state with state.bot, actions.sent',
+      optional: false,
+    });
+    // Without the plugins offered: nothing refused.
+    expect(describePlugin(ms.get('player') as Manifest).inputs['state']).not.toHaveProperty(
+      'refuses'
+    );
+    // An output's schemas are the check's: not in its view.
+    expect(describePlugin(ms.get('fits') as Manifest).outputs['interface']).not.toHaveProperty(
+      'schemas'
+    );
   });
 });

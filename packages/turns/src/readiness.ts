@@ -34,6 +34,7 @@ import {
   type CommandEffect,
   commandOf,
   type SentCommand,
+  sentSchema,
   type TurnOutcome,
   vocabularyCommands,
   vocabularyProblem,
@@ -134,6 +135,47 @@ export interface ReadinessInterface {
 
 /** The members of the contract, as an input names them. */
 export const READINESS_MEMBERS = ['state.ready', 'state.commands', 'state.bot', 'actions.sent'];
+
+/** A command's readiness, as `state.ready` gives it. */
+export const readinessSchema = z.object({
+  ready: z.boolean(),
+  since: z.number().optional(),
+  until: z.number().optional(),
+  why: z.string().optional(),
+  sent: z.object({ t: z.number(), byHand: z.boolean() }).optional(),
+  answer: z.object({ t: z.number(), length: z.number() }).optional(),
+});
+
+/** A bot's command with its mechanics (D137, D140), as `state.commands` gives it. */
+export const commandSchema = z.object({
+  command: z.string(),
+  aliases: z.array(z.string()).optional(),
+  turn: z.literal(true).optional(),
+  cooldownMin: z.number().optional(),
+  resetsAt: z.object({ times: z.array(z.string()), timeZone: z.string() }).optional(),
+  unlock: z.object({ pattern: z.string().optional(), forMin: z.number().optional() }).optional(),
+  effects: z
+    .array(
+      z.object({
+        command: z.string(),
+        clear: z.literal(true).optional(),
+        shortenMin: z.number().optional(),
+      })
+    )
+    .optional(),
+  interactive: z.literal(true).optional(),
+});
+
+/**
+ * The contract's schemas (bot-os.md D183), as a player's input carries them, and as a state that
+ * keeps a readiness declares its members: only a state whose members fit them binds a player.
+ */
+export const READINESS_CONTRACT = {
+  'state.ready': { output: z.record(z.string(), readinessSchema) },
+  'state.commands': { output: z.array(commandSchema) },
+  'state.bot': { output: z.string() },
+  'actions.sent': { input: sentSchema },
+};
 
 /** The section of a state that keeps it. */
 export const READINESS_SECTION = 'readiness';

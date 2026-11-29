@@ -57,13 +57,18 @@ import {
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
+  READINESS_CONTRACT,
   READINESS_SECTION,
   type ReadinessInterface,
   ReadinessModel,
   type ReadinessSpec,
   type ReadinessState,
 } from '#src/readiness.ts';
-import { TURN_PARSER_MEMBERS, type TurnParserInterface } from '#src/turn-parser.ts';
+import {
+  TURN_PARSER_CONTRACT,
+  TURN_PARSER_MEMBERS,
+  type TurnParserInterface,
+} from '#src/turn-parser.ts';
 
 /**
  * What an event says of a section's freshness: a full `snapshot` of it (its deltas counted from
@@ -303,6 +308,7 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
                 type: 'interface' as const,
                 kind: 'parser' as const,
                 members: TURN_PARSER_MEMBERS,
+                contract: TURN_PARSER_CONTRACT,
                 bind: { node: model.parser },
                 help: `Its parser, ${model.parser}: a player's sends it hands on, whose answers it pairs`,
               },
@@ -340,12 +346,7 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
               actions: {
                 sent: {
                   help: "A command a player sent (its own, or another's of its account), handed to its parser, which pairs its answer: a turn when it names none",
-                  input: z.object({
-                    chat: z.string(),
-                    id: z.string().optional(),
-                    t: z.number(),
-                    command: z.string().optional(),
-                  }),
+                  input: READINESS_CONTRACT['actions.sent'].input,
                 },
               },
             }),
@@ -597,43 +598,16 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
   });
 }
 
-const readinessSchema = z.object({
-  ready: z.boolean(),
-  since: z.number().optional(),
-  until: z.number().optional(),
-  why: z.string().optional(),
-  sent: z.object({ t: z.number(), byHand: z.boolean() }).optional(),
-  answer: z.object({ t: z.number(), length: z.number() }).optional(),
-});
-const commandSchema = z.object({
-  command: z.string(),
-  aliases: z.array(z.string()).optional(),
-  turn: z.literal(true).optional(),
-  cooldownMin: z.number().optional(),
-  resetsAt: z.object({ times: z.array(z.string()), timeZone: z.string() }).optional(),
-  unlock: z.object({ pattern: z.string().optional(), forMin: z.number().optional() }).optional(),
-  effects: z
-    .array(
-      z.object({
-        command: z.string(),
-        clear: z.literal(true).optional(),
-        shortenMin: z.number().optional(),
-      })
-    )
-    .optional(),
-  interactive: z.literal(true).optional(),
-});
-
 /** The reads of the player's contract (D141), as a manifest declares them. */
 function readinessReads(m: ReadinessModel) {
   return {
     ready: {
       help: `Each of @${m.bot}'s commands: ready since when, or held until when and why; its last send, by hand or not, and its last answer`,
-      output: z.record(z.string(), readinessSchema),
+      output: READINESS_CONTRACT['state.ready'].output,
     },
     commands: {
       help: `@${m.bot}'s commands, the turn first, each with its aliases and mechanics (D137, D140): a player's defaults`,
-      output: z.array(commandSchema),
+      output: READINESS_CONTRACT['state.commands'].output,
     },
     bot: {
       help: `Its bot's username, ${m.bot}: a command addressed to it is /play@${m.bot} (D139)`,

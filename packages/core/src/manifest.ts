@@ -17,6 +17,7 @@ import {
   outputSchema,
   PORT_NAME,
 } from './ports.ts';
+import { type MemberSchemas } from './schema-fit.ts';
 import {
   layoutIssues,
   optionsIssues,
@@ -795,6 +796,15 @@ function withViewMembers<
   return { ...m, inputs };
 }
 
+/** A member's schemas, as a contract compares them (D183): its input and output, if given. */
+function schemasOf(member: unknown): MemberSchemas {
+  const m = member as { input?: unknown; output?: unknown };
+  return {
+    ...(m.input instanceof z.ZodType ? { input: m.input } : {}),
+    ...(m.output instanceof z.ZodType ? { output: m.output } : {}),
+  };
+}
+
 /** Why `pattern` is not a regular expression, or undefined. */
 function regexProblem(pattern: string): string | undefined {
   try {
@@ -858,7 +868,15 @@ function normalise<
       add(id, { type: 'interface', plugin: id, members, optional: false });
   for (const ns of games.consumes)
     add(`${ns}-events`, { type: 'events', namespace: ns, optional: true });
-  const all: Record<string, ManifestInputPort> = { ...inputs, ...declared };
+  // A contract's members are its input's members too (D183).
+  const all: Record<string, ManifestInputPort> = Object.fromEntries(
+    Object.entries({ ...inputs, ...declared }).map(([name, p]) => [
+      name,
+      p.type === 'interface' && p.contract !== undefined
+        ? { ...p, members: [...new Set([...p.members, ...Object.keys(p.contract)])] }
+        : p,
+    ])
+  );
   // Its chat commands, served through the edges to this input (D109).
   const commands = Object.keys(m.interface.commands ?? {});
   if (commands.length > 0)
@@ -891,10 +909,19 @@ function normalise<
       namespace: ns,
       types: Object.keys(m.events).filter((t) => t.startsWith(`${ns}.`)),
     };
+  const schemas = {
+    ...Object.fromEntries(
+      Object.entries(m.interface.state ?? {}).map(([n, r]) => [`state.${n}`, schemasOf(r)])
+    ),
+    ...Object.fromEntries(
+      Object.entries(m.interface.actions ?? {}).map(([n, a]) => [`actions.${n}`, schemasOf(a)])
+    ),
+  };
   outputs['interface'] = {
     type: 'interface',
     plugin: m.id,
     kinds: [...m.kinds],
+    ...(Object.keys(schemas).length === 0 ? {} : { schemas }),
     members: [
       ...Object.keys(m.interface.state ?? {}).map((n) => `state.${n}`),
       ...Object.keys(m.interface.actions ?? {}).map((n) => `actions.${n}`),
