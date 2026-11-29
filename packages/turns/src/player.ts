@@ -617,10 +617,15 @@ class Player {
   private member(): GroupMember {
     return {
       id: this.ctx.id,
+      // A form reaches it only for a command it plays (#96): one it does not play has no turn of
+      // its at stake, and would otherwise refuse every form of it to the others.
       takes: (form) => {
         const bot = this.botName();
-        this.played();
-        return bot === undefined ? undefined : commandOf(form, this.declared ?? [], bot);
+        const plays = this.played();
+        const command = bot === undefined ? undefined : commandOf(form, this.declared ?? [], bot);
+        return command !== undefined && plays.some((p) => same(p.command, command))
+          ? command
+          : undefined;
       },
       wouldPlay: (command, form) => this.wouldPlay(command, form),
       dueWithin: (command, now, withinMs) => {

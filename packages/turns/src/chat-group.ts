@@ -6,7 +6,8 @@
  *
  * - **its group**, the players of the same account sending to the same chat: the reach of a form
  *   (`reachOf`) is those of them whose bot takes it, a bare `/x` every one whose bot declares
- *   the name `/x`, an addressed `/x@Bot` only Bot's;
+ *   the name `/x`, an addressed `/x@Bot` only Bot's, and who play that command: one that does not
+ *   play it has no turn at stake, and is not counted (#96);
  * - **the pick** (`pickForm`): a form is allowed only if every player it reaches would play its
  *   command now; among those allowed, the widest reach, the first in order on a tie;
  * - **claims**: the player that picked marks the players its form reaches as covered for their
@@ -32,7 +33,10 @@ export interface PlayerSend {
 export interface Reacher {
   /** Its node's id. */
   readonly id: string;
-  /** Its bot's command a form is, by its name; undefined when the form does not reach its bot. */
+  /**
+   * Its bot's command a form is, by its name; undefined when the form does not reach its bot, or
+   * is a command it does not play (#96).
+   */
   takes(form: string): string | undefined;
   /** Whether it would play `command` now, sent as `form` (in a sitting, ticked, ready, allowed). */
   wouldPlay(command: string, form: string): boolean;

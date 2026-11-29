@@ -86,7 +86,8 @@ function state(b: Bot) {
 
 /**
  * alice's account in the group, where every bot sees every command (admins): each answers, a
- * second later and in reply, a command it takes, bare or addressed to it.
+ * second later and in reply, a command it takes, bare or addressed to it; in a bot's private chat,
+ * that bot alone.
  */
 class Group extends FakeConnector {
   private readonly clock: Clock;
@@ -118,6 +119,8 @@ class Group extends FakeConnector {
     const [word = '', to] = text.split('@');
     for (const b of BOTS) {
       if (to !== undefined && to !== b.bot) continue;
+      // A bot's private chat: that bot alone answers there.
+      if (chat.startsWith('@') && chat !== `@${b.bot}`) continue;
       const boost = 'boost' in b && (b.boost as readonly string[]).includes(word);
       if (!boost && !(b.turn as readonly string[]).includes(word)) continue;
       const until = this.rest.get(b.bot) ?? 0;
@@ -153,6 +156,11 @@ interface RunOptions {
   listen?: boolean;
   /** Each bot resting until then, as its state and the bot know it. */
   resting?: Partial<Record<Bot['id'], number>>;
+  /**
+   * In @LoreBot's private chat, on LoreBot's state: a player on alice's attention, its config, and
+   * a probe on bob's that plays only `/boost` (#96).
+   */
+  privateChat?: Record<string, unknown>;
 }
 
 async function run(o: RunOptions = {}) {
@@ -194,6 +202,12 @@ async function run(o: RunOptions = {}) {
           plugin: PLAYER,
           config: o.players?.[b.id] ?? turnOnly(b),
         })),
+        ...(o.privateChat === undefined
+          ? []
+          : [
+              { id: 'lore-private', plugin: PLAYER, config: o.privateChat },
+              { id: 'lore-probe', plugin: PLAYER, config: { commands: [{ command: '/boost' }] } },
+            ]),
       ],
       edges: [
         ...BOTS.flatMap((b) => [
@@ -227,6 +241,23 @@ async function run(o: RunOptions = {}) {
             ]),
           },
         ]),
+        ...(o.privateChat === undefined
+          ? []
+          : (['lore-private', 'lore-probe'] as const).flatMap((id) => [
+              { from: 'lore-ready.interface', to: `${id}.state`, type: 'interface' as const },
+              {
+                from: `${id === 'lore-probe' ? 'bob' : 'alice'}.attention`,
+                to: `${id}.attention`,
+                type: 'attention' as const,
+              },
+              {
+                from: `${id}.chat`,
+                to: `${TELEGRAM_USER}.chat`,
+                type: 'chat-out' as const,
+                sends: ['@LoreBot'],
+                commands: ['/play', '/quest', '/boost', '/b'],
+              },
+            ])),
         ...(o.listen === true
           ? [
               {
@@ -386,6 +417,37 @@ describe('three bots in one group, one person: each command as the form of wides
     for (const p of ['quest', 'duel', 'lore'] as const)
       expect(r.turn(p)).toMatchObject({ ready: false, sent: { byHand: true } });
     expect(r.read<AttentionStatus>('alice', 'status')).toMatchObject({ byHand: true });
+    await r.kit.stop();
+  });
+});
+
+describe('a player in its bot’s private chat, beside a probe there that plays another command (#96)', () => {
+  const sends = (r: Awaited<ReturnType<typeof run>>) =>
+    r.group.sent.map((s) => `${s.chat} ${s.text}`);
+
+  it('plays its turn: the probe does not play it, so its form does not reach the probe', async () => {
+    const r = await run({
+      bob: ['quest', 'duel', 'lore'],
+      privateChat: { commands: [{ command: '/play', forms: ['/play'] }] },
+    });
+    await r.until(r.first() + 5 * MIN);
+    expect(sends(r)).toEqual(['@LoreBot /play']);
+    expect(r.sent('lore-probe')).toEqual([]);
+    await r.kit.stop();
+  });
+
+  it('takes the turn a boost in the group freed, which the bare form there may not', async () => {
+    const r = await run({
+      players: {
+        lore: { commands: [{ command: '/play', forms: ['/play'] }, { command: '/boost' }] },
+      },
+      privateChat: { commands: [{ command: '/play', forms: ['/play'] }] },
+    });
+    await r.until(r.first() + 10 * MIN);
+    // The shared bare turn, the boost while LoreBot rests, then LoreBot's turn alone, in private:
+    // a bare `/play` in the group would reach QuestBot and DuelBot, still resting.
+    expect(sends(r)).toEqual([`${GROUP} /play`, `${GROUP} /boost`, '@LoreBot /play']);
+    expect(r.group.replies.some((x) => x.text.startsWith('Too soon'))).toBe(false);
     await r.kit.stop();
   });
 });

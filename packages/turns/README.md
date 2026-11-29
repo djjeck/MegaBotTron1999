@@ -55,9 +55,10 @@ the node that tells the owner what needs attention, and a view, a page of the ow
   bot's private chat or, as the owner prefers, a group its bot is in (D139). Each command goes as
   one of its forms (D140, `src/chat-group.ts`): any of its names, bare (`/play`, which every bot in
   the group that declares it takes) or addressed to its bot (`/play@QuestBot`), those its entry's
-  `forms` allow. The players of one account sending to one chat are a group: a form is allowed only
-  if every player it reaches would play that command now (in a sitting, ticked, ready, the form
-  allowed), and it sends the widest allowed, the first in order on a tie, after the group has
+  `forms` allow. The players of one account sending to one chat are a group: a form reaches those
+  whose bot takes it and who play that command (a player that does not play it is not counted), and
+  is allowed only if every player it reaches would play it now (in a sitting, ticked, ready, the
+  form allowed), and it sends the widest allowed, the first in order on a tie, after the group has
   settled (no answer awaited, nothing about to be ready within `settleS`, 10 s), claiming those it
   reaches in the same tick. Each command it sends live it tells its state, which hands it to its
   parser, and hands off to every other player of its account, each telling its own. Through a
