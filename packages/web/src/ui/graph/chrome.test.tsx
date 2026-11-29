@@ -59,9 +59,9 @@ describe('the toolbar', () => {
     );
     const core = fakeCore();
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const draft = await screen.findByRole('group', { name: 'the draft' }, slow);
+    const card = await screen.findByLabelText('node actor-a', {}, slow);
+    const draft = screen.getByRole('group', { name: 'the draft' });
     expect(within(draft).getByText('No changes')).toBeDefined();
-    const card = screen.getByLabelText('node actor-a');
     fireEvent.click(within(card).getByRole('switch', { name: 'actor-a enabled' }));
     const apply = await within(draft).findByRole('button', { name: 'Apply 1 change' });
     expect(apply.textContent).toBe(' Apply1');
@@ -159,8 +159,10 @@ describe('the legend as the filter', () => {
   it('fades a kind hidden, in place; shows states alone; clears; hides itself with its count', async () => {
     fakeCore({ status: status(true) });
     const { container } = render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const legend = await screen.findByRole('group', { name: 'legend' }, slow);
-    const chat = within(legend).getByRole('button', { name: /^chat connector/u });
+    // The legend draws before the cards: both waited for.
+    await screen.findByLabelText('node chat · in', {}, slow);
+    const legend = screen.getByRole('group', { name: 'legend' });
+    const chat = await within(legend).findByRole('button', { name: /^chat connector/u });
     expect(chat.getAttribute('aria-pressed')).toBe('true');
     const before = nodeOf('node chat · in').style.transform;
     fireEvent.click(chat);
