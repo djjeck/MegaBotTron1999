@@ -747,6 +747,17 @@ describe('an edge dragged (#4)', () => {
     );
     // Not resolved yet: the check says.
     expect(bindProblem(dice, port({ type: 'events', config: 'on' }))).toBeUndefined();
+    // The types it needs (D183): an output that registers none of them does not bind it.
+    const rolls = port({ type: 'events', namespace: 'dice', types: [{ type: 'dice.roll' }] });
+    const needsRoll = port({ type: 'events', namespace: 'dice', needs: ['dice.roll'] });
+    expect(bindProblem(rolls, needsRoll)).toBeUndefined();
+    expect(
+      bindProblem(
+        port({ type: 'events', namespace: 'dice', types: [{ type: 'dice.cheat' }] }),
+        needsRoll
+      )
+    ).toBe('events port registers none of dice.roll: events port cannot bind events port');
+    expect(bindProblem(dice, needsRoll)).toBeUndefined();
     // One whose namespace is its edge's (D156) takes any events output, with nothing configured.
     const fromEdge = port({ type: 'events', edge: true });
     expect(bindProblem(dice, fromEdge)).toBeUndefined();

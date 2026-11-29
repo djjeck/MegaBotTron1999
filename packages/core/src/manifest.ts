@@ -677,6 +677,15 @@ export const manifestSchema = z
         });
     }
     for (const [port, p] of Object.entries(m.inputs)) {
+      // The types an events input needs are of its namespace, when it names one (D183).
+      if (p.type === 'events' && typeof p.namespace === 'string')
+        for (const t of p.types ?? [])
+          if (!t.startsWith(`${p.namespace}.`))
+            ctx.addIssue({
+              code: 'custom',
+              path: ['inputs', port, 'types'],
+              message: `${t} is not of its namespace ${p.namespace}`,
+            });
       if (p.type === 'chat-in' && p.sameAs !== undefined && m.node === undefined) {
         const out = m.outputs[p.sameAs];
         if (out?.type !== 'chat-out' || out.single === undefined)
@@ -812,6 +821,7 @@ function normalise<
     account?: string | undefined;
     chat: boolean;
     kinds: Kind[];
+    events: Record<string, unknown>;
     requires: string[];
     uses: Record<string, string[]>;
     games: { registers: string[]; consumes: string[] };
@@ -879,6 +889,7 @@ function normalise<
     outputs[games.registers.length === 1 ? 'events' : `${ns}-events`] = {
       type: 'events',
       namespace: ns,
+      types: Object.keys(m.events).filter((t) => t.startsWith(`${ns}.`)),
     };
   outputs['interface'] = {
     type: 'interface',

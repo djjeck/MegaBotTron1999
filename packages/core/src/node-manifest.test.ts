@@ -323,6 +323,7 @@ describe('the editor’s views of such nodes', () => {
       type: 'events',
       namespace: 'game',
       config: 'on',
+      needs: ['game.turn'],
       label: 'events of game',
       optional: false,
     });

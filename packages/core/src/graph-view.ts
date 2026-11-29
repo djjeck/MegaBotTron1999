@@ -259,6 +259,8 @@ export type PortView = (
       edge?: true;
       /** The key of its node's config that, set, gives the node this port (the reactor's `on`). */
       when?: string;
+      /** An input's: the event types it needs (D183); an output registering none does not bind it. */
+      needs?: string[];
       /**
        * An output's: the event types its plugin registers in its namespace, each with its schema's
        * description (`.describe()`) if it has one (bot-os.md D71).
@@ -430,6 +432,7 @@ function inputView(
           : { config: from.config }
         : {}),
       ...(p.when === undefined ? {} : { when: p.when.config }),
+      ...(p.types === undefined ? {} : { needs: [...p.types] }),
       ...base,
     };
   }

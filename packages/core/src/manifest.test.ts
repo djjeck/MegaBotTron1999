@@ -78,8 +78,8 @@ describe('parseManifest', () => {
     });
     expect(m.outputs).toEqual({
       chat: { type: 'chat-in', network: 'irc' },
-      'one-events': { type: 'events', namespace: 'one' },
-      'two-events': { type: 'events', namespace: 'two' },
+      'one-events': { type: 'events', namespace: 'one', types: [] },
+      'two-events': { type: 'events', namespace: 'two', types: [] },
       interface: {
         type: 'interface',
         plugin: 'test-plugin',

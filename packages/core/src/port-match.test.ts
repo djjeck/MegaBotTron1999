@@ -101,3 +101,77 @@ describe("an interface input's kind (D183)", () => {
     ).toThrow('inputs.x.kind');
   });
 });
+
+describe("an events input's types (D183)", () => {
+  /** A plugin that registers `types` in the namespace `game`. */
+  const publishing = (id: string, ...types: string[]): ManifestInput => ({
+    id,
+    kinds: ['parser'],
+    description: id,
+    games: { registers: ['game'] },
+    events: Object.fromEntries(types.map((t) => [t, z.object({})])),
+  });
+  const applying: ManifestInput = {
+    id: 'ledger',
+    kinds: ['state'],
+    description: 'applies turns and bans',
+    inputs: { events: { type: 'events', namespace: 'game', types: ['game.turn', 'game.ban'] } },
+  };
+
+  it('binds an output that registers one of the types it needs, and no other', () => {
+    const ms = manifests(
+      applying,
+      publishing('turns', 'game.turn', 'game.score'),
+      publishing('bans', 'game.ban'),
+      publishing('chatter', 'game.chat')
+    );
+    const input = ms.get('ledger')?.inputs['events'] as InputPort;
+    // Each type is one plugin's: an edge from each of two brings it both.
+    for (const from of ['turns', 'bans'])
+      expect(mismatch(input, ms.get(from)?.outputs['events'] as OutputPort)).toBeUndefined();
+    expect(ms.get('turns')?.outputs['events']).toEqual({
+      type: 'events',
+      namespace: 'game',
+      types: ['game.turn', 'game.score'],
+    });
+    expect(mismatch(input, ms.get('chatter')?.outputs['events'] as OutputPort)).toBe(
+      'events of game registers none of game.turn, game.ban: events of game cannot bind events of game'
+    );
+    // An output whose types are not known (built by hand) is the namespace's to judge.
+    expect(mismatch(input, { type: 'events', namespace: 'game' })).toBeUndefined();
+    const g = graph(
+      [
+        ['ledger', 'ledger'],
+        ['turns', 'turns'],
+        ['bans', 'bans'],
+        ['chatter', 'chatter'],
+      ],
+      [
+        { from: 'turns.events', to: 'ledger.events' },
+        { from: 'bans.events', to: 'ledger.events' },
+        { from: 'chatter.events', to: 'ledger.events' },
+      ]
+    );
+    expect(problems(g, ms)).toEqual([
+      'node ledger: input port events: events of game registers none of game.turn, game.ban: events of game cannot bind events of game (edge chatter.events → ledger.events)',
+    ]);
+    expect(describePlugin(ms.get('ledger') as Manifest).inputs['events']).toMatchObject({
+      needs: ['game.turn', 'game.ban'],
+    });
+  });
+
+  it('refuses a type of another namespace, or not a type', () => {
+    expect(() =>
+      parseManifest({
+        ...applying,
+        inputs: { events: { type: 'events', namespace: 'game', types: ['dice.roll'] } },
+      })
+    ).toThrow('inputs.events.types: dice.roll is not of its namespace game');
+    expect(() =>
+      parseManifest({
+        ...applying,
+        inputs: { events: { type: 'events', namespace: 'game', types: ['turn'] } },
+      })
+    ).toThrow(/inputs.events/u);
+  });
+});

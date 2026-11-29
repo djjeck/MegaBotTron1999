@@ -28,8 +28,8 @@ const listener = (optional = false): ManifestInput => ({
 const image = (optional = false): Map<string, Manifest> =>
   new Map(
     [
-      m('dice', { games: { registers: ['dice'] } }),
-      m('cards', { games: { registers: ['cards'] } }),
+      m('dice', { games: { registers: ['dice'] }, events: { 'dice.roll': z.object({}) } }),
+      m('cards', { games: { registers: ['cards'] }, events: { 'cards.draw': z.object({}) } }),
       parseManifest(listener(optional)),
     ].map((x) => [x.id, x])
   );
@@ -67,9 +67,17 @@ describe('an events input whose namespace its node’s config names', () => {
 
   it('is resolved per node, from the config, or is a problem naming its port', () => {
     const { inputs } = parseManifest(listener());
+    // An event type named is the one it needs (D183); a namespace, any of it.
     expect(resolveInputs(inputs, { on: 'dice.roll' })).toEqual({
-      ports: { heard: { type: 'events', namespace: 'dice', optional: false } },
+      ports: {
+        heard: { type: 'events', namespace: 'dice', types: ['dice.roll'], optional: false },
+      },
       problems: [],
+    });
+    expect(resolveInputs(inputs, { on: 'dice' }).ports['heard']).toEqual({
+      type: 'events',
+      namespace: 'dice',
+      optional: false,
     });
     expect(resolveInputs(inputs, {}).problems).toEqual([
       'input port heard: its namespace comes from config on, which is not set',
@@ -186,6 +194,7 @@ describe('an events input whose namespace its node’s config names', () => {
         type: 'events',
         namespace: 'dice',
         config: 'on',
+        needs: ['dice.roll'],
         label: 'events of dice',
         optional: false,
       },

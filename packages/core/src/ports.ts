@@ -16,7 +16,8 @@
  *   that learns what it listens to from its config (the reactor) has the port resolved per node;
  *   or `{ edge: true }` (bot-os.md D156): the namespace of the events output its one edge comes
  *   from, a collection's or a script node's own id, resolved by the graph, so that wiring the edge
- *   is enough.
+ *   is enough. An input may name the event types it needs (`types`, bot-os.md D183): an output
+ *   whose plugin registers none of them does not bind it.
  * - `interface`: a plugin's declared interface (§2): its reads and actions; an input names the
  *   members it uses, none for a plugin it only needs started first. An input that names no plugin
  *   is a contract: any interface that declares its members binds it, of a node of the kind it
@@ -125,6 +126,8 @@ export const PORT_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 /** A network, the part of an account before the colon (`irc`, `telegram-bot`). */
 export const NETWORK = /^[a-z][a-z0-9-]*$/u;
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+/** An event type, `<namespace>.<name>` (as the manifest's `EVENT_TYPE`). */
+const EVENT_TYPE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*.[a-z][A-Za-z0-9]*$/u;
 
 const chats = z.array(z.string().min(1));
 
@@ -225,6 +228,15 @@ export const inputSchema = z.discriminatedUnion('type', [
      * node has none; set, it is required unless `optional` (a reactor on events must hear some).
      */
     when: configKey.optional(),
+    /**
+     * The event types it needs (bot-os.md D183), each `<namespace>.<name>`: an events output whose
+     * plugin registers none of them does not bind it (each type is one plugin's, so an input that
+     * needs several may take an edge from each). None: any of its namespace.
+     */
+    types: z
+      .array(z.string().regex(EVENT_TYPE, 'expected an event type, <namespace>.<name>'))
+      .min(1)
+      .optional(),
     ...common,
     /** By default, every other node whose plugin registers the namespace. */
     bind: z.strictObject({ nodes: z.array(z.string().regex(ID)) }).optional(),
@@ -390,7 +402,12 @@ export type OutputPort =
   | { type: 'chat-in'; network: string }
   | Exclude<DeclaredOutput, { type: 'commands' }>
   | (Extract<DeclaredOutput, { type: 'commands' }> & { network?: string })
-  | { type: 'events'; namespace: string }
+  | {
+      type: 'events';
+      namespace: string;
+      /** The event types its plugin registers in its namespace (D183); undefined: unknown. */
+      types?: string[];
+    }
   | {
       type: 'interface';
       plugin: string;
@@ -440,10 +457,17 @@ export function mismatch(input: InputPort, output: OutputPort): string | undefin
         output.network === input.network)
       ? undefined
       : no;
-  if (input.type === 'events')
-    return output.type === 'events' && (input.edge === true || input.namespace === output.namespace)
+  if (input.type === 'events') {
+    if (output.type !== 'events' || (input.edge !== true && input.namespace !== output.namespace))
+      return no;
+    // The types it needs (D183): an output that registers none of them brings it nothing.
+    const needs = input.types ?? [];
+    return needs.length === 0 ||
+      output.types === undefined ||
+      needs.some((t) => output.types?.includes(t) === true)
       ? undefined
-      : no;
+      : `${describePort(output)} registers none of ${needs.join(', ')}: ${no}`;
+  }
   if (input.type === 'commands') return output.type === 'commands' ? undefined : no;
   if (input.type === 'attention') return output.type === 'attention' ? undefined : no;
   if (output.type === 'commands' || output.type === 'attention') return no;
@@ -503,7 +527,15 @@ export function resolveInputs(
     const key = p.namespace.config;
     const value = config?.[key];
     const ns = namespaceOf(value);
-    if (ns !== undefined) ports[name] = { ...p, namespace: ns };
+    // An event type named (`dice.roll`) is the one it needs (D183), unless it names its own.
+    if (ns !== undefined)
+      ports[name] = {
+        ...p,
+        namespace: ns,
+        ...(p.types === undefined && typeof value === 'string' && value.includes('.')
+          ? { types: [value] }
+          : {}),
+      };
     else if (set(key))
       problems.push(
         `input port ${name}: its namespace comes from config ${key}, and ${JSON.stringify(value)} names no event type or namespace`

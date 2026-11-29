@@ -662,12 +662,20 @@ export function bindProblem(output: PortView, input: PortView): string | undefin
     const [a, b] = [output.network, (input as { network?: string }).network];
     return a === undefined || b === undefined || a === b ? undefined : no;
   }
-  if (output.type === 'events' && input.type === 'events')
-    return output.namespace === undefined ||
-      input.namespace === undefined ||
-      output.namespace === input.namespace
+  if (output.type === 'events' && input.type === 'events') {
+    if (
+      output.namespace !== undefined &&
+      input.namespace !== undefined &&
+      output.namespace !== input.namespace
+    )
+      return no;
+    // The types it needs (D183): an output that registers none of them brings it nothing.
+    const needs = input.needs ?? [];
+    const has = (output.types ?? []).map((t) => t.type);
+    return needs.length === 0 || output.types === undefined || needs.some((t) => has.includes(t))
       ? undefined
-      : no;
+      : `${output.label} registers none of ${needs.join(', ')}: ${no}`;
+  }
   if (output.type !== 'interface' || input.type !== 'interface') return undefined;
   if (input.plugin !== undefined && output.plugin !== undefined && input.plugin !== output.plugin)
     return no;

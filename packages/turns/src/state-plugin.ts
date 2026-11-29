@@ -204,6 +204,8 @@ function inputsOf(consumes: readonly string[]) {
       {
         type: 'events' as const,
         namespace: ns,
+        // The types it applies (D183): a node that registers none of them brings it nothing.
+        types: consumes.filter((t) => t.startsWith(`${ns}.`)),
         help: `The nodes whose ${consumes.filter((t) => t.startsWith(`${ns}.`)).join(', ')} it applies`,
       },
     ])

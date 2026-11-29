@@ -468,14 +468,14 @@ its type. The instance's wiring is that graph, kept as data (`packages/core/src/
 edges are the permissions (P6): a plugin reads a chat, sends through an outbox, uses an interface or
 hears a namespace's events only through a port an edge binds.
 
-| Port type   | Output                                                                                                                          | Input                                                                                                                                                                                 |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chat-in`   | `chat`: a connector's account, of its network (derived)                                                                         | `{ type: 'chat-in', network?, when?, sameAs? }` (declared); its edge carries the chats it `reads` and its `senders`                                                                   |
-| `chat-out`  | `{ type: 'chat-out', network?, many?, owner?, single?, photos? }` (declared in `outputs`); its edge carries what it `sends`     | `chat`: a connector's account (derived), bound to any number of senders; their edges carry the chats sent to and `commands`                                                           |
-| `events`    | `events` (`<ns>-events` with more than one): each namespace it registers (derived)                                              | `{ type: 'events', namespace }`, bound to any number of instances; it hears only theirs; `namespace` may be `{ config: key }`, or `{ edge: true }`: its one edge's (below, D156)      |
-| `interface` | `interface`: its declared reads and actions (every plugin has one, derived)                                                     | `{ type: 'interface', plugin, members, kind? }`; none for a plugin it only needs started first; no `plugin`: a contract, of a node of its `kind` (D183)                               |
-| `commands`  | `{ type: 'commands' }` (declared in `outputs`, a connector's alone, of its account's network); its edges carry what each serves | `commands`: a plugin's chat commands (derived from `interface.commands`), bound to any number of connectors; each edge carries `serves`, `chats`, `privateChats`, `senders`, `dryRun` |
-| `attention` | `{ type: 'attention' }` (declared in `outputs`): a simulated person's attention, bound to any number of players                 | `{ type: 'attention', bind? }` (declared): the person whose sittings it plays in, one edge; it carries nothing                                                                        |
+| Port type   | Output                                                                                                                          | Input                                                                                                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `chat-in`   | `chat`: a connector's account, of its network (derived)                                                                         | `{ type: 'chat-in', network?, when?, sameAs? }` (declared); its edge carries the chats it `reads` and its `senders`                                                                                                      |
+| `chat-out`  | `{ type: 'chat-out', network?, many?, owner?, single?, photos? }` (declared in `outputs`); its edge carries what it `sends`     | `chat`: a connector's account (derived), bound to any number of senders; their edges carry the chats sent to and `commands`                                                                                              |
+| `events`    | `events` (`<ns>-events` with more than one): each namespace it registers (derived)                                              | `{ type: 'events', namespace, types? }`, bound to any number of instances; it hears only theirs; `namespace` may be `{ config: key }`, or `{ edge: true }`: its one edge's (below, D156); `types`, those it needs (D183) |
+| `interface` | `interface`: its declared reads and actions (every plugin has one, derived)                                                     | `{ type: 'interface', plugin, members, kind? }`; none for a plugin it only needs started first; no `plugin`: a contract, of a node of its `kind` (D183)                                                                  |
+| `commands`  | `{ type: 'commands' }` (declared in `outputs`, a connector's alone, of its account's network); its edges carry what each serves | `commands`: a plugin's chat commands (derived from `interface.commands`), bound to any number of connectors; each edge carries `serves`, `chats`, `privateChats`, `senders`, `dryRun`                                    |
+| `attention` | `{ type: 'attention' }` (declared in `outputs`): a simulated person's attention, bound to any number of players                 | `{ type: 'attention', bind? }` (declared): the person whose sittings it plays in, one edge; it carries nothing                                                                                                           |
 
 **Chats flow left to right** (bot-os.md D60): only parsers read chats, actors only send, and
 everything else consumes events and interfaces. A chat-in edge runs from a connector's chat-in
@@ -571,6 +571,13 @@ were read as both, are gone (bot-os.md D110), and a manifest that has either is 
 that reads and sends through one account declares a chat-in input and a chat-out output under one
 name: its `ctx.connector('channel')` and `ctx.outbox('channel')` name the two.
 
+**An events input may name the event types it needs** (`types`, each `<namespace>.<name>` of its
+namespace, bot-os.md D183): an events output whose plugin registers none of them does not bind it
+(`events of game registers none of game.turn, game.ban: …`). Each event type is one plugin's, so an
+input that needs several may take an edge from each producer, each bringing some. The derived events
+output carries the types its plugin registers (`types`); the editor's view of an input, its `needs`.
+A state plugin's events inputs need the types it consumes.
+
 An interface input that names no plugin is a **contract**: any node whose interface declares its
 members binds it (`interface with state.ready, actions.sent`), so each instance of one plugin may
 use another plugin's interface (each player its own bot's readiness state, §5). It has no default
@@ -593,7 +600,8 @@ it, the node's `ctx.bus.subscribe` and `ctx.events.read` allow it, `GET /graph/v
 node (with the `config` key it came from), and the editor draws it as `POST /graph/check` resolves
 it for the draft (its `inputs`, defaults included), reading the draft's config as written only for a
 node the check has not seen yet (`GET /available` gives the key, `config`, and no `namespace`). A
-node whose config leaves a required one unresolved is refused, naming the node
+value that names an event type (`dice.roll`) is also the one type the port needs (its `types`,
+below). A node whose config leaves a required one unresolved is refused, naming the node
 (`node r: input port events: its namespace comes from config on, which is not set`), and so is one
 whose value names no namespace; an optional one whose key is not set is not there: the node has no
 such port, and an edge to it is refused. `resolveInputs` (`packages/core/src/ports.ts`) resolves
