@@ -7,8 +7,8 @@
  * - `assignColumns`: a pinned node in its column; a free one a column past what feeds it, and
  *   before any node it feeds that is pinned at or left of that (so a free node is never drawn in
  *   the column of what it feeds).
- * - `dropAt`: where a node dragged to `x` lands: on a column, in the gap between two (a new column
- *   there), or left of the leftmost or right of the rightmost (unpinned).
+ * - `dropAt`: where a node dragged to `x` lands: on a column; in the gap between two, or just past
+ *   the leftmost or the rightmost (a new column there); or further out (unpinned).
  * - `pinAt`: the pins after that drop.
  */
 
@@ -82,7 +82,11 @@ export type Drop =
   | { kind: 'new'; after: number; before: number; left: number; right: number }
   | { kind: 'unpin'; side: 'left' | 'right'; left: number; right: number };
 
-/** How far an unpin area reaches past the outer columns, as drawn. */
+/**
+ * How far the area of a new outer column reaches past the outer columns, as drawn, and the unpin
+ * area past it.
+ */
+export const EDGE_REACH = 200;
 export const UNPIN_REACH = 240;
 
 /** The columns as drawn, in order, from each id's column and its box (left, right). */
@@ -109,10 +113,29 @@ export function dropAt(x: number, columns: readonly DrawnColumn[]): Drop | undef
   const first = columns[0];
   const last = columns.at(-1);
   if (first === undefined || last === undefined) return undefined;
+  // Past the outer columns: a new leftmost or rightmost column, then, further, unpinned.
+  const leftEdge = first.left - EDGE_REACH;
+  const rightEdge = last.right + EDGE_REACH;
+  if (x < leftEdge)
+    return { kind: 'unpin', side: 'left', left: leftEdge - UNPIN_REACH, right: leftEdge };
+  if (x > rightEdge)
+    return { kind: 'unpin', side: 'right', left: rightEdge, right: rightEdge + UNPIN_REACH };
   if (x < first.left)
-    return { kind: 'unpin', side: 'left', left: first.left - UNPIN_REACH, right: first.left };
+    return {
+      kind: 'new',
+      after: first.column - 2,
+      before: first.column,
+      left: leftEdge,
+      right: first.left,
+    };
   if (x > last.right)
-    return { kind: 'unpin', side: 'right', left: last.right, right: last.right + UNPIN_REACH };
+    return {
+      kind: 'new',
+      after: last.column,
+      before: last.column + 2,
+      left: last.right,
+      right: rightEdge,
+    };
   // The first column whose right edge is past x: on it, or in the gap before it.
   const i = columns.findIndex((c) => x <= c.right);
   const c = columns[i] as DrawnColumn;

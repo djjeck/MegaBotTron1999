@@ -284,6 +284,8 @@ describe('a subgraph on the map', () => {
       slow
     );
     expect(screen.queryByRole('group', { name: 'subgraph Game' })).toBeNull();
+    // Dragged to a column, as a card (D196).
+    expect(deck.closest('.react-flow__node')?.className).toContain('draggable');
     expect(screen.queryByLabelText('node parser')).toBeNull();
     // Its health, and what needs the owner: the actor's stop, with its card's own Clear stop.
     expect(within(deck).getByText('1 running · 1 stopped')).toBeDefined();

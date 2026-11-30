@@ -86,7 +86,8 @@ import type { CardActions } from './card-actions.ts';
 import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
 import { FindNode, Legend, ZoomControls } from './Chrome.tsx';
-import { ColumnGuides } from './ColumnGuides.tsx';
+import type { PinnedColumn } from './ColumnGuides.tsx';
+import { ColumnGuides, PinnedColumns } from './ColumnGuides.tsx';
 import type { DragModel, DrawnColumn, Drop, Pins } from './columns.ts';
 import { assignColumns, drawnColumns, landing, layoutAfter } from './columns.ts';
 import { CostTable, ranking } from './Costs.tsx';
@@ -345,6 +346,10 @@ export function GraphPage({
   }>();
   /** Bumped when a dragged card is put back where the layout has it. */
   const [snap, setSnap] = useState(0);
+  /** The columns that hold a pinned node, as last laid out (D196). */
+  const [pinnedColumns, setPinnedColumns] = useState<PinnedColumn[]>([]);
+  /** How many times the drawing was laid out anew: its edges fade in each time. */
+  const [reflows, setReflows] = useState(0);
   /** The legend's filter (D181, §9): kinds hidden, states shown alone; the legend open or not. */
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [legendOpen, setLegendOpen] = useState(() => {
@@ -905,14 +910,41 @@ export function GraphPage({
         ] as const;
       })
     );
+    const viewColumns = drawnColumns(
+      new Map(members.map((id) => [id, columns.get(id) ?? 0])),
+      extents
+    );
     dragModel.current = {
       view,
       pins,
       members: new Set(members),
-      columns: drawnColumns(new Map(members.map((id) => [id, columns.get(id) ?? 0])), extents),
+      columns: viewColumns,
       extents,
       origin,
     };
+    // The columns that hold a pinned node, marked on the map (D196): what a reflow keeps in place.
+    const marked = viewColumns.flatMap((c): PinnedColumn[] => {
+      const held = members.filter((id) => (columns.get(id) ?? 0) === c.column);
+      const pinned = held.filter((id) => pins.has(id)).length;
+      if (pinned === 0) return [];
+      const boxes = held.flatMap((id) => {
+        const e = extents.get(id);
+        return e === undefined ? [] : [e];
+      });
+      return [
+        {
+          column: c.column,
+          left: c.left,
+          right: c.right,
+          top: Math.min(...boxes.map((b) => b.top)),
+          bottom: Math.max(...boxes.map((b) => b.bottom)),
+          pinned,
+        },
+      ];
+    });
+    setPinnedColumns((was) => (JSON.stringify(was) === JSON.stringify(marked) ? was : marked));
+    // A layout new to the drawing: its edges fade in as the cards glide to their places.
+    if (placedKey.current !== key) setReflows((n) => n + 1);
     const moved = placedKey.current === key;
     placedKey.current = key;
     const colourOf = subgraphColours(groups);
@@ -976,6 +1008,8 @@ export function GraphPage({
         type: 'deck' as const,
         position: result.placed.get(deckId(name)) ?? { x: 0, y: 0 },
         ...fixed,
+        // Dragged to a column, as a card (D196).
+        draggable: true,
         data: {
           deck: d.deck,
           colour: colourOf.get(name) ?? UNGROUPED_COLOUR,
@@ -1752,7 +1786,7 @@ export function GraphPage({
         )}
       </div>
       <div className="graph-body">
-        <div className="graph-canvas">
+        <div className={`graph-canvas reflow-${reflows % 2}`}>
           <CardActionsContext value={cardActions}>
             <ReactFlow
               // Drilled into a subgraph, or back: drawn afresh, fitted to what it shows.
@@ -1910,7 +1944,11 @@ export function GraphPage({
                   setOpen={showLegend}
                 />
               </Panel>
-              {dragging === undefined ? null : <ColumnGuides {...dragging} />}
+              {dragging === undefined ? (
+                <PinnedColumns columns={pinnedColumns} />
+              ) : (
+                <ColumnGuides {...dragging} />
+              )}
               <Panel position="bottom-right">
                 <button
                   type="button"

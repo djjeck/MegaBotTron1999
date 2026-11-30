@@ -3,8 +3,16 @@
  * lands, and the pins after it.
  */
 import { describe, expect, it } from 'vitest';
-import type { DragModel } from './columns.ts';
-import { assignColumns, drawnColumns, dropAt, layoutAfter, pinAt, UNPIN_REACH } from './columns.ts';
+import type { DragModel, Drop } from './columns.ts';
+import {
+  assignColumns,
+  drawnColumns,
+  dropAt,
+  EDGE_REACH,
+  layoutAfter,
+  pinAt,
+  UNPIN_REACH,
+} from './columns.ts';
 
 const links = (...pairs: [string, string][]) => pairs.map(([from, to]) => ({ from, to }));
 
@@ -57,13 +65,36 @@ describe('the columns of a view', () => {
       { column: 3, left: 400, right: 664 },
     ];
     expect(dropAt(100, [])).toBeUndefined();
-    expect(dropAt(-5, cols)).toEqual({ kind: 'unpin', side: 'left', left: -UNPIN_REACH, right: 0 });
+    // Just past an outer column: a new one there; further out, unpinned.
+    expect(dropAt(-5, cols)).toEqual({
+      kind: 'new',
+      after: -2,
+      before: 0,
+      left: -EDGE_REACH,
+      right: 0,
+    });
     expect(dropAt(700, cols)).toEqual({
+      kind: 'new',
+      after: 3,
+      before: 5,
+      left: 664,
+      right: 664 + EDGE_REACH,
+    });
+    expect(dropAt(-EDGE_REACH - 5, cols)).toEqual({
+      kind: 'unpin',
+      side: 'left',
+      left: -EDGE_REACH - UNPIN_REACH,
+      right: -EDGE_REACH,
+    });
+    expect(dropAt(664 + EDGE_REACH + 5, cols)).toEqual({
       kind: 'unpin',
       side: 'right',
-      left: 664,
-      right: 664 + UNPIN_REACH,
+      left: 664 + EDGE_REACH,
+      right: 664 + EDGE_REACH + UNPIN_REACH,
     });
+    // A new outer column is the one next to it.
+    expect(pinAt(new Map(), 'n', dropAt(-5, cols) as Drop).get('n')).toBe(-1);
+    expect(pinAt(new Map(), 'n', dropAt(700, cols) as Drop).get('n')).toBe(4);
     expect(dropAt(500, cols)).toEqual({ kind: 'column', column: 3, left: 400, right: 664 });
     expect(dropAt(300, cols)).toEqual({ kind: 'new', after: 0, before: 3, left: 264, right: 400 });
   });

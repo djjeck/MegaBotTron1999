@@ -4650,3 +4650,71 @@ button.sort {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
 }
+
+/* The columns that hold a pinned node (D196, PinnedColumns): a faint band behind them, a pin at its
+   top with how many it holds pinned. */
+.pinned-column {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+.pinned-column .pin-tag {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 13px;
+  font-weight: 750;
+  transform: translateX(-50%);
+}
+
+/* A reflow is seen (D196): the cards glide to their new places, and the edges, drawn at once where
+   the cards are going, fade in as they arrive. Not while a card is dragged, nor for those who ask
+   for less motion. */
+.graph-canvas .react-flow__node:not(.dragging) {
+  transition: transform 0.35s ease;
+}
+
+.graph-canvas.reflow-0 .react-flow__edges,
+.graph-canvas.reflow-0 .react-flow__edgelabel-renderer {
+  animation: edges-in-a 0.45s ease;
+}
+
+.graph-canvas.reflow-1 .react-flow__edges,
+.graph-canvas.reflow-1 .react-flow__edgelabel-renderer {
+  animation: edges-in-b 0.45s ease;
+}
+
+@keyframes edges-in-a {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes edges-in-b {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-canvas .react-flow__node:not(.dragging) {
+    transition: none;
+  }
+
+  .graph-canvas .react-flow__edges,
+  .graph-canvas .react-flow__edgelabel-renderer {
+    animation: none;
+  }
+}

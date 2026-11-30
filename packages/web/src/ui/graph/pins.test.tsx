@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphLayout } from '#src/ui/api.ts';
 import { fakeCore } from '#test/fake-core.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
-import { ColumnGuides } from './ColumnGuides.tsx';
+import { ColumnGuides, PinnedColumns } from './ColumnGuides.tsx';
 import { GraphPage } from './GraphPage.tsx';
 
 let restore: () => void;
@@ -46,11 +46,35 @@ describe('the columns guides', () => {
     const guides = [...container.querySelectorAll('.column-guide')].map((g) => g.className);
     expect(guides).toEqual([
       'column-guide unpin',
+      'column-guide new',
       'column-guide column',
       'column-guide new on',
       'column-guide column',
+      'column-guide new',
       'column-guide unpin',
     ]);
+  });
+
+  it('marks the columns that hold a pinned node, and nothing with none', () => {
+    const { container } = render(
+      <ReactFlowProvider>
+        <div style={{ width: 800, height: 600 }}>
+          <ReactFlow nodes={[]} edges={[]}>
+            <PinnedColumns
+              columns={[{ column: 2, left: 400, right: 664, top: 0, bottom: 300, pinned: 3 }]}
+            />
+          </ReactFlow>
+        </div>
+      </ReactFlowProvider>
+    );
+    expect(container.querySelector('.pinned-column .pin-tag')?.textContent).toBe('3');
+    cleanup();
+    const none = render(
+      <ReactFlowProvider>
+        <PinnedColumns columns={[]} />
+      </ReactFlowProvider>
+    );
+    expect(none.container.querySelector('.pinned-column')).toBeNull();
   });
 
   it('draws nothing with no column', () => {
@@ -79,6 +103,10 @@ describe('a node pinned by a drag', () => {
     const card = await screen.findByLabelText('node actor-a', {}, slow);
     await waitFor(() =>
       expect(screen.getByRole('img', { name: 'pinned to its column' })).toBeDefined()
+    );
+    // Its column is marked on the map, with how many it holds pinned.
+    await waitFor(() =>
+      expect(document.querySelector('.pinned-column .pin-tag')?.textContent).toBe('1')
     );
     // Dragged far to the left, past the leftmost column: unpinned, and the layout saved.
     const node = card.closest('.react-flow__node') as HTMLElement;
