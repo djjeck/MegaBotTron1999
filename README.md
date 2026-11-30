@@ -88,15 +88,18 @@ with its own authentication, rather than publishing the port.
 - **Restart policy:** run it with `--restart unless-stopped` (or Compose's
   `restart: unless-stopped`): the owner applies a saved graph or an installed module by
   `POST /restart`, which stops the instance, its state kept, and exits for Docker to start it again.
-- **Secrets** are files under `/run/secrets`, never environment variables: `web_ui_password` (the
-  web UI's login; without it there is no UI at all), `bot_os_key` (to encrypt what the instance
-  keeps at rest: the core's own secrets, the connectors' logins and the config fields a plugin marks
-  sensitive, docs/bot-os.md D123, D124; without it, a Telegram login is kept in clear and its node
-  says so; keep it, as a changed key makes them unreadable and each connector then needs a login
-  again). No connector takes one: the IRC, Telegram and Claude API connectors log in from their
-  node, below (docs/bot-os.md D118, D188, D189). The Git servers' tokens, and GitHub's, are typed on
-  the Modules page, below (docs/bot-os.md D190): the `github_token` secret and `GITHUB_TOKEN` are
-  read no more.
+- **Secrets** are files under `/run/secrets`, or else environment variables of their names in
+  capitals (`WEB_UI_PASSWORD`, `BOT_OS_KEY`; a file wins, [docs/bot-os.md](docs/bot-os.md) D192):
+  `web_ui_password` (the web UI's login; without it there is no UI at all), `bot_os_key` (to encrypt
+  what the instance keeps at rest: the core's own secrets, the connectors' logins and the config
+  fields a plugin marks sensitive, docs/bot-os.md D123, D124; without it, a Telegram login is kept
+  in clear and its node says so; keep it, as a changed key makes them unreadable and each connector
+  then needs a login again). No connector takes one: the IRC, Telegram and Claude API connectors log
+  in from their node, below (docs/bot-os.md D118, D188, D189). The Git servers' tokens, and
+  GitHub's, are typed on the Modules page, below (docs/bot-os.md D190): the `github_token` secret
+  and `GITHUB_TOKEN` are read no more. A variable shows in `docker inspect`, so a secret file is the
+  safer place; the shell takes the variables out of its environment as it starts, so that no plugin
+  sees them.
 - **Telegram, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D116, D118): a
   `telegram-bot` or `telegram-user` node takes no Docker secret. Add it, **Apply**, and its card
   says `needs login`; open its panel, and under **Login**: for a bot, paste the token @BotFather

@@ -72,9 +72,11 @@ Address every error before marking a sub-task complete.
   `devDependencies`, so that the image's build stage installs them alone; the test and type tools
   stay at the root.
 - **Secrets:** the shell's own are Docker secrets (files under `/run/secrets`,
-  `packages/core/src/secrets.ts`), never environment variables. No plugin receives one: a connector
-  logs in from its node and keeps its credentials in its own store, sealed at rest under
-  `bot_os_key` through `ctx.secrets.store` (bot-os.md D116, D118, D123, D189).
+  `packages/core/src/secrets.ts`), or else the variables of their names in capitals, which the entry
+  point takes out of the environment before any plugin loads (bot-os.md D192); never another
+  environment variable. No plugin receives one: a connector logs in from its node and keeps its
+  credentials in its own store, sealed at rest under `bot_os_key` through `ctx.secrets.store`
+  (bot-os.md D116, D118, D123, D189).
 - **People** are referred to as they/them.
 
 ## Conventions

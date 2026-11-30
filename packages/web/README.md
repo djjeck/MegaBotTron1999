@@ -360,8 +360,9 @@ the server that guards them.
   node's own page (`NODE_PAGE`) is in no menu.
 - `src/server/web-server.ts`: the UI's own listener. It serves the built app, and the core's control
   API (`controlHandler` of `@megabottron1999/core`) under `/api/`, only to a logged-in owner.
-  `startWebUi` starts it only when the `web_ui_password` Docker secret is provided (12 characters at
-  least); without it there is no listener at all, and the instance runs as without a UI.
+  `startWebUi` starts it only when the `web_ui_password` Docker secret (or `WEB_UI_PASSWORD`,
+  docs/bot-os.md D192) is provided (12 characters at least); without it there is no listener at all,
+  and the instance runs as without a UI.
 - **A trusted network.** The login is meant for one: behind it, the owner installs modules and edits
   script nodes, code that runs with the bot's accounts. A UI exposed to the internet needs another
   layer of authentication in front of it, such as a reverse proxy with two-factor authentication.

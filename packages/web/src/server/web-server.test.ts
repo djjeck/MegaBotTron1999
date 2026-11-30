@@ -384,10 +384,10 @@ describe('startWebUi', () => {
       startWebUi({ secrets: secrets('short'), api: () => {}, port: 0, print })
     ).toBeUndefined();
     expect(lines).toEqual([
-      'web UI: off (no web_ui_password secret)',
+      'web UI: off (no web_ui_password secret, nor WEB_UI_PASSWORD)',
       'web UI: off (the web_ui_password secret is shorter than 12 characters)',
     ]);
-    expect(passwordRefusal('')).toBe('no web_ui_password secret');
+    expect(passwordRefusal('')).toBe('no web_ui_password secret, nor WEB_UI_PASSWORD');
     expect(passwordRefusal(PASSWORD)).toBeUndefined();
   });
 

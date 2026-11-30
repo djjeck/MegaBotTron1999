@@ -46,12 +46,34 @@ describe('Secrets', () => {
     expect(new Secrets().dir).toBe('/run/secrets');
   });
 
-  it('lists the names of the secrets provided, never their values', () => {
-    const s = secretsWith({ znc_password: 'hunter22', api_key: 'sk-ant-xyz-1234' });
-    fs.mkdirSync(path.join(s.dir, 'a_dir'));
-    fs.writeFileSync(path.join(s.dir, 'Not.A.Name'), 'x');
-    expect(s.names()).toEqual(['api_key', 'znc_password']);
-    expect(new Secrets(path.join(dir, 'nowhere')).names()).toEqual([]);
+  it('falls back to the variable of its name in capitals, a file winning over it (D192)', () => {
+    const s = new Secrets(path.join(dir, 'nowhere'), {
+      WEB_UI_PASSWORD: 'a-password-in-compose',
+      BOT_OS_KEY: '',
+    });
+    expect(Secrets.variable('bot_os_key')).toBe('BOT_OS_KEY');
+    expect(s.has('web_ui_password')).toBe(true);
+    // An empty variable is none.
+    expect(s.has('bot_os_key')).toBe(false);
+    expect(s.read('bot_os_key')).toBeUndefined();
+    expect(s.read('web_ui_password')).toBe('a-password-in-compose');
+    // Read, it is redacted as a file's value is.
+    expect(s.redact('logged in with a-password-in-compose')).toBe(`logged in with ${REDACTED}`);
+    const both = secretsWith({ web_ui_password: 'from-the-file' });
+    const filed = new Secrets(both.dir, { WEB_UI_PASSWORD: 'from-the-variable' });
+    expect(filed.read('web_ui_password')).toBe('from-the-file');
+  });
+
+  it('takes the variables of the secrets named out of the environment, once read', () => {
+    const env: Record<string, string | undefined> = {
+      BOT_OS_KEY: 'a-key-in-compose-0123456789',
+      WEB_UI_PASSWORD: '',
+      PATH: '/usr/bin',
+    };
+    expect(Secrets.fromEnv(env, ['bot_os_key', 'web_ui_password', 'github_token'])).toEqual({
+      BOT_OS_KEY: 'a-key-in-compose-0123456789',
+    });
+    expect(env).toEqual({ PATH: '/usr/bin' });
   });
 });
 

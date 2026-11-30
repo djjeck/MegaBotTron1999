@@ -277,7 +277,8 @@ export function webHandler(o: WebOptions): Handler {
 
 /** Why the password cannot open the UI, or undefined. */
 export function passwordRefusal(password: string | undefined): string | undefined {
-  if (password === undefined || password === '') return `no ${WEB_SECRET} secret`;
+  if (password === undefined || password === '')
+    return `no ${WEB_SECRET} secret, nor WEB_UI_PASSWORD`;
   if (password.length < MIN_PASSWORD)
     return `the ${WEB_SECRET} secret is shorter than ${MIN_PASSWORD} characters`;
   return undefined;

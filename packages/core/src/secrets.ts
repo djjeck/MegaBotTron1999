@@ -2,8 +2,11 @@
  * Secrets, kept the standard way (docs/bot-os-api.md §4.9, P9, D10).
  *
  * - They come in as Docker secrets: one file each under `/run/secrets` (`dir`), named as the
- *   compose file names them (`znc_password`), read once. Never from an environment variable,
- *   which shows in `docker inspect` and in the process's environment.
+ *   compose file names them (`bot_os_key`), read once; or, where no file is, from the environment
+ *   variable of its name in capitals (`BOT_OS_KEY`, bot-os.md D192), for a deployment that keeps
+ *   its credentials in its compose file. A file wins over the variable. The wiring takes the
+ *   variables out of the process's environment once read (`fromEnv`), so that no plugin, worker
+ *   or child process sees them; they still show in `docker inspect`.
  * - Every value read is remembered, so that `redact` takes it out of any text: what the core logs,
  *   records, notifies and throws, and what the wiring prints.
  * - Secrets the core stores itself (a login done later through the UI) are encrypted at rest,
@@ -27,32 +30,57 @@ export class Secrets {
   /** The values read, longest first, for `redact`. */
   private known: string[] = [];
 
-  constructor(dir = '/run/secrets') {
+  private readonly env: Readonly<Record<string, string | undefined>>;
+
+  /**
+   * `env`: the environment variables a secret falls back to, by their name (`BOT_OS_KEY`); an empty
+   * one is none.
+   */
+  constructor(dir = '/run/secrets', env: Readonly<Record<string, string | undefined>> = {}) {
     this.dir = dir;
+    this.env = env;
   }
 
-  /** Whether the secret is provided (its file exists), without reading it. */
-  has(name: string): boolean {
-    return NAME.test(name) && fs.existsSync(path.join(this.dir, name));
+  /** The environment variable a secret falls back to: its name in capitals (D192). */
+  static variable(name: string): string {
+    return name.toUpperCase();
   }
 
   /**
-   * The names of the secrets provided (their files), never their values: what a connector's config
-   * may name (§4.9), for the editor's choice.
+   * The variables of these secrets, taken out of `env` (the process's), to give the `Secrets`
+   * alone: what a plugin, a worker or a child process inherits no longer holds them (D192).
    */
-  names(): string[] {
-    try {
-      return fs
-        .readdirSync(this.dir, { withFileTypes: true })
-        .filter((d) => !d.isDirectory() && NAME.test(d.name))
-        .map((d) => d.name)
-        .sort();
-    } catch {
-      return [];
+  static fromEnv(
+    env: Record<string, string | undefined>,
+    names: readonly string[]
+  ): Record<string, string> {
+    const taken: Record<string, string> = {};
+    for (const name of names) {
+      const key = Secrets.variable(name);
+      const value = env[key];
+      if (value !== undefined && value !== '') taken[key] = value;
+      delete env[key];
     }
+    return taken;
   }
 
-  /** A secret's value, its trailing newline dropped; undefined if it is not provided. */
+  private fromVariable(name: string): string | undefined {
+    const value = this.env[Secrets.variable(name)];
+    return value === undefined || value === '' ? undefined : value;
+  }
+
+  /** Whether the secret is provided (its file, or its variable), without reading it. */
+  has(name: string): boolean {
+    return (
+      NAME.test(name) &&
+      (fs.existsSync(path.join(this.dir, name)) || this.fromVariable(name) !== undefined)
+    );
+  }
+
+  /**
+   * A secret's value, its file's trailing newline dropped, else its variable's; undefined if
+   * neither is provided.
+   */
   read(name: string): string | undefined {
     if (!NAME.test(name)) throw new Error(`not a secret's name: ${JSON.stringify(name)}`);
     const cached = this.values.get(name);
@@ -61,7 +89,9 @@ export class Secrets {
     try {
       value = fs.readFileSync(path.join(this.dir, name), 'utf8').replace(/\r?\n$/u, '');
     } catch {
-      return undefined;
+      const variable = this.fromVariable(name);
+      if (variable === undefined) return undefined;
+      value = variable;
     }
     this.remember(value);
     this.values.set(name, value);

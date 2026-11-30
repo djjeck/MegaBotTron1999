@@ -2131,11 +2131,15 @@ the core's (§4.11).
 ### 4.9 Secrets
 
 Docker secrets, files under `/run/secrets` (P9), are the shell's own: `bot_os_key`, which seals what
-is kept at rest, and `web_ui_password` (§4.11). No plugin receives one (bot-os.md D189), and the
-tokens of the Git servers and GitHub are typed on the Modules page, kept sealed (§7.4, D190): a
-connector's credentials come from its login in its node's panel (§4.5), kept in its sealed store.
-Every secret value is redacted (`[redacted]`) from every log line, record and error that passes
-through the core.
+is kept at rest, and `web_ui_password` (§4.11). Where no file is, each is read from the environment
+variable of its name in capitals, `BOT_OS_KEY` and `WEB_UI_PASSWORD` (bot-os.md D192), for a
+deployment that keeps its credentials in its compose file; a file wins. The entry point takes the
+variables out of the process's environment before any plugin loads (`Secrets.fromEnv`), so that no
+plugin, worker or child process inherits them; they still show in `docker inspect`. No plugin
+receives one (bot-os.md D189), and the tokens of the Git servers and GitHub are typed on the Modules
+page, kept sealed (§7.4, D190): a connector's credentials come from its login in its node's panel
+(§4.5), kept in its sealed store. Every secret value is redacted (`[redacted]`) from every log line,
+record and error that passes through the core.
 
 As built (`packages/core/src/secrets.ts`): `Secrets` reads each file once (its trailing newline
 dropped) and remembers every value read, for `redact` and `redactDeep` (values under 6 characters,

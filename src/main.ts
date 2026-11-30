@@ -27,6 +27,7 @@ import {
   graphFileControls,
   guard,
   healthServer,
+  KEY_SECRET,
   loadModules,
   moduleControls,
   type ModulesLoad,
@@ -39,7 +40,7 @@ import {
   Stores,
   wallClock,
 } from '@megabottron1999/core';
-import { startWebUi } from '@megabottron1999/web/server/web-server.ts';
+import { startWebUi, WEB_SECRET } from '@megabottron1999/web/server/web-server.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -65,8 +66,13 @@ const port = (name: string, fallback: number): number => {
 
 // The Docker secrets (packages/core/src/secrets.ts): the shell's own (`bot_os_key`,
 // `web_ui_password`; no plugin receives one, D189), and every value marked secret, taken out of
-// everything printed and logged.
-const secrets = new Secrets(env['SECRETS_DIR'] || '/run/secrets');
+// everything printed and logged. Each is a Docker secret, or else the environment variable of its
+// name in capitals (`BOT_OS_KEY`, `WEB_UI_PASSWORD`, D192), taken out of the process's environment
+// here, before any plugin loads, so that none sees it.
+const secrets = new Secrets(
+  env['SECRETS_DIR'] || '/run/secrets',
+  Secrets.fromEnv(env, [KEY_SECRET, WEB_SECRET])
+);
 for (const method of ['log', 'info', 'debug', 'warn', 'error'] as const) {
   const print = console[method].bind(console);
   console[method] = (...args: unknown[]) => print(secrets.redact(format(...args)));
