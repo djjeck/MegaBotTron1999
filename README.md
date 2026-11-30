@@ -355,4 +355,7 @@ are in [CLAUDE.md](CLAUDE.md).
 
 ## Licence
 
-MIT ([LICENSE](LICENSE)).
+MIT ([LICENSE](LICENSE)). The web UI's bundle holds the Eclipse Layout Kernel (elkjs,
+[EPL-2.0](https://www.eclipse.org/legal/epl-2.0/), unmodified, its source at
+<https://github.com/kieler/elkjs>); the image ships its licence beside the bundle
+(`packages/web/dist/licenses/elkjs-LICENSE.md`).

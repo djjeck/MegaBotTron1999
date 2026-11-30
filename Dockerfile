@@ -38,6 +38,8 @@ COPY --from=manifests /m/ ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY packages/ packages/
 COPY --from=web /app/packages/web/dist/ packages/web/dist/
+# The licence of the Eclipse Layout Kernel (EPL-2.0), whose code the web UI's bundle holds (D195).
+COPY --from=web /app/node_modules/elkjs/LICENSE.md packages/web/dist/licenses/elkjs-LICENSE.md
 COPY src/ src/
 
 # /data holds the instance's data (the event log, the plugins' stores, the modules, and from the

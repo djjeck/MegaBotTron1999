@@ -8,7 +8,6 @@ import { status, STOP, VIEW } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { DraggedEdge } from './DraggedEdge.tsx';
 import { GraphPage } from './GraphPage.tsx';
-import { layout } from './layout.ts';
 import { SchemaForm } from './SchemaForm.tsx';
 
 let restore: () => void;
@@ -602,29 +601,6 @@ describe('SchemaForm', () => {
   it('says when there is nothing to set', () => {
     render(<SchemaForm legend="empty" schema={{ type: 'object' }} />);
     expect(screen.getByText('nothing to set')).toBeDefined();
-  });
-});
-
-describe('layout', () => {
-  it('puts each node a column past what feeds it, leaving loops out', () => {
-    const placed = layout(
-      ['a', 'b', 'c', 'd'],
-      [
-        { from: 'a.out', to: 'b.in' },
-        { from: 'b.out', to: 'c.in' },
-        { from: 'a.out', to: 'c.other' },
-        { from: 'c.out', to: 'b.back' },
-        { from: 'gone.out', to: 'd.in' },
-        { from: 'd.out', to: 'd.self' },
-      ],
-      () => 100
-    );
-    expect(Object.fromEntries(placed)).toEqual({
-      a: { x: 0, y: 0 },
-      b: { x: 320, y: 0 },
-      c: { x: 640, y: 0 },
-      d: { x: 0, y: 140 },
-    });
   });
 });
 

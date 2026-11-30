@@ -87,7 +87,16 @@ import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } fro
 import { FindNode, Legend, ZoomControls } from './Chrome.tsx';
 import { CostTable, ranking } from './Costs.tsx';
 import type { Deck } from './deck.ts';
-import { bucketOf, DECK_WIDTH, deckHeight, deckOf, deckPortId, memberOf } from './deck.ts';
+import {
+  bucketOf,
+  DECK_HEAD,
+  DECK_HEALTH,
+  DECK_WIDTH,
+  deckHeight,
+  deckOf,
+  deckPortId,
+  memberOf,
+} from './deck.ts';
 import type { DeckNodeType, StubNodeData, StubNodeType } from './DeckNode.tsx';
 import { DeckNode, StubNode } from './DeckNode.tsx';
 import { withDefaults } from './defaults.ts';
@@ -122,18 +131,19 @@ import { DraggedEdge } from './DraggedEdge.tsx';
 import { EdgeDetails } from './EdgeDetails.tsx';
 import type { Filter, FilterKind } from './filter.ts';
 import { filterCount, hiddenBy, NO_FILTER } from './filter.ts';
+import type { FlowInput, FlowNode, FlowResult } from './flow.ts';
+import { fallbackFlow, flow } from './flow.ts';
 import { TextView } from './GraphText.tsx';
 import { Icon } from './Icon.tsx';
 import type { CardKind } from './kinds.ts';
 import { KIND_INFO, kindOf } from './kinds.ts';
-import type { Placed } from './layout.ts';
-import { CARD_WIDTH, layout, swimlanes } from './layout.ts';
+import { CARD_WIDTH } from './layout.ts';
 import { NodeDetails } from './NodeDetails.tsx';
 import { Palette, PluginButton } from './Palette.tsx';
 import { payloadLine } from './Payloads.tsx';
 import { boundCommands, followedBy, followPlays, playPlace } from './plays.ts';
 import type { PluginNodeData, PluginNodeType } from './PluginNode.tsx';
-import { nodeHeight, PluginNode } from './PluginNode.tsx';
+import { HEAD_HEIGHT, nodeHeight, PluginNode, PORT_ROW } from './PluginNode.tsx';
 import type { PortEdgeData, PortEdgeType } from './PortEdge.tsx';
 import { PortEdge } from './PortEdge.tsx';
 import type { PortTone } from './ports.ts';
@@ -153,6 +163,7 @@ import {
   readCollapsed,
   STUB,
   STUB_HEIGHT,
+  STUB_WIDTH,
   stubId,
   subgraphColours,
   subgraphId,
@@ -282,6 +293,16 @@ export function GraphPage({
   /** The subgraphs collapsed into decks, kept per browser, and the subgraph drilled into (D181, §8). */
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
   const [drilled, setDrilled] = useState<string>();
+  /** The drawing as ELK last laid it out (D195), for its input's key; the key it is laying out. */
+  const [laid, setLaid] = useState<{ key: string; result: FlowResult }>();
+  const flowing = useRef<string>(undefined);
+  /** The key of the layout the cards were last placed by: a card moved by hand keeps its place until it changes. */
+  const placedKey = useRef<string>(undefined);
+  /**
+   * A node just added, selected before its card is drawn (ELK answers later): React Flow's empty
+   * selection meanwhile does not take it away.
+   */
+  const pendingSelect = useRef<string>(undefined);
   /** The legend's filter (D181, §9): kinds hidden, states shown alone; the legend open or not. */
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [legendOpen, setLegendOpen] = useState(() => {
@@ -475,9 +496,9 @@ export function GraphPage({
   const folding = useMemo(() => {
     const draftNodes = new Map((draft?.nodes ?? []).map((n) => [n.id, n]));
     const groups = groupsOf(draft?.nodes ?? []);
-    // A connector's in and out cards are drawn outside the subgraphs, whatever its group.
+    // A connector's in and out cards are in its subgraph when it names one, as any card (D193).
     const subgraphOf = (c: (typeof cards)[number]): string | undefined =>
-      c.side === undefined ? draftNodes.get(c.node)?.group : undefined;
+      draftNodes.get(c.node)?.group;
     const drill = drilled !== undefined && groups.includes(drilled) ? drilled : undefined;
     const folded = new Map<string, string>();
     const hidden = new Set<string>();
@@ -629,8 +650,9 @@ export function GraphPage({
     // The edges as drawn, their ends mapped onto decks and stubs.
     const drawnEdges = draft.edges.flatMap((e) => {
       const ends = endsOf(e);
-      return ends === undefined ? [] : [ends];
+      return ends === undefined ? [] : [{ ...ends, key: edgeKey(e) }];
     });
+    const groups = groupsOf(draft.nodes);
     // Each collapsed subgraph's deck (§8), from its cards in the graph's order.
     const decks = new Map<string, { deck: Deck; height: number }>();
     for (const name of new Set(folded.values())) {
@@ -666,7 +688,9 @@ export function GraphPage({
         });
     }
     const shownCards = cards.filter((c) => !hidden.has(c.id) && !folded.has(c.id));
-    // In the graph's order, a deck where its subgraph's first card is, so that subgraphs keep their order.
+    // The drawing for ELK (D195, `flow.ts`), in the graph's order, so that a tie keeps it: the stubs
+    // in, each card or deck, the stubs out. A subgraph drawn open is a box around its cards; a
+    // collapsed one is its deck.
     const ids = [
       ...[...stubs].filter(([, s]) => s.side === 'in').map(([id]) => id),
       ...[
@@ -680,78 +704,102 @@ export function GraphPage({
       ],
       ...[...stubs].filter(([, s]) => s.side === 'out').map(([id]) => id),
     ];
-    const links = drawnEdges.map((e) => ({ from: e.source, to: e.target }));
-    const height = (id: string): number => {
-      if (id.startsWith(DECK)) return decks.get(id.slice(DECK.length))?.height ?? 0;
-      if (id.startsWith(STUB)) return STUB_HEIGHT;
-      return nodeHeight((byId.get(id) as (typeof cards)[number]).view);
-    };
-    const last = new Set([
-      ...shownCards.filter((c) => c.side === 'out').map((c) => c.id),
-      ...[...stubs].filter(([, s]) => s.side === 'out').map(([id]) => id),
-    ]);
-    // A graph with groups is drawn in swimlanes (D69), its connectors' cards outside them; one
-    // without in columns alone. A subgraph drilled into keeps its box, the nodes it uses outside it in
-    // a band of their own, with no name, and the stubs at the frame's edges.
-    const groups = groupsOf(draft.nodes);
-    let start: Map<string, Placed & { subgraph?: number }>;
-    let subgraphs: (SubgraphNodeType | undefined)[] = [];
-    if (groups.length === 0) start = layout(ids, links, height, last);
-    else {
-      const groupOf = (id: string): string | undefined => {
-        if (id.startsWith(DECK)) return id.slice(DECK.length);
-        const group = draftNodes.get(byId.get(id)?.node ?? '')?.group;
-        return drill === undefined || group === drill ? group : undefined;
-      };
-      const plan = swimlanes(ids, links, height, {
-        first: new Set([
-          ...shownCards.filter((c) => c.side === 'in').map((c) => c.id),
-          ...[...stubs].filter(([, s]) => s.side === 'in').map(([id]) => id),
-        ]),
-        last,
-        groupOf,
-        // The inputs its card draws (`inputsOf`, those gated by `when` included while on), wired or
-        // not: only a card without any is a source, drawn beside the in cards (D136).
-        hasInputs: (id) =>
-          id.startsWith(DECK)
-            ? (decks.get(id.slice(DECK.length))?.deck.ports ?? []).some((p) => p.side === 'in')
-            : Object.keys(byId.get(id)?.view.inputs ?? {}).length > 0,
-        widths: (id) => (id.startsWith(DECK) ? DECK_WIDTH : CARD_WIDTH),
-      });
-      // Coloured in the order of the subgraphs drawn: a group only connectors name draws none.
-      const colours = subgraphColours(
-        plan.subgraphs.flatMap((l) => (l.name === undefined ? [] : [l.name]))
-      );
-      start = new Map(plan.placed);
-      // A collapsed subgraph is its deck alone, where its band would start: no band is drawn around it.
-      subgraphs = plan.subgraphs.map((l) => {
-        if (l.name !== undefined && decks.has(l.name)) {
-          const at = plan.placed.get(deckId(l.name));
-          start.set(deckId(l.name), { x: l.x + (at?.x ?? 0), y: l.y });
-          return undefined;
-        }
+    const row = (i: number, top: number): number => top + PORT_ROW * i + PORT_ROW / 2;
+    const flowNodes = ids.map((id): FlowNode => {
+      if (id.startsWith(DECK)) {
+        const d = decks.get(id.slice(DECK.length));
+        const ports = d?.deck.ports ?? [];
+        const top = DECK_HEAD + DECK_HEALTH;
         return {
-          id: subgraphId(l.name),
-          type: 'subgraph' as const,
-          position: { x: l.x, y: l.y },
-          width: l.width,
-          height: l.height,
-          selectable: false,
-          draggable: false,
-          focusable: false,
-          deletable: false,
-          connectable: false,
-          data: {
-            name: l.name,
-            colour:
-              l.name === undefined ? UNGROUPED_COLOUR : (colours.get(l.name) ?? UNGROUPED_COLOUR),
-            hover: hoverSubgraph,
-            ...(l.name !== undefined && l.name === drill ? { drilled: true } : {}),
-          },
+          id,
+          width: DECK_WIDTH,
+          height: d?.height ?? 0,
+          ins: ports.filter((p) => p.side === 'in').map((p, i) => ({ id: p.id, y: row(i, top) })),
+          outs: ports.filter((p) => p.side === 'out').map((p, i) => ({ id: p.id, y: row(i, top) })),
         };
-      });
+      }
+      if (id.startsWith(STUB)) {
+        const side = stubs.get(id)?.side;
+        const port = [{ id: 'stub', y: STUB_HEIGHT / 2 }];
+        return {
+          id,
+          width: STUB_WIDTH,
+          height: STUB_HEIGHT,
+          ins: side === 'out' ? port : [],
+          outs: side === 'in' ? port : [],
+        };
+      }
+      const view = (byId.get(id) as (typeof cards)[number]).view;
+      return {
+        id,
+        width: CARD_WIDTH,
+        height: nodeHeight(view),
+        ins: Object.keys(view.inputs).map((p, i) => ({ id: p, y: row(i, HEAD_HEIGHT) })),
+        outs: Object.keys(view.outputs).map((p, i) => ({ id: p, y: row(i, HEAD_HEIGHT) })),
+      };
+    });
+    // Each open subgraph's box: on the map, every group's not collapsed; drilled in, its own alone.
+    const boxOf = new Map<string, string>();
+    for (const c of shownCards) {
+      const g = draftNodes.get(c.node)?.group;
+      if (g !== undefined && (drill === undefined || g === drill)) boxOf.set(c.id, g);
     }
+    const boxNames = [...new Set(boxOf.values())];
+    const flowInput: FlowInput = {
+      nodes: flowNodes,
+      boxes: boxNames.map((g) => ({
+        id: subgraphId(g),
+        children: ids.filter((id) => boxOf.get(id) === g),
+      })),
+      edges: drawnEdges.map((e) => ({
+        id: e.key,
+        source: e.source,
+        sourcePort: e.sourceHandle,
+        target: e.target,
+        targetPort: e.targetHandle,
+      })),
+    };
+    const key = JSON.stringify(flowInput);
+    if (laid?.key !== key) {
+      // Laid out anew, once per drawing; its cards drawn when ELK answers.
+      if (flowing.current !== key) {
+        flowing.current = key;
+        void flow(flowInput).then(
+          (result) => {
+            if (flowing.current === key) setLaid({ key, result });
+          },
+          () => {
+            if (flowing.current === key) setLaid({ key, result: fallbackFlow(flowInput) });
+          }
+        );
+      }
+      return;
+    }
+    const { result } = laid;
+    const moved = placedKey.current === key;
+    placedKey.current = key;
     const colourOf = subgraphColours(groups);
+    const subgraphs = boxNames.map((g): SubgraphNodeType => {
+      const box = result.boxes.get(subgraphId(g)) ?? { x: 0, y: 0, width: 0, height: 0 };
+      return {
+        id: subgraphId(g),
+        type: 'subgraph' as const,
+        position: { x: box.x, y: box.y },
+        width: box.width,
+        height: box.height,
+        selectable: false,
+        draggable: false,
+        focusable: false,
+        deletable: false,
+        connectable: false,
+        data: {
+          name: g,
+          colour: colourOf.get(g) ?? UNGROUPED_COLOUR,
+          hover: hoverSubgraph,
+          ...(g === drill ? { drilled: true } : {}),
+        },
+      };
+    });
     const fixed = {
       selectable: false,
       draggable: false,
@@ -762,15 +810,16 @@ export function GraphPage({
     setNodes((before) => {
       const was = new Map(before.map((n) => [n.id, n]));
       const cardNodes = shownCards.map((c): PluginNodeType => {
-        const at = start.get(c.id);
-        const subgraph = at?.subgraph === undefined ? undefined : subgraphs[at.subgraph]?.id;
+        const at = result.placed.get(c.id);
+        const g = boxOf.get(c.id);
+        const subgraph = g === undefined ? undefined : subgraphId(g);
         const kept = was.get(c.id);
         // A card new to the drawing is selected when its node is (a node just added); a connector,
         // by its in card.
         const selectedHere = kept?.selected ?? (chosen.has(c.node) && c.side !== 'out');
-        // Kept where it was moved, while it stays in the same subgraph (its position is the subgraph's).
+        // Kept where it was moved by hand until the drawing is laid out anew.
         const position =
-          kept !== undefined && kept.parentId === subgraph
+          moved && kept !== undefined && kept.parentId === subgraph
             ? kept.position
             : { x: at?.x ?? 0, y: at?.y ?? 0 };
         return {
@@ -788,26 +837,27 @@ export function GraphPage({
       const deckNodes = [...decks].map(([name, d]): DeckNodeType => ({
         id: deckId(name),
         type: 'deck' as const,
-        position: start.get(deckId(name)) ?? { x: 0, y: 0 },
+        position: result.placed.get(deckId(name)) ?? { x: 0, y: 0 },
         ...fixed,
         data: { deck: d.deck, colour: colourOf.get(name) ?? UNGROUPED_COLOUR, height: d.height },
       }));
       const stubNodes = [...stubs].map(([id, s]): StubNodeType => ({
         id,
         type: 'stub' as const,
-        position: start.get(id) ?? { x: 0, y: 0 },
+        position: result.placed.get(id) ?? { x: 0, y: 0 },
         ...fixed,
         data: s,
       }));
-      // The subgraphs before their cards, as React Flow asks of parents; each one that draws as before
-      // kept, so that a keystroke in the panel draws nothing again.
+      // The subgraphs before their cards, as React Flow asks of parents; each one that draws as
+      // before kept, so that a keystroke in the panel draws nothing again.
       return keepSame<CanvasNode>(
         before,
-        [...subgraphs.filter((l) => l !== undefined), ...cardNodes, ...deckNodes, ...stubNodes],
+        [...subgraphs, ...cardNodes, ...deckNodes, ...stubNodes],
         NODE_KEYS
       );
     });
   }, [
+    laid,
     draft,
     saved,
     cards,
@@ -864,6 +914,7 @@ export function GraphPage({
             problem: problems[0],
             warning: warnings[0],
             dryRun: (e.type === 'chat-out' || e.type === 'commands') && e.dryRun === true,
+            route: laid?.result.routes.get(edgeKey(e)),
             carries:
               e.type === 'commands'
                 ? servesText(e)
@@ -886,7 +937,7 @@ export function GraphPage({
         EDGE_KEYS
       );
     });
-  }, [draft, views, placed, warned, setEdges, endsOf]);
+  }, [draft, views, placed, warned, setEdges, endsOf, laid]);
 
   // Each node's kind and state as the legend's filter reads them (D181, §9), by node, every node
   // counted, drawn or folded into a deck.
@@ -993,6 +1044,10 @@ export function GraphPage({
         nodes: nodesOfCards(n.filter((x) => !isFrameId(x.id)).map((x) => x.id)),
         edges: e.map((x) => x.id),
       };
+      if (pendingSelect.current !== undefined) {
+        if (next.nodes.length === 0 && next.edges.length === 0) return;
+        pendingSelect.current = undefined;
+      }
       setSelected((was) =>
         was.nodes.join('\n') === next.nodes.join('\n') &&
         was.edges.join('\n') === next.edges.join('\n')
@@ -1111,6 +1166,7 @@ export function GraphPage({
     setNodes((ns) => ns.map((x) => (x.selected === true ? { ...x, selected: false } : x)));
     setEdges((es) => es.map((e) => (e.selected === true ? { ...e, selected: false } : e)));
     setSelected({ nodes: [n.id], edges: [] });
+    pendingSelect.current = n.id;
     setSaid(
       `${n.id} added, disabled, on the instance ${n.instance}: ${
         wired.length === 0

@@ -4539,8 +4539,9 @@ button.sort {
 
 /* A stub (§8): an edge's end outside a subgraph drilled into, dashed, at the frame's edge. */
 .stub {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: 180px;
   height: 30px;
   box-sizing: border-box;
   padding: 0 12px;
@@ -4550,6 +4551,12 @@ button.sort {
   font-size: 12.5px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+/* Its label cut to its fixed width (`STUB_WIDTH`), so that ELK places it where it is drawn. */
+.stub .stub-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stub .stub-port {

@@ -657,7 +657,7 @@ const NEW_GROUP = '\u0000new';
 
 /**
  * A node's group (D69): none, one of the draft's, or a new one named in a field and set with Set
- * (or Enter), trimmed. A connector is drawn outside the subgraphs whatever its group: it says so.
+ * (or Enter), trimmed. A connector is drawn in its subgraph as any node (D193): its in and out cards.
  */
 function GroupField(props: {
   group: string | undefined;
@@ -719,7 +719,7 @@ function GroupField(props: {
       ) : null}
       <small className="muted">
         {props.connector
-          ? 'A connector is drawn outside the subgraphs, its cards at the map’s left and right edges: its group is kept in the file, and ignored by the drawing.'
+          ? 'The subgraph its in and out cards are drawn in: one for a connector that serves it alone; none for one several share.'
           : 'The subgraph it is drawn in; it changes nothing that runs.'}{' '}
         Applied with Apply.
       </small>

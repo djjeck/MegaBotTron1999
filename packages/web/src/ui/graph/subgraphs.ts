@@ -20,8 +20,9 @@ export const DECK = '::deck:';
 export const STUB = '::stub:';
 export const deckId = (group: string): string => `${DECK}${group}`;
 export const stubId = (side: 'in' | 'out', card: string): string => `${STUB}${side}:${card}`;
-/** A stub's height in the drawing. */
+/** A stub's height and width in the drawing (`.stub`, its label cut to fit). */
 export const STUB_HEIGHT = 30;
+export const STUB_WIDTH = 180;
 
 /** Whether a drawn node is the editor's own (a subgraph, a deck, a stub), not a node of the graph. */
 export const isFrameId = (id: string): boolean => id.startsWith('::');

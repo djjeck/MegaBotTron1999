@@ -209,10 +209,11 @@ their rows.
 
 ## 8. Subgraphs
 
-> **Amended by D193 (#101), not built yet:** on the map a subgraph is always its collapsed card,
-> never open; subgraphs and cards are flowed by one layout, with no bands; a connector sits in its
-> subgraph when it names one, and is pinned to no column; a subgraph's card carries its nodes'
-> ports, grouped by node, those going to the same place merged. What follows is the design as built.
+> **Amended by D193 (#101) and D195:** subgraphs and cards are flowed by one layout, ELK's, with no
+> bands, every edge in horizontal and vertical segments (built); a connector sits in its subgraph
+> when it names one, and is pinned to no column (built). Not built yet: on the map a subgraph is
+> always its collapsed card, never open; its card carries its nodes' ports, grouped by node, those
+> going to the same place merged. What follows is the design before them.
 
 A subgraph is a group (D69). It can be **open** (as today, restyled) or **collapsed** into one node;
 which is the editor's view, kept per browser, not in the graph file (as a connector's two cards are,

@@ -735,7 +735,7 @@ writes none). The programmatic wiring's default graph names the manifest's on ea
 It may also give the `settings` (checked against its plugin's `settings`) its instance starts with:
 they are put in force only while the instance keeps none of its own, so the owner's later changes
 win. A node may be `"disabled": true` (absent: enabled), and a chat-out edge `"dryRun": true`
-(absent: live): see **Node states** below. A node may name the `group` it is drawn in, a swimlane of
+(absent: live): see **Node states** below. A node may name the `group` it is drawn in, a subgraph of
 the editor (bot-os.md D69, §4.12): any name, not empty and without spaces at its ends
 (`"group": "Quest"`; absent: none); the check accepts it, and nothing that runs reads it. A view
 node may name its `path` (bot-os.md D170): it is served at `/v/<path>/`, its id when absent; only a
@@ -2560,7 +2560,7 @@ setting `dryRun`. All of these are changes of the draft, listed in the review (a
 "Stops cleared") and made by Apply. A connector is drawn as two cards (`cards.ts`, bot-os.md D60),
 one node in the graph all the same (a service connector, with no chat, D148, as one card, as any
 other node): its **in** card (`telegram-user · in`) at the left, with its chat-in output and its
-other ports, and its **out** card (`telegram-user · out`) in a column of its own at the right, with
+other ports, and its **out** card (`telegram-user · out`) at the right, past what sends to it, with
 its chat-out input, where the senders' edges end. Each card is placed on its own; selecting either
 selects the node and opens its panel (the other card shows itself selected too); removing it removes
 both, after a confirmation that names them. The split lives in the editor's view alone: the graph
@@ -2600,25 +2600,26 @@ shows and downloads the node as a module's plugin, `<id>.ts` (`script/export.ts`
 of the node's id, its manifest built from its ports and own events, its `create` the script as typed
 on the script API given from the context, typed as the editor typed it) and a `module.json` for it.
 
-**Swimlanes** (bot-os.md D69): a draft whose nodes name groups is drawn in subgraphs (`layout.ts`'s
-`swimlanes`, `subgraphs.ts`, `SubgraphNode.tsx`). The columns stay global, as above, so a stage
-lines up across subgraphs; each group is a horizontal band across them, a tinted rounded box with
-its name at its top left, ordered by its first node in the graph's order, and the ungrouped nodes
-have an unlabelled band last. The connectors (the nodes drawn as two cards) stay outside every band,
-their in cards stacked in the leftmost column and their out cards in the rightmost; a connector's
-group is kept and ignored, as its panel says. An ungrouped node with no input port (as its card
-draws them, those a `when` gates while on, wired or not), that no edge feeds and whose every edge
-(one at least) reaches a node in a subgraph, such as a person's `attention` shared by the players of
-several subgraphs (bot-os.md D136), is no band's either: it is stacked under the in cards, in the
-leftmost column. A band is a React Flow group node and its cards its children, kept inside it: a
-card cannot be dragged into another subgraph. A node's panel sets its **Group**: none, one of the
-draft's, or **new group…**, named and set; a change of the draft, applied with Apply. A subgraph's
-label zooms to fit it; resting on a node dims what it does not reach, and resting on a subgraph's
-label dims everything outside it but the edges its cards are at and the connectors those reach. A
-subgraph collapses into one card, a deck, and is drilled into (bot-os.md D181). A subgraph's colour
-is the one of a fixed palette its name hashes to, or the next free one when a subgraph before it has
-it, so that no two subgraphs share one while the palette's eight last. A draft with no group is
-drawn with no subgraph.
+**The layout and the subgraphs** (bot-os.md D69, D193, D195): the draft is laid out by ELK's layered
+algorithm (`flow.ts`, elkjs): left to right, each layer ordered to cut the crossings, each node
+aligned with what it is wired to, nodes of any size, the graph's order breaking ties. Every edge is
+routed orthogonally, in horizontal and vertical segments around the nodes, each on a track of its
+own (`route.ts`, `PortEdge.tsx`), from its output's disc to its input's: each port is where its
+handle is drawn. A card moved by hand keeps its place, its edges drawn as a step of their own, until
+the drawing is laid out again (a node, an edge or a subgraph added, removed or folded). A draft
+whose nodes name groups draws each group as a subgraph (`subgraphs.ts`, `SubgraphNode.tsx`): a
+tinted rounded box around its cards with its name at its top left, flowed like any node; a connector
+that names a group is in its subgraph, its in and out cards both (one for a game alone), and one
+that names none is on the map (one several games share), as any ungrouped node. A box is a React
+Flow group node and its cards its children, kept inside it: a card cannot be dragged into another
+subgraph. A node's panel sets its **Group**: none, one of the draft's, or **new group…**, named and
+set; a change of the draft, applied with Apply. A subgraph's label zooms to fit it; resting on a
+node dims what it does not reach, and resting on a subgraph's label dims everything outside it but
+the edges its cards are at and the cards outside every subgraph those reach. A subgraph collapses
+into one card, a deck, and is drilled into (bot-os.md D181). A subgraph's colour is the one of a
+fixed palette its name hashes to, or the next free one when a subgraph before it has it, so that no
+two subgraphs share one while the palette's eight last. A draft with no group is drawn with no
+subgraph.
 
 ### 4.13 The standard services
 

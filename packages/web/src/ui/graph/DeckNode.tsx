@@ -280,7 +280,9 @@ export function StubNode({ data }: NodeProps<StubNodeType>) {
       className={`stub ${data.side}`}
       style={{ '--port': toneColour(data.tone) } as CSSProperties}
     >
-      {data.label}
+      <span className="stub-label" title={data.label}>
+        {data.label}
+      </span>
       <Handle
         id="stub"
         type={data.side === 'in' ? 'source' : 'target'}
