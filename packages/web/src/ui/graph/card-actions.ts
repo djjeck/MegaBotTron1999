@@ -9,8 +9,8 @@ import type { TrayDo } from './tray.ts';
 export interface CardActions {
   /** Carries out what a button of `node`'s card does; `label` names it in what is said after. */
   run(node: string, what: TrayDo, label: string): void;
-  /** A lane (by its group): collapsed into a deck, opened on the map again, or drilled into. */
-  lane(name: string, what: 'collapse' | 'expand' | 'drill'): void;
+  /** A lane (by its group): collapsed into a deck, opened on the map again, drilled into, or left. */
+  lane(name: string, what: 'collapse' | 'expand' | 'drill' | 'up'): void;
 }
 
 /** None outside the editor's page (a card drawn alone, in a test): its buttons do nothing. */

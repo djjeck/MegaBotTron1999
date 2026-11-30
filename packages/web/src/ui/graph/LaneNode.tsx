@@ -4,7 +4,8 @@
  * its top left, is a button: a click zooms to fit the lane, and resting the pointer (or the focus)
  * on it dims everything outside the lane but the edges and the connectors its cards reach. The
  * ungrouped nodes' lane has no label. At its top right, Collapse folds it into one card, a deck
- * (D181, `DeckNode.tsx`), and Open drills into it: its nodes alone, fitted to the screen.
+ * (D181, `DeckNode.tsx`), and Open drills into it: its nodes, in this box still, and those outside
+ * it that it uses, fitted to the screen (§8); drilled in, Open is Back to map.
  */
 import type { Node, NodeProps } from '@xyflow/react';
 import { useReactFlow } from '@xyflow/react';
@@ -18,6 +19,8 @@ export interface LaneNodeData extends Record<string, unknown> {
   name?: string | undefined;
   /** Its colour, `r g b`. */
   colour: string;
+  /** It is the lane drilled into (§8): its box kept, Open is Back to map. */
+  drilled?: true;
   /** Its label rested on (its id), or left (undefined). */
   hover: (lane: string | undefined) => void;
 }
@@ -52,15 +55,28 @@ export function LaneNode({ id, data }: NodeProps<LaneNodeType>) {
       )}
       {name === undefined ? null : (
         <span className="lane-buttons nodrag nopan">
-          <button
-            type="button"
-            className="deck-btn"
-            title={`Open ${name}: its nodes alone, fitted to the screen`}
-            aria-label={`Open ${name}`}
-            onClick={() => actions.lane(name, 'drill')}
-          >
-            <Icon name="expand" stroke={2.4} />
-          </button>
+          {data.drilled === true ? (
+            <button
+              type="button"
+              className="deck-btn up"
+              title="Back to the whole map (Esc)"
+              aria-label={`Back to map from ${name}`}
+              onClick={() => actions.lane(name, 'up')}
+            >
+              <Icon name="back" stroke={2.4} />
+              Back to map
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="deck-btn"
+              title={`Open ${name}: its nodes and those it uses, fitted to the screen`}
+              aria-label={`Open ${name}`}
+              onClick={() => actions.lane(name, 'drill')}
+            >
+              <Icon name="expand" stroke={2.4} />
+            </button>
+          )}
           <button
             type="button"
             className="deck-btn"

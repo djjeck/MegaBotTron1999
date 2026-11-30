@@ -142,6 +142,7 @@ import {
   STUB_HEIGHT,
   stubId,
   UNGROUPED_COLOUR,
+  usedBy,
   writeCollapsed,
 } from './lanes.ts';
 import type { Placed } from './layout.ts';
@@ -299,11 +300,13 @@ export function GraphPage({
       // Kept for this visit only.
     }
   }, []);
-  const laneAction = useCallback((name: string, what: 'collapse' | 'expand' | 'drill') => {
-    if (what === 'drill') {
-      setDrilled(name);
+  const laneAction = useCallback((name: string, what: 'collapse' | 'expand' | 'drill' | 'up') => {
+    if (what === 'drill' || what === 'up') {
+      setDrilled(what === 'drill' ? name : undefined);
       return;
     }
+    // A lane collapsed from within goes up to the map, where its deck is.
+    if (what === 'collapse') setDrilled(undefined);
     setCollapsed((was) => {
       const next = new Set(was);
       if (what === 'collapse') next.add(name);
@@ -465,7 +468,8 @@ export function GraphPage({
   // to come, so that a first placement made without them does not stay.
   const pluginsKnown = available.data !== undefined || available.error !== undefined;
   // Where each card is drawn (D181, §8): on the map; folded into its collapsed lane's deck; or, while
-  // a lane is drilled into, its own and the stubs of the edges that leave it, the rest hidden.
+  // a lane is drilled into, its own, in its box, and the nodes outside it that it uses, transitively,
+  // as full cards (`usedBy`); the rest hidden, the edges to them ending in stubs.
   const folding = useMemo(() => {
     const draftNodes = new Map((draft?.nodes ?? []).map((n) => [n.id, n]));
     const groups = groupsOf(draft?.nodes ?? []);
@@ -475,14 +479,23 @@ export function GraphPage({
     const drill = drilled !== undefined && groups.includes(drilled) ? drilled : undefined;
     const folded = new Map<string, string>();
     const hidden = new Set<string>();
-    for (const c of cards) {
-      const g = laneOf(c);
-      if (drill !== undefined) {
-        if (g !== drill) hidden.add(c.id);
-      } else if (g !== undefined && collapsed.has(g)) folded.set(c.id, g);
-    }
+    if (drill !== undefined) {
+      const own = new Set((draft?.nodes ?? []).filter((n) => n.group === drill).map((n) => n.id));
+      const used = usedBy(own, draft?.edges ?? [], (e) => {
+        const from = endOf(e.from);
+        return (
+          from.port !== undefined &&
+          viewsById.get(from.node)?.outputs[from.port]?.type === 'chat-out'
+        );
+      });
+      for (const c of cards) if (!own.has(c.node) && !used.has(c.node)) hidden.add(c.id);
+    } else
+      for (const c of cards) {
+        const g = laneOf(c);
+        if (g !== undefined && collapsed.has(g)) folded.set(c.id, g);
+      }
     return { drill, folded, hidden };
-  }, [draft, cards, collapsed, drilled]);
+  }, [draft, cards, collapsed, drilled, viewsById]);
 
   /**
    * An edge's ends as drawn: its cards'; a collapsed lane's deck's boundary port for an end inside
@@ -676,18 +689,23 @@ export function GraphPage({
       ...[...stubs].filter(([, s]) => s.side === 'out').map(([id]) => id),
     ]);
     // A graph with groups is drawn in swimlanes (D69), its connectors' cards outside them; one
-    // without, or a lane drilled into, in columns alone.
+    // without in columns alone. A lane drilled into keeps its box, the nodes it uses outside it in
+    // a band of their own, with no name, and the stubs at the frame's edges.
     const groups = groupsOf(draft.nodes);
     let start: Map<string, Placed & { lane?: number }>;
     let lanes: (LaneNodeType | undefined)[] = [];
-    if (groups.length === 0 || drill !== undefined) start = layout(ids, links, height, last);
+    if (groups.length === 0) start = layout(ids, links, height, last);
     else {
-      const groupOf = (id: string): string | undefined =>
-        id.startsWith(DECK)
-          ? id.slice(DECK.length)
-          : draftNodes.get(byId.get(id)?.node ?? '')?.group;
+      const groupOf = (id: string): string | undefined => {
+        if (id.startsWith(DECK)) return id.slice(DECK.length);
+        const group = draftNodes.get(byId.get(id)?.node ?? '')?.group;
+        return drill === undefined || group === drill ? group : undefined;
+      };
       const plan = swimlanes(ids, links, height, {
-        first: new Set(shownCards.filter((c) => c.side === 'in').map((c) => c.id)),
+        first: new Set([
+          ...shownCards.filter((c) => c.side === 'in').map((c) => c.id),
+          ...[...stubs].filter(([, s]) => s.side === 'in').map(([id]) => id),
+        ]),
         last,
         groupOf,
         // The inputs its card draws (`inputsOf`, those gated by `when` included while on), wired or
@@ -726,6 +744,7 @@ export function GraphPage({
             colour:
               l.name === undefined ? UNGROUPED_COLOUR : (colours.get(l.name) ?? UNGROUPED_COLOUR),
             hover: hoverLane,
+            ...(l.name !== undefined && l.name === drill ? { drilled: true } : {}),
           },
         };
       });
@@ -1508,7 +1527,16 @@ export function GraphPage({
               selectionKeyCode="Shift"
               fitView
               // A graph of one node is not drawn at its largest: at most its own size.
-              fitViewOptions={{ maxZoom: 1 }}
+              // Drilled in, clear of the toolbar's two rows and the legend, so that the lane's box
+              // shows its buttons (§8).
+              fitViewOptions={
+                folding.drill === undefined
+                  ? { maxZoom: 1 }
+                  : {
+                      maxZoom: 1,
+                      padding: { top: '190px', left: '260px', right: '60px', bottom: '40px' },
+                    }
+              }
               minZoom={0.2}
             >
               <Background />

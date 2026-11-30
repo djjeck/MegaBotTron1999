@@ -230,9 +230,12 @@ D60).
   - each list shows three rows, then "+n more".
 - **Zoomed out**, a collapsed lane is a tile in its colour: the layers icon, its name and size, its
   health bar, the badge.
-- **Drill in:** Open fits the lane to the screen with its nodes, its systems drawn as collapsed
-  decks of their own; the edges leaving it end in labelled stubs at the frame's edge
-  (`from tg · in`); the breadcrumb joins the toolbar (§9); Esc or Back to map goes up.
+- **Drill in:** Open fits the lane to the screen with its nodes, still in its box, whose Open
+  becomes **Back to map** (Collapse goes up to its deck); its systems drawn as collapsed decks of
+  their own. The nodes outside it that it uses, transitively (what feeds its inputs, the connectors
+  it sends through, then theirs), are drawn as full cards beside it, in a band with no name; the
+  edges to a node that only uses the lane end in labelled stubs at the frame's edge (`to page`). The
+  breadcrumb joins the toolbar (§9); Esc or either Back to map goes up.
 - **A system** is a connected part of the lane's graph, its interface edges included; the owner can
   name sub-groups later (§14).
 

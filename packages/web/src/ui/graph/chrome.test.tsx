@@ -121,7 +121,8 @@ describe('the toolbar', () => {
   it('finds a node folded into a deck, and one outside the lane drilled into', async () => {
     const game: Graph = {
       ...VIEW.graph,
-      nodes: VIEW.graph.nodes.map((n) =>
+      // A node the lane does not use: hidden while it is drilled into.
+      nodes: [...VIEW.graph.nodes, { id: 'loner', plugin: 'parser' }].map((n) =>
         n.id === 'parser' || n.id === 'actor-a' ? { ...n, group: 'Game' } : n
       ),
     };
@@ -136,7 +137,7 @@ describe('the toolbar', () => {
     fireEvent.click(within(deck).getByRole('button', { name: 'Open Game' }));
     await screen.findByRole('navigation', { name: 'where you are' });
     const again = screen.getByRole('combobox', { name: 'Find a node' });
-    fireEvent.change(again, { target: { value: 'chat' } });
+    fireEvent.change(again, { target: { value: 'loner' } });
     fireEvent.keyDown(again, { key: 'Enter' });
     await waitFor(() =>
       expect(screen.queryByRole('navigation', { name: 'where you are' })).toBeNull()

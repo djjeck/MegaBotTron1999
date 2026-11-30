@@ -313,15 +313,17 @@ the server that guards them.
   with how many, its systems (its connected parts), and three lists, what needs the owner, what
   comes next and its nodes' quick actions, each row with the action its node's own card offers,
   three rows then "+n more"; zoomed out, a tile. **Expand** draws its nodes again; **Open**, on a
-  lane or a deck, drills into it: its nodes alone, the edges leaving it on stubs named by the card
-  at their other end, and a breadcrumb on the map's bar, **Back to map** or Esc going up.
-  **Modules** (`#/modules`, `ModulesPage.tsx`, docs/bot-os.md D67, D102) lists the modules
-  installed, each with its version, its source (a folder upload, a tarball, or a repository on
-  GitHub or a self-hosted Git server, linked at its commit) and when it was installed. It installs
-  modules from a folder, chosen (**Choose folder**) or dropped on the page, or from a repository's
-  link: a public GitHub one (`https://github.com/<owner>/<repo>` or `…/tree/<ref>/<path>`), or one
-  on a Git server added under **Git servers** (`GitServers.tsx`: each server with its token's Docker
-  secret, picked from `GET /modules/hosts`'s names, added with `POST /modules/hosts`, removed with
+  lane or a deck, drills into it: its nodes in its box, whose own **Back to map** and Collapse stay
+  at its top right, the nodes outside it that it uses, transitively, as full cards beside it
+  (`usedBy`), the edges to a node that only uses it on stubs named by that card, and a breadcrumb on
+  the map's bar, **Back to map** or Esc going up. **Modules** (`#/modules`, `ModulesPage.tsx`,
+  docs/bot-os.md D67, D102) lists the modules installed, each with its version, its source (a folder
+  upload, a tarball, or a repository on GitHub or a self-hosted Git server, linked at its commit)
+  and when it was installed. It installs modules from a folder, chosen (**Choose folder**) or
+  dropped on the page, or from a repository's link: a public GitHub one
+  (`https://github.com/<owner>/<repo>` or `…/tree/<ref>/<path>`), or one on a Git server added under
+  **Git servers** (`GitServers.tsx`: each server with its token's Docker secret, picked from
+  `GET /modules/hosts`'s names, added with `POST /modules/hosts`, removed with
   `DELETE /modules/hosts/<host>`), a module's own folder or a repository's that holds several. The
   folder's paths, its `module.json` files and its `.gitignore` files go to `POST /modules/plan`
   (`src/ui/module-folder.ts`), a link to `POST /modules/link`; the modules found, but those under

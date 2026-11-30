@@ -299,19 +299,47 @@ describe('a lane on the map', () => {
     expect(localStorage.getItem('mbt.graph.collapsed')).toBe('[]');
   });
 
-  it('is drawn collapsed as this browser left it, and drilled into: its nodes, stubs, the way back', async () => {
+  it('is drawn collapsed as this browser left it, and drilled into: its box, what it uses, stubs, the way back', async () => {
     localStorage.setItem('mbt.graph.collapsed', '["Game"]');
-    fakeCore({ file: game() });
+    // Another actor reads the parser's events: it uses the lane, the lane does not use it.
+    const file = game();
+    fakeCore({
+      file: {
+        ...file,
+        nodes: [...file.nodes, { id: 'actor-b', plugin: 'actor' }],
+        edges: [
+          ...file.edges,
+          { from: 'parser.events', to: 'actor-b.game-events', type: 'events' },
+        ],
+      },
+    });
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
     const deck = await screen.findByRole('group', { name: /^lane Game, collapsed/u }, slow);
     fireEvent.click(within(deck).getByRole('button', { name: 'Open Game' }));
-    // Its nodes alone, the edges leaving it on stubs named by their other end.
+    // Its nodes in its box, which keeps its buttons (§8).
+    const lane = await screen.findByRole('group', { name: 'lane Game' });
+    expect(within(lane).getByRole('button', { name: 'Back to map from Game' })).toBeDefined();
     expect(await screen.findByLabelText('node parser')).toBeDefined();
-    expect(screen.queryByLabelText('node chat · in')).toBeNull();
-    expect(screen.getByText('from chat · in')).toBeDefined();
-    expect(screen.getByText('to chat · out')).toBeDefined();
+    // The connector it reads and sends through, as full cards; the node that only reads it, a stub.
+    expect(screen.getByLabelText('node chat · in')).toBeDefined();
+    expect(screen.getByLabelText('node chat · out')).toBeDefined();
+    expect(screen.queryByText('from chat · in')).toBeNull();
+    expect(screen.queryByLabelText('node actor-b')).toBeNull();
+    expect(screen.getByText('to actor-b')).toBeDefined();
     const crumbs = screen.getByRole('navigation', { name: 'where you are' });
     expect(crumbs.textContent).toContain('Game2 nodes');
+    // The lane's own button goes up too.
+    fireEvent.click(within(lane).getByRole('button', { name: 'Back to map from Game' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: 'where you are' })).toBeNull()
+    );
+    fireEvent.click(
+      within(await screen.findByRole('group', { name: /^lane Game, collapsed/u })).getByRole(
+        'button',
+        { name: 'Open Game' }
+      )
+    );
+    await screen.findByRole('navigation', { name: 'where you are' });
     // Esc goes up; a key typed in a field does not.
     const field = document.createElement('input');
     document.body.append(field);

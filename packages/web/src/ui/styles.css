@@ -4582,6 +4582,15 @@ button.sort {
   font-size: 15px;
 }
 
+/* The lane drilled into keeps its box (§8): Open becomes Back to map, in words. */
+.lane-buttons .deck-btn.up {
+  gap: 4px;
+  width: auto;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 750;
+}
+
 /* Drilled into a lane: where it is, on the map's bar. */
 .map-bar .crumbs {
   display: flex;

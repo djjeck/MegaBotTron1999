@@ -149,3 +149,32 @@ export function lit(
     }
   return { nodes, edges: litEdges };
 }
+
+/**
+ * The nodes outside a lane drilled into that it uses, transitively (§8): those whose outputs feed
+ * its nodes' inputs (a chat in, an interface, events, commands), and the connectors its nodes send
+ * through (a chat-out edge, drawn from the sender to the connector's out card, is the connector's
+ * service all the same); then theirs, in turn. What only reads from the lane is not among them: its
+ * edges end in stubs. `sends` says whether an edge is a chat-out one.
+ */
+export function usedBy(
+  lane: ReadonlySet<string>,
+  edges: readonly { from: string; to: string }[],
+  sends: (edge: { from: string; to: string }) => boolean
+): Set<string> {
+  const node = (end: string): string => end.split('.')[0] ?? end;
+  const reached = new Set(lane);
+  const used = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const e of edges) {
+      const [user, served] = sends(e) ? [node(e.from), node(e.to)] : [node(e.to), node(e.from)];
+      if (reached.has(user) && !reached.has(served)) {
+        reached.add(served);
+        used.add(served);
+        grew = true;
+      }
+    }
+  }
+  return used;
+}
