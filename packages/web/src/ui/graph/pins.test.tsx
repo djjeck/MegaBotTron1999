@@ -8,6 +8,7 @@ import { ReactFlow, ReactFlowProvider } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphLayout } from '#src/ui/api.ts';
 import { fakeCore } from '#test/fake-core.ts';
+import { VIEW } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { ColumnGuides } from './ColumnGuides.tsx';
 import type { Drop } from './columns.ts';
@@ -121,5 +122,64 @@ describe('a node pinned by a drag', () => {
       expect(core.api.calls.some((c) => c.startsWith('PUT /graph/layout'))).toBe(true)
     );
     expect(saved.views['map']).toEqual({});
+  }, 15000);
+});
+
+describe('an edge dragged from a port', () => {
+  it('draws larger every port that would take it, until the drag ends', async () => {
+    fakeCore();
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const parser = await screen.findByLabelText('node parser', {}, slow);
+    const from = parser.querySelector('[data-testid="port out events"]') as HTMLElement;
+    fireEvent.mouseDown(from, { button: 0, clientX: 300, clientY: 300, view: window });
+    fireEvent.mouseMove(document, { clientX: 320, clientY: 310, view: window });
+    // The actor's events input takes the parser's events; nothing of the parser itself is marked.
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText('node actor-a').querySelector('[data-testid="port in game-events"]')
+          ?.className
+      ).toContain('candidate')
+    );
+    expect(parser.querySelector('.port.candidate')).toBeNull();
+    fireEvent.mouseUp(document, { clientX: 300, clientY: 300, view: window });
+    await waitFor(() => expect(document.querySelector('.port.candidate')).toBeNull());
+  }, 15000);
+});
+
+describe('an edge dragged back from an input', () => {
+  it('draws larger the outputs that would feed it', async () => {
+    fakeCore();
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const actor = await screen.findByLabelText('node actor-a', {}, slow);
+    const from = actor.querySelector('[data-testid="port in game-events"]') as HTMLElement;
+    fireEvent.mouseDown(from, { button: 0, clientX: 300, clientY: 300, view: window });
+    fireEvent.mouseMove(document, { clientX: 280, clientY: 310, view: window });
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText('node parser').querySelector('[data-testid="port out events"]')
+          ?.className
+      ).toContain('candidate')
+    );
+    fireEvent.mouseUp(document, { clientX: 280, clientY: 310, view: window });
+    await waitFor(() => expect(document.querySelector('.port.candidate')).toBeNull());
+  }, 15000);
+
+  it('marks a subgraph’s card’s port that stands for one, as its node’s', async () => {
+    fakeCore({
+      file: {
+        ...VIEW.graph,
+        nodes: VIEW.graph.nodes.map((n) => (n.id === 'actor-a' ? { ...n, group: 'Game' } : n)),
+      },
+    });
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const deck = await screen.findByRole('group', { name: /^subgraph Game, collapsed/u }, slow);
+    const parser = screen.getByLabelText('node parser');
+    const from = parser.querySelector('[data-testid="port out events"]') as HTMLElement;
+    fireEvent.mouseDown(from, { button: 0, clientX: 300, clientY: 300, view: window });
+    fireEvent.mouseMove(document, { clientX: 320, clientY: 310, view: window });
+    await waitFor(() =>
+      expect(deck.closest('.react-flow__node')?.querySelector('.port.candidate')).not.toBeNull()
+    );
+    fireEvent.mouseUp(document, { clientX: 320, clientY: 310, view: window });
   }, 15000);
 });

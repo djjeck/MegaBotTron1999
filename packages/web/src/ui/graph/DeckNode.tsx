@@ -34,6 +34,8 @@ export interface DeckNodeData extends Record<string, unknown> {
   height: number;
   /** Pinned to its column on the map by the owner (D196). */
   pinned?: boolean;
+  /** Its ports, by handle id, that would take the edge being dragged: drawn larger. */
+  candidates?: string[];
 }
 
 export type DeckNodeType = Node<DeckNodeData, 'deck'>;
@@ -123,6 +125,7 @@ function BoundaryPort(props: {
   label: string;
   connectable: boolean;
   row: number;
+  candidate?: boolean | undefined;
 }) {
   const { id, side, tone, label, connectable, row } = props;
   return (
@@ -130,7 +133,7 @@ function BoundaryPort(props: {
       id={id}
       type={side === 'in' ? 'target' : 'source'}
       position={side === 'in' ? Position.Left : Position.Right}
-      className={`port tone-${tone}`}
+      className={`port tone-${tone}${props.candidate === true ? ' candidate' : ''}`}
       style={
         {
           top: DECK_HEAD + DECK_HEALTH + DECK_PORT_ROW * row + DECK_PORT_ROW / 2,
@@ -163,10 +166,10 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
   const ports = (
     <>
       {ins.map((p, i) => (
-        <BoundaryPort key={p.id} {...p} row={i} />
+        <BoundaryPort key={p.id} {...p} row={i} candidate={data.candidates?.includes(p.id)} />
       ))}
       {outs.map((p, i) => (
-        <BoundaryPort key={p.id} {...p} row={i} />
+        <BoundaryPort key={p.id} {...p} row={i} candidate={data.candidates?.includes(p.id)} />
       ))}
     </>
   );

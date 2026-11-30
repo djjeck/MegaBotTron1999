@@ -4744,3 +4744,21 @@ button.sort {
     animation: none;
   }
 }
+
+/* An edge dragged from a port: each port on the map that would take it, larger and ringed, so that
+   where it may go is seen before the pointer gets there. Its own transform is React Flow's. */
+.react-flow__handle.port {
+  transition: scale 0.15s;
+}
+
+.react-flow__handle.port.candidate {
+  z-index: 3;
+  scale: 1.9;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--port) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__handle.port {
+    transition: none;
+  }
+}

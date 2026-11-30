@@ -88,6 +88,8 @@ export interface PluginNodeData extends Record<string, unknown> {
   portWarnings?: Record<string, string[]>;
   /** Its inputs an edge binds, by name: an optional input is hollow only while unbound. */
   bound?: string[];
+  /** Its ports that would take the edge being dragged (`in:<port>`, `out:<port>`): drawn larger. */
+  candidates?: string[];
   /** A line more about some of its ports, by name: where its commands are served (D109). */
   portNotes?: Record<string, string>;
   /** A connector's in or out card; none for a node of one card. */
@@ -128,6 +130,8 @@ function Port(props: {
   note?: string | undefined;
   /** An edge binds it. */
   bound?: boolean;
+  /** It would take the edge being dragged. */
+  candidate?: boolean;
 }) {
   const { name, port, side, index, tone, problems = [], warnings = [], note } = props;
   const tip = useId();
@@ -145,12 +149,13 @@ function Port(props: {
     ...warnings.map((w) => `warning: ${w}`),
   ];
   const mark = problems.length > 0 ? ' refused' : warnings.length > 0 ? ' warned' : '';
+  const candidate = props.candidate === true ? ' candidate' : '';
   return (
     <Handle
       id={name}
       type={side === 'in' ? 'target' : 'source'}
       position={side === 'in' ? Position.Left : Position.Right}
-      className={`port tone-${tone}${hollow ? ' optional' : ''}${mark}`}
+      className={`port tone-${tone}${hollow ? ' optional' : ''}${mark}${candidate}`}
       style={{ top, '--port': toneColour(tone) } as CSSProperties}
       tabIndex={0}
       aria-label={`${name}: ${need}`}
@@ -339,6 +344,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
     portWarnings = {},
     portNotes = {},
     bound = [],
+    candidates = [],
     side,
   } = data;
   const state = cardState(live, data.disabled === true, data.cleared === true);
@@ -435,6 +441,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
           warnings={portWarnings[name]}
           note={portNotes[name]}
           bound={bound.includes(name)}
+          candidate={candidates.includes(`in:${name}`)}
         />
       ))}
       {outputs.map(([name, port], i) => (
@@ -447,6 +454,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
           tone={outputTone(port, kind, state.look === 'grey')}
           problems={portProblems[name]}
           warnings={portWarnings[name]}
+          candidate={candidates.includes(`out:${name}`)}
         />
       ))}
     </>

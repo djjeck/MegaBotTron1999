@@ -348,6 +348,8 @@ export function GraphPage({
     bottom: number;
     box: SubgraphBox | undefined;
   }>();
+  /** The ports that would take the edge being dragged, as `<drawn id>\u0000<side>:<port>`. */
+  const [candidates, setCandidates] = useState<ReadonlySet<string>>(new Set());
   /** Bumped when a dragged card is put back where the layout has it. */
   const [snap, setSnap] = useState(0);
   /** How many times the drawing was laid out anew: its edges fade in each time. */
@@ -1016,6 +1018,9 @@ export function GraphPage({
             ...(data.get(c.id) as PluginNodeData),
             twinSelected: !selectedHere && c.side !== undefined && chosen.has(c.node),
             pinned: pins.has(c.id),
+            candidates: [...candidates].flatMap((k) =>
+              k.startsWith(`${c.id}\u0000`) ? [k.slice(c.id.length + 1)] : []
+            ),
           },
         };
       });
@@ -1031,6 +1036,9 @@ export function GraphPage({
           colour: colourOf.get(name) ?? UNGROUPED_COLOUR,
           height: d.height,
           pinned: pins.has(deckId(name)),
+          candidates: [...candidates].flatMap((k) =>
+            k.startsWith(`${deckId(name)}\u0000`) ? [k.slice(deckId(name).length + 1)] : []
+          ),
         },
       }));
       const stubNodes = [...stubs].map(([id, s]): StubNodeType => ({
@@ -1051,6 +1059,7 @@ export function GraphPage({
   }, [
     laid,
     layout,
+    candidates,
     layoutKnown,
     snap,
     draft,
@@ -1344,6 +1353,38 @@ export function GraphPage({
     (c: Edge | Connection) => connectionProblem(c) === undefined,
     [connectionProblem]
   );
+
+  /**
+   * An edge dragged from a port: every port on the map that would take it (its type, its kind, its
+   * schemas, as a drop is checked: `connectionProblem`) is drawn larger until the drag ends.
+   */
+  const connectStart = (
+    _: unknown,
+    from: { nodeId: string | null; handleId: string | null; handleType: 'source' | 'target' | null }
+  ): void => {
+    const { nodeId, handleId, handleType } = from;
+    if (nodeId === null || handleId === null) return;
+    const out = handleType !== 'target';
+    const found = new Set<string>();
+    const fits = (node: string, port: string): boolean =>
+      node !== nodeId &&
+      connectionProblem(
+        out
+          ? { source: nodeId, sourceHandle: handleId, target: node, targetHandle: port }
+          : { source: node, sourceHandle: port, target: nodeId, targetHandle: handleId }
+      ) === undefined;
+    for (const n of nodes) {
+      if (n.type === 'plugin') {
+        const ports = Object.keys(out ? n.data.view.inputs : n.data.view.outputs);
+        for (const p of ports)
+          if (fits(n.id, p)) found.add(`${n.id}\u0000${out ? 'in' : 'out'}:${p}`);
+      } else if (n.type === 'deck')
+        for (const p of n.data.deck.ports)
+          if (p.connectable && p.side === (out ? 'in' : 'out') && fits(n.id, p.id))
+            found.add(`${n.id}\u0000${p.id}`);
+    }
+    setCandidates(found);
+  };
 
   const onConnect = (c: Connection): void =>
     change((g) => connect(g, edgeOf(throughDeck(c), plugins, g, declared)));
@@ -1844,7 +1885,11 @@ export function GraphPage({
               onConnect={onConnect}
               isValidConnection={isValidConnection}
               connectionLineComponent={DraggedEdge}
-              onConnectEnd={onConnectEnd}
+              onConnectStart={connectStart}
+              onConnectEnd={(event, state) => {
+                setCandidates(new Set());
+                onConnectEnd(event, state);
+              }}
               onNodeMouseEnter={hoverNode}
               onNodeMouseLeave={leaveNode}
               deleteKeyCode={null}
