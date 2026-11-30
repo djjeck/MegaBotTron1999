@@ -2163,13 +2163,14 @@ login gives it through `ctx.secrets.store`, a view of its own store whose docume
 sealed: `{ "$sealed": 1, "iv", "tag", "data" }`, the document's JSON under AES-256-GCM, its key
 derived (HKDF-SHA256) from `bot_os_key`, the instance and document's name (`tg/login`) its
 additional data, its IV derived from that and the value (an HMAC, as SIV does: the same value seals
-the same way). Every string opened is remembered as a secret, for redaction. **Without
-`bot_os_key`** they are written in clear (mode 600), so that a fresh install still logs in, and the
-login's state says so (`atRest: "clear"`, a warning in the node's panel: provide the key); with it,
-`atRest: "sealed"`, and a document kept in clear is sealed as soon as it is read (the next start).
-**A changed or missing key:** a sealed document that does not open reads as none, so the connector
-runs needing a login, its login's `error` saying why (`its kept login does not open: …`) until it
-logs in again; nothing crashes.
+the same way). What it holds is not remembered as secret (D186): the connector marks its credentials
+itself (`secrets.remember`), as it reads and writes them, so that the names, ids and handles beside
+them stay readable. **Without `bot_os_key`** they are written in clear (mode 600), so that a fresh
+install still logs in, and the login's state says so (`atRest: "clear"`, a warning in the node's
+panel: provide the key); with it, `atRest: "sealed"`, and a document kept in clear is sealed as soon
+as it is read (the next start). **A changed or missing key:** a sealed document that does not open
+reads as none, so the connector runs needing a login, its login's `error` saying why
+(`its kept login does not open: …`) until it logs in again; nothing crashes.
 
 **Shared by the nodes of a plugin** (D185): `ctx.secrets.shared` is a store every node of one
 connector plugin reads and writes, `<data>/shared/<plugin>/`, sealed as `ctx.secrets.store` is (its

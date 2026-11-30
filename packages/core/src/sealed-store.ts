@@ -5,7 +5,10 @@
  * not, so that a fresh install without the key still logs in, the node saying its credentials sit in
  * clear. A document kept in clear is sealed as soon as it is read with the key provided. A sealed
  * document that does not open (no key, or another key) reads as none, so the connector needs a
- * login, and why is kept for its login's state; every string opened is remembered as a secret.
+ * login, and why is kept for its login's state. What a document holds is not remembered as secret:
+ * beside a credential it holds names, ids and handles (the node that saved a key, a bot's
+ * username), which, redacted, would vanish from every view, the node's own id included (bot-os.md
+ * D186). The connector marks its credentials itself (`ctx.secrets.remember`).
  */
 import { isSealed, type Sealer, SealError } from './secrets.ts';
 import { type Store, type StoreFiles } from './store.ts';
@@ -64,7 +67,6 @@ export class SealedStore implements Store {
         return undefined;
       }
     }
-    this.sealer?.rememberAll(v);
     // Kept in clear before the key was provided: sealed now.
     if (this.sealer?.available === true)
       this.base.write(name, this.sealer.seal(v, this.context(name)));
@@ -73,7 +75,6 @@ export class SealedStore implements Store {
 
   write(name: string, value: unknown): void {
     this.unreadable = undefined;
-    this.sealer?.rememberAll(value);
     if (this.sealer?.available === true)
       this.base.write(name, this.sealer.seal(value, this.context(name)));
     else this.base.write(name, value);

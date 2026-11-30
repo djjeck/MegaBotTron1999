@@ -25,8 +25,8 @@ describe('the sealer (D123)', () => {
     expect(sealer.seal({ token: '123:secret-token-value' }, 'tg/login')).toEqual(sealed);
     expect(sealer.seal({ token: '123:secret-token-value' }, 'other/login')).not.toEqual(sealed);
     expect(sealer.open(sealed, 'tg/login')).toEqual({ token: '123:secret-token-value' });
-    // Its strings are remembered: redacted from then on.
-    expect(secrets.redact('a 123:secret-token-value')).toBe(`a ${REDACTED}`);
+    // Its strings are not remembered (D186): whoever opens it marks which are secret.
+    expect(secrets.redact('a 123:secret-token-value')).toBe('a 123:secret-token-value');
     // Moved elsewhere, or tampered with: it does not open.
     expect(() => sealer.open(sealed, 'other/login')).toThrow(SealError);
     expect(() => sealer.open({ ...sealed, data: 'AAAA' }, 'tg/login')).toThrow(
@@ -212,6 +212,81 @@ describe('a store the nodes of a plugin share (D185)', () => {
     expect(new Stores(dir).ids()).not.toContain('keyring');
     expect(new Stores().ids()).toEqual([]);
     await core.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('redacts only what the connector marks secret, not the ids and names beside it (D186)', async () => {
+    // Made up: no key of anyone's.
+    const SECRET = 'sk-made-up-key-for-the-tests-AbCd';
+    const vault = definePlugin({
+      manifest: {
+        id: 'vault',
+        kinds: ['connector'],
+        description: 'keeps a key by name',
+        account: 'vault:me',
+        interface: {
+          actions: {
+            save: { help: 'Saves', input: z.object({ name: z.string(), key: z.string() }) },
+          },
+        },
+      },
+      create: (ctx) => {
+        const own = ctx.secrets?.store;
+        const shared = ctx.secrets?.shared;
+        // At its start, as a connector does: it marks the key it reads, and nothing else.
+        const keys = shared?.read<{ keys: { key: string }[] }>('keys')?.keys ?? [];
+        for (const k of keys) ctx.secrets?.remember(k.key);
+        return {
+          connector: new LoginNeeded(ctx.account ?? 'vault:me', 'vault'),
+          interface: {
+            actions: {
+              save: (v: unknown) => {
+                const { name, key } = v as { name: string; key: string };
+                ctx.secrets?.remember(key);
+                own?.write('login', { key: name, as: '@QuestBot' });
+                shared?.write('keys', { keys: [{ name, key, saved: 1, by: ctx.id }] });
+              },
+            },
+          },
+        };
+      },
+    });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-'));
+    const run = async () => {
+      const secrets = secretsWith({ bot_os_key: KEY });
+      const core = new Core({
+        clock: new VirtualClock(1),
+        dataDir: dir,
+        secrets,
+        graph: { version: 2 as const, nodes: [{ id: 'quest-ai', plugin: 'vault' }], edges: [] },
+      });
+      core.register(vault);
+      await core.start();
+      // What the UI is shown: the graph, as src/main.ts gives it, and a line logged.
+      const shown = (): string =>
+        JSON.stringify(secrets.redactDeep(core.hideSensitive(core.graph()))) +
+        secrets.redact(` quest-ai saved ExampleBot for @QuestBot: ${SECRET}`);
+      return { core, shown };
+    };
+    // The node's id, its key's name and its handle stay; the key alone is redacted.
+    const check = (text: string): void => {
+      expect(text).toContain('"id":"quest-ai"');
+      expect(text).toContain(`quest-ai saved ExampleBot for @QuestBot: ${REDACTED}`);
+      expect(text).not.toContain(SECRET);
+    };
+    const first = await run();
+    await first.core.controls.act('quest-ai', 'save', { name: 'ExampleBot', key: SECRET });
+    check(first.shown());
+    await first.core.stop();
+    // Started again (a deploy): what was sealed opens, and the same holds.
+    for (const f of [
+      path.join(dir, SHARED_DIR, 'vault', 'keys.json'),
+      path.join(new Stores(dir).dirOf('quest-ai') ?? dir, 'login.json'),
+    ])
+      expect(isSealed(JSON.parse(fs.readFileSync(f, 'utf8')))).toBe(true);
+    const again = await run();
+    check(again.shown());
+    await again.core.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 

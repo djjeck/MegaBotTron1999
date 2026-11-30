@@ -236,7 +236,10 @@ export class Sealer {
     };
   }
 
-  /** A sealed value opened, its strings remembered as secrets; a SealError if it cannot be. */
+  /**
+   * A sealed value opened; a SealError if it cannot be. Its strings are not remembered as secrets
+   * (D186): whoever opens it knows which of them are, and marks those.
+   */
   open(sealed: Sealed, context: string): unknown {
     if (!this.available)
       throw new SealError(
@@ -261,7 +264,6 @@ export class Sealer {
         `it does not open with this ${KEY_SECRET}: the key changed since it was sealed (or it was moved); provide that key, or set it again`
       );
     }
-    this.rememberAll(value);
     return value;
   }
 

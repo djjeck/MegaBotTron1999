@@ -98,7 +98,10 @@ export function openSensitive(
     }
     try {
       if (sealer === undefined) throw new SealError('there is no key to open it');
-      return sealer.open(v, contextOf(key));
+      // A config value declared sensitive is a secret, whole: each of its strings is remembered.
+      const opened = sealer.open(v, contextOf(key));
+      sealer.rememberAll(opened);
+      return opened;
     } catch (e) {
       if (!(e instanceof SealError)) throw e;
       warnings.push(
