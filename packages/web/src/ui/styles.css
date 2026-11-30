@@ -4657,6 +4657,17 @@ button.sort {
   border-color: color-mix(in srgb, var(--muted) 35%, transparent);
 }
 
+/* The box drilled into, drawn out to a new outer column a drop would make (D196). */
+.box-extension {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1.5px dashed rgb(var(--subgraph) / 70%);
+  border-radius: 12px;
+  background: rgb(var(--subgraph) / 9%);
+}
+
 .column-guide.on {
   border-color: var(--accent);
   border-style: solid;
@@ -4681,8 +4692,17 @@ button.sort {
   box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
   color: var(--accent-fg);
   font-size: 18px;
+  opacity: 0.45;
   transform: translateX(-50%) rotate(-14deg);
+  transition: opacity 0.15s;
   pointer-events: auto;
+}
+
+/* Faint, so that it does not crowd the map, but for the node under the pointer or the focus. */
+.react-flow__node:hover .pin-badge,
+.react-flow__node:focus-within .pin-badge,
+.react-flow__node.selected .pin-badge {
+  opacity: 1;
 }
 
 /* A reflow is seen (D196): the cards glide to their new places, and the edges, drawn at once where

@@ -87,8 +87,8 @@ import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
 import { FindNode, Legend, ZoomControls } from './Chrome.tsx';
 import { ColumnGuides } from './ColumnGuides.tsx';
-import type { DragModel, DrawnColumn, Drop, Pins } from './columns.ts';
-import { assignColumns, drawnColumns, landing, layoutAfter } from './columns.ts';
+import type { DragModel, DrawnColumn, Drop, Pins, SubgraphBox } from './columns.ts';
+import { assignColumns, drawnColumns, landing, layoutAfter, mergeColumns } from './columns.ts';
 import { CostTable, ranking } from './Costs.tsx';
 import type { Deck, DeckPort, MemberPort } from './deck.ts';
 import {
@@ -346,6 +346,7 @@ export function GraphPage({
     drop: Drop | undefined;
     top: number;
     bottom: number;
+    box: SubgraphBox | undefined;
   }>();
   /** Bumped when a dragged card is put back where the layout has it. */
   const [snap, setSnap] = useState(0);
@@ -847,18 +848,26 @@ export function GraphPage({
     };
     const topIds = [...new Set(ids.map(top))];
     const inner = ids.filter((id) => boxOf.has(id));
-    const columns = new Map([
-      ...assignColumns(
-        topIds,
-        links.map((l) => ({ from: top(l.from), to: top(l.to) })),
-        drill === undefined ? pins : new Map()
-      ),
-      ...assignColumns(
-        inner,
-        links.filter((l) => boxOf.has(l.from) && boxOf.has(l.to)),
-        pins
-      ),
-    ]);
+    const outer = assignColumns(
+      topIds,
+      links.map((l) => ({ from: top(l.from), to: top(l.to) })),
+      drill === undefined ? pins : new Map()
+    );
+    const own = assignColumns(
+      inner,
+      links.filter((l) => boxOf.has(l.from) && boxOf.has(l.to)),
+      pins
+    );
+    // Drilled in, the box is laid out flat with the nodes around it, its columns in one row with
+    // theirs (`mergeColumns`): ELK would put a boxed node wired outside in its box's first or last
+    // layer. The view's own columns (the pins' numbers) stay the box's.
+    const columns =
+      drill === undefined
+        ? outer
+        : mergeColumns(outer, subgraphId(drill), own, (id) =>
+            links.some((l) => l.from === id && boxOf.has(l.to))
+          );
+    const pinColumns = drill === undefined ? outer : own;
     for (const n of flowNodes) n.column = columns.get(n.id);
     const layered: FlowInput['edges'] = [];
     const stacked: FlowInput['edges'] = [];
@@ -867,7 +876,6 @@ export function GraphPage({
       boxes: boxNames.map((g) => ({
         id: subgraphId(g),
         children: ids.filter((id) => boxOf.get(id) === g),
-        column: columns.get(subgraphId(g)),
       })),
       edges: layered,
       stacked,
@@ -927,7 +935,7 @@ export function GraphPage({
       })
     );
     const viewColumns = drawnColumns(
-      new Map(members.map((id) => [id, columns.get(id) ?? 0])),
+      new Map(members.map((id) => [id, pinColumns.get(id) ?? 0])),
       extents
     );
     dragModel.current = {
@@ -937,6 +945,17 @@ export function GraphPage({
       columns: viewColumns,
       extents,
       origin,
+      ...(drill === undefined
+        ? {}
+        : {
+            box: {
+              left: origin.x,
+              top: origin.y,
+              right: origin.x + (result.boxes.get(subgraphId(drill))?.width ?? 0),
+              bottom: origin.y + (result.boxes.get(subgraphId(drill))?.height ?? 0),
+              colour: subgraphColours(groups).get(drill) ?? UNGROUPED_COLOUR,
+            },
+          }),
     };
     // A layout new to the drawing: its edges fade in as the cards glide to their places.
     if (placedKey.current !== key) setReflows((n) => n + 1);
@@ -1223,6 +1242,7 @@ export function GraphPage({
       drop: landing(model, node),
       top: Math.min(...boxes.map((b) => b.top)),
       bottom: Math.max(...boxes.map((b) => b.bottom)),
+      box: model.box,
     });
   };
   /**

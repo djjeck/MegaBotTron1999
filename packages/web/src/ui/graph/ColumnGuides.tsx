@@ -8,8 +8,9 @@
  * Decoration: what a drop does is seen in the drawing, and a pinned node carries its pin.
  */
 import { ViewportPortal } from '@xyflow/react';
-import type { DrawnColumn, Drop } from './columns.ts';
-import { EDGE_REACH, UNPIN_REACH } from './columns.ts';
+import type { CSSProperties } from 'react';
+import type { DrawnColumn, Drop, SubgraphBox } from './columns.ts';
+import { edgeReach, UNPIN_REACH } from './columns.ts';
 import { Icon } from './Icon.tsx';
 
 /** How far the guides reach above and below the view's nodes. */
@@ -21,6 +22,8 @@ export function ColumnGuides(props: {
   /** The view's nodes' top and bottom. */
   top: number;
   bottom: number;
+  /** The box drilled into: drawn wider while a drop would make a new outer column of it. */
+  box?: SubgraphBox | undefined;
 }) {
   const { columns, drop } = props;
   const first = columns[0];
@@ -44,11 +47,35 @@ export function ColumnGuides(props: {
       {icon === undefined ? null : <Icon name={icon} stroke={2.4} />}
     </div>
   );
-  const leftEdge = first.left - EDGE_REACH;
-  const rightEdge = last.right + EDGE_REACH;
+  const reach = edgeReach(columns);
+  const leftEdge = first.left - reach;
+  const rightEdge = last.right + reach;
+  // A new outer column of the box drilled into: the box drawn out to it, in its colour.
+  const box = props.box;
+  const outward =
+    box !== undefined && drop?.kind === 'new'
+      ? drop.right === first.left
+        ? { left: drop.left, right: box.left }
+        : drop.left === last.right
+          ? { left: box.right, right: drop.right }
+          : undefined
+      : undefined;
   return (
     <ViewportPortal>
       <div className="column-guides" aria-hidden="true">
+        {box === undefined || outward === undefined ? null : (
+          <div
+            className="box-extension"
+            style={
+              {
+                '--subgraph': box.colour,
+                transform: `translate(${outward.left}px, ${box.top}px)`,
+                width: outward.right - outward.left,
+                height: box.bottom - box.top,
+              } as CSSProperties
+            }
+          />
+        )}
         {band('unpin-left', 'unpin', leftEdge - UNPIN_REACH, leftEdge, 'unpin')}
         {band('new-left', 'new', leftEdge, first.left, 'plus')}
         {columns.map((c, i) => {

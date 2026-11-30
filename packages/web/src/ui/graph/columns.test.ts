@@ -8,8 +8,9 @@ import {
   assignColumns,
   drawnColumns,
   dropAt,
-  EDGE_REACH,
+  gapOf,
   layoutAfter,
+  mergeColumns,
   pinAt,
   UNPIN_REACH,
 } from './columns.ts';
@@ -65,12 +66,14 @@ describe('the columns of a view', () => {
       { column: 3, left: 400, right: 664 },
     ];
     expect(dropAt(100, [])).toBeUndefined();
+    // The new outer columns' areas as wide as the gap between two: here, 136.
+    const gap = 136;
     // Just past an outer column: a new one there; further out, unpinned.
     expect(dropAt(-5, cols)).toEqual({
       kind: 'new',
       after: -2,
       before: 0,
-      left: -EDGE_REACH,
+      left: -gap,
       right: 0,
     });
     expect(dropAt(700, cols)).toEqual({
@@ -78,19 +81,19 @@ describe('the columns of a view', () => {
       after: 3,
       before: 5,
       left: 664,
-      right: 664 + EDGE_REACH,
+      right: 664 + gap,
     });
-    expect(dropAt(-EDGE_REACH - 5, cols)).toEqual({
+    expect(dropAt(-gap - 5, cols)).toEqual({
       kind: 'unpin',
       side: 'left',
-      left: -EDGE_REACH - UNPIN_REACH,
-      right: -EDGE_REACH,
+      left: -gap - UNPIN_REACH,
+      right: -gap,
     });
-    expect(dropAt(664 + EDGE_REACH + 5, cols)).toEqual({
+    expect(dropAt(664 + gap + 5, cols)).toEqual({
       kind: 'unpin',
       side: 'right',
-      left: 664 + EDGE_REACH,
-      right: 664 + EDGE_REACH + UNPIN_REACH,
+      left: 664 + gap,
+      right: 664 + gap + UNPIN_REACH,
     });
     // A new outer column is the one next to it.
     expect(pinAt(new Map(), 'n', dropAt(-5, cols) as Drop).get('n')).toBe(-1);
@@ -171,5 +174,44 @@ describe('a drop, kept in the layout', () => {
     expect(
       layoutAfter(layout, { ...model, columns: [] }, { id: 'a', position: { x: 0, y: 0 } })
     ).toBeUndefined();
+  });
+});
+
+describe('a subgraph drilled into, in one row of columns with what is around it', () => {
+  it('puts what feeds the box before its columns, the rest after, the box’s in their order', () => {
+    const merged = mergeColumns(
+      new Map([
+        ['src', 0],
+        ['box', 1],
+        ['beside', 1],
+        ['after', 2],
+        ['reader', 1],
+      ]),
+      'box',
+      new Map([
+        ['p', -1],
+        ['q', 4],
+      ]),
+      (id) => id === 'beside'
+    );
+    expect(Object.fromEntries(merged)).toEqual({
+      src: 0,
+      beside: 1,
+      p: 2,
+      q: 3,
+      reader: 4,
+      after: 5,
+    });
+  });
+
+  it('makes a new outer column as wide as the gap between two', () => {
+    const cols = [
+      { column: 0, left: 0, right: 264 },
+      { column: 1, left: 354, right: 618 },
+      { column: 2, left: 718, right: 982 },
+    ];
+    expect(gapOf(cols)).toBe(100);
+    expect(gapOf([], 7)).toBe(7);
+    expect(dropAt(-50, cols)).toMatchObject({ kind: 'new', left: -100, right: 0 });
   });
 });

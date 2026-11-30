@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowInput, FlowNode, Point } from './flow.ts';
 import {
+  aroundBoxes,
   BOX_HEAD,
   BOX_PAD,
   fallbackFlow,
@@ -27,13 +28,13 @@ const card = (id: string, ins: string[], outs: string[]): FlowNode => ({
 /** A made-up drawing: a source, a box of two, and a sink wired from both. */
 const DRAWING: FlowInput = {
   nodes: [
-    // Each in its column (D196): a, then the box (b, then c in it), then d.
+    // Each in its column (D196): a, then the box's b and c, then d.
     { ...card('a', [], ['o']), column: 0 },
-    { ...card('b', ['i'], ['o']), column: 0 },
-    { ...card('c', ['i'], []), column: 1 },
-    { ...card('d', ['i', 'j'], []), column: 2 },
+    { ...card('b', ['i'], ['o']), column: 1 },
+    { ...card('c', ['i'], []), column: 2 },
+    { ...card('d', ['i', 'j'], []), column: 3 },
   ],
-  boxes: [{ id: 'box', children: ['b', 'c'], column: 1 }],
+  boxes: [{ id: 'box', children: ['b', 'c'] }],
   edges: [
     { id: 'a→b', source: 'a', sourcePort: 'o', target: 'b', targetPort: 'i' },
     { id: 'b→c', source: 'b', sourcePort: 'o', target: 'c', targetPort: 'i' },
@@ -52,9 +53,9 @@ const orthogonal = (points: Point[]): boolean =>
 describe('the layout, by ELK', () => {
   it('puts each port where its handle is, and boxes around their nodes', () => {
     const g = flowGraph(DRAWING);
-    expect(g.children?.map((c) => c.id)).toEqual(['a', 'd', 'box']);
-    const box = g.children?.find((c) => c.id === 'box');
-    expect(box?.children?.map((c) => c.id)).toEqual(['b', 'c']);
+    // Flat: the box is drawn around its nodes once placed, not laid out by ELK.
+    expect(g.children?.map((c) => c.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(g.children?.map((c) => c.x)).toEqual([0, 1000, 2000, 3000]);
     const d = g.children?.find((c) => c.id === 'd');
     expect(d?.ports?.map((p) => [p.x, p.y])).toEqual([
       [0, 115],
@@ -149,10 +150,10 @@ describe('two nodes of one column (D196)', () => {
     expect(stackedRoute(b, 325, a, 115)[2]).toEqual({ x: 284, y: 190 });
   });
 
-  it('routes a stacked edge in a box from the box’s corner, and skips one whose node is not placed', () => {
+  it('routes a stacked edge from where its nodes are placed, and skips one whose node is not', () => {
     const input: FlowInput = {
       nodes: [card('p', [], ['o']), card('q', ['i'], [])],
-      boxes: [{ id: 'box', children: ['p', 'q'] }],
+      boxes: [],
       edges: [],
       stacked: [
         { id: 'p→q', source: 'p', sourcePort: 'o', target: 'q', targetPort: 'i' },
@@ -161,15 +162,65 @@ describe('two nodes of one column (D196)', () => {
     };
     const result = withStacked(input, {
       placed: new Map([
-        ['p', { x: 24, y: 48 }],
-        ['q', { x: 24, y: 258 }],
+        ['p', { x: 124, y: 58 }],
+        ['q', { x: 124, y: 268 }],
       ]),
-      boxes: new Map([['box', { x: 100, y: 10, width: 312, height: 500 }]]),
+      boxes: new Map(),
       routes: new Map(),
     });
     expect(result.routes.get('p→q')?.[0]).toEqual({ x: 124 + 264, y: 58 + 115 });
     expect(result.routes.has('p→gone')).toBe(false);
     const none = { placed: new Map(), boxes: new Map(), routes: new Map() };
     expect(withStacked({ ...input, stacked: [] }, none)).toBe(none);
+  });
+});
+
+describe('a box drawn around its nodes', () => {
+  it('holds them with its label and padding, their positions its own; one with none is left out', () => {
+    const input: FlowInput = {
+      nodes: [card('p', [], []), card('q', [], []), card('out', [], [])],
+      boxes: [
+        { id: 'box', children: ['p', 'q'] },
+        { id: 'empty', children: ['gone'] },
+      ],
+      edges: [],
+    };
+    const result = aroundBoxes(input, {
+      placed: new Map([
+        ['p', { x: 400, y: 100 }],
+        ['q', { x: 800, y: 300 }],
+        ['out', { x: 0, y: 0 }],
+      ]),
+      boxes: new Map(),
+      routes: new Map(),
+    });
+    expect(result.boxes.get('box')).toEqual({
+      x: 400 - BOX_PAD,
+      y: 100 - BOX_HEAD,
+      width: 800 + 264 - 400 + 2 * BOX_PAD,
+      height: 300 + 170 - 100 + BOX_HEAD + BOX_PAD,
+    });
+    expect(result.placed.get('p')).toEqual({ x: BOX_PAD, y: BOX_HEAD });
+    expect(result.placed.get('out')).toEqual({ x: 0, y: 0 });
+    expect(result.boxes.has('empty')).toBe(false);
+    const flat = { placed: new Map(), boxes: new Map(), routes: new Map() };
+    expect(aroundBoxes({ ...input, boxes: [] }, flat)).toBe(flat);
+  });
+});
+
+describe('columns across parts not wired together (D196)', () => {
+  it('keeps each node in its column, the parts in one row of columns', async () => {
+    const { placed } = await flow({
+      nodes: [
+        { ...card('a', [], []), column: 0 },
+        { ...card('b', [], ['o']), column: 1 },
+        { ...card('c', ['i'], []), column: 3 },
+        { ...card('d', [], []), column: 2 },
+      ],
+      boxes: [],
+      edges: [{ id: 'b→c', source: 'b', sourcePort: 'o', target: 'c', targetPort: 'i' }],
+    });
+    const x = (id: string): number => placed.get(id)?.x ?? 0;
+    expect(x('a') < x('b') && x('b') < x('d') && x('d') < x('c')).toBe(true);
   });
 });

@@ -83,10 +83,10 @@ export type Drop =
   | { kind: 'unpin'; side: 'left' | 'right'; left: number; right: number };
 
 /**
- * How far the area of a new outer column reaches past the outer columns, as drawn, and the unpin
- * area past it.
+ * How far the area of a new outer column reaches past the outer columns, as drawn, with no gap
+ * between two columns to match (`edgeReach`); and the unpin area past it.
  */
-export const EDGE_REACH = 200;
+export const EDGE_REACH = 100;
 export const UNPIN_REACH = 240;
 
 /** The columns as drawn, in order, from each id's column and its box (left, right). */
@@ -114,8 +114,9 @@ export function dropAt(x: number, columns: readonly DrawnColumn[]): Drop | undef
   const last = columns.at(-1);
   if (first === undefined || last === undefined) return undefined;
   // Past the outer columns: a new leftmost or rightmost column, then, further, unpinned.
-  const leftEdge = first.left - EDGE_REACH;
-  const rightEdge = last.right + EDGE_REACH;
+  const reach = edgeReach(columns);
+  const leftEdge = first.left - reach;
+  const rightEdge = last.right + reach;
   if (x < leftEdge)
     return { kind: 'unpin', side: 'left', left: leftEdge - UNPIN_REACH, right: leftEdge };
   if (x > rightEdge)
@@ -173,6 +174,17 @@ export interface DragModel {
   extents: ReadonlyMap<string, { left: number; right: number; top: number; bottom: number }>;
   /** Where the members' positions are counted from: the corner of the box drilled into. */
   origin: { x: number; y: number };
+  /** The box drilled into, as drawn, and its colour (`r g b`): none on the map. */
+  box?: SubgraphBox | undefined;
+}
+
+/** A subgraph's box as drawn, and its colour. */
+export interface SubgraphBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  colour: string;
 }
 
 /** Where a member dragged to `position` (its own, as React Flow gives it) lands: by its middle. */
@@ -210,3 +222,47 @@ export function layoutAfter<L extends Layout>(
   if (JSON.stringify(pins) === JSON.stringify(before.views[model.view] ?? {})) return undefined;
   return { ...before, views: { ...before.views, [model.view]: pins } };
 }
+
+/**
+ * The columns of a subgraph drilled into and of the nodes around it, as one row of columns (D196):
+ * the box is laid out flat, so that ELK keeps every column of it, even of a node wired outside it.
+ * The nodes outside, by their own columns around the box's (`outer`, the box itself one node,
+ * `box`): those before it, then the box's own columns (`inner`), then those after it; one in the
+ * box's own column goes before it when it feeds the box (`feeds`), after it else. Each column a
+ * number, in that order.
+ */
+export function mergeColumns(
+  outer: ReadonlyMap<string, number>,
+  box: string,
+  inner: ReadonlyMap<string, number>,
+  feeds: (id: string) => boolean
+): Map<string, number> {
+  const at = outer.get(box) ?? 0;
+  // Each its place: a side (0 before the box, 1 in it, 2 after), then its column there.
+  const keyOf = new Map<string, [number, number]>();
+  for (const [id, column] of outer) {
+    if (id === box) continue;
+    const side = column < at || (column === at && feeds(id)) ? 0 : 2;
+    keyOf.set(id, [side, column]);
+  }
+  for (const [id, column] of inner) keyOf.set(id, [1, column]);
+  const name = ([s, c]: [number, number]): string => `${s}:${c}`;
+  const keys = [...new Map([...keyOf.values()].map((k) => [name(k), k])).values()].sort(
+    (a, b) => a[0] - b[0] || a[1] - b[1]
+  );
+  const rank = new Map(keys.map((k, i) => [name(k), i]));
+  return new Map([...keyOf].map(([id, k]) => [id, rank.get(name(k)) as number]));
+}
+
+/** The gap between two columns as drawn: the median of those drawn, or `fallback` with none. */
+export function gapOf(columns: readonly DrawnColumn[], fallback = 100): number {
+  const gaps = columns
+    .slice(1)
+    .map((c, i) => c.left - (columns[i] as DrawnColumn).right)
+    .filter((g) => g > 0)
+    .sort((a, b) => a - b);
+  return gaps.length === 0 ? fallback : (gaps[Math.floor(gaps.length / 2)] as number);
+}
+
+/** How far the area of a new outer column reaches: as wide as a gap between two columns. */
+export const edgeReach = (columns: readonly DrawnColumn[]): number => gapOf(columns, EDGE_REACH);

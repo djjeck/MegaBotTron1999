@@ -10,6 +10,7 @@ import type { GraphLayout } from '#src/ui/api.ts';
 import { fakeCore } from '#test/fake-core.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { ColumnGuides } from './ColumnGuides.tsx';
+import type { Drop } from './columns.ts';
 import { GraphPage } from './GraphPage.tsx';
 
 let restore: () => void;
@@ -53,6 +54,32 @@ describe('the columns guides', () => {
       'column-guide new',
       'column-guide unpin',
     ]);
+  });
+
+  it('draws the box drilled into out to a new outer column, on either side, but not for a gap', () => {
+    const box = { left: -30, right: 700, top: -50, bottom: 400, colour: '1 2 3' };
+    const columns = [
+      { column: 0, left: 0, right: 264 },
+      { column: 2, left: 400, right: 664 },
+    ];
+    const draw = (drop: Drop) =>
+      render(
+        <ReactFlowProvider>
+          <div style={{ width: 800, height: 600 }}>
+            <ReactFlow nodes={[]} edges={[]}>
+              <ColumnGuides columns={columns} drop={drop} top={0} bottom={300} box={box} />
+            </ReactFlow>
+          </div>
+        </ReactFlowProvider>
+      ).container.querySelector<HTMLElement>('.box-extension');
+    const left = draw({ kind: 'new', after: -2, before: 0, left: -136, right: 0 });
+    expect(left?.style.transform).toBe('translate(-136px, -50px)');
+    expect(left?.style.width).toBe('106px');
+    cleanup();
+    const right = draw({ kind: 'new', after: 2, before: 4, left: 664, right: 800 });
+    expect(right?.style.transform).toBe('translate(700px, -50px)');
+    cleanup();
+    expect(draw({ kind: 'new', after: 0, before: 2, left: 264, right: 400 })).toBeNull();
   });
 
   it('draws nothing with no column', () => {

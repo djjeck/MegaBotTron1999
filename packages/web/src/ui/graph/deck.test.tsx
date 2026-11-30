@@ -308,10 +308,15 @@ describe('a subgraph on the map', () => {
     const where = () => screen.queryByRole('navigation', { name: 'where you are' });
     fireEvent.doubleClick(within(deck).getByRole('button', { name: 'Open Game' }));
     expect(where()).toBeNull();
+    // A card's double click drills nowhere.
+    fireEvent.doubleClick(screen.getByLabelText('node chat · in'));
+    expect(where()).toBeNull();
     fireEvent.doubleClick(within(deck).getByText('1 running · 1 stopped'));
     expect(await screen.findByRole('navigation', { name: 'where you are' })).toBeDefined();
     // Drilled in, a double click in its box stays; one on the map outside it goes up.
     fireEvent.doubleClick(await screen.findByRole('group', { name: 'subgraph Game' }));
+    expect(where()).not.toBeNull();
+    fireEvent.doubleClick(await screen.findByLabelText('node parser'));
     expect(where()).not.toBeNull();
     fireEvent.doubleClick(container.querySelector('.react-flow__pane') as Element);
     await waitFor(() => expect(where()).toBeNull());

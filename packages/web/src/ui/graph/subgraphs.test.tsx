@@ -96,16 +96,19 @@ describe('the graph editor’s subgraphs', () => {
     // Drilled into: its box, around its card, past its label and padding.
     fireEvent.click(within(deck).getByRole('button', { name: 'Open Game' }));
     const game = await screen.findByRole('group', { name: 'subgraph Game' });
-    const [x = -1, y = -1] = (
-      /translate\(([\d.]+)px, ?([\d.]+)px\)/u.exec(
-        (await screen.findByLabelText('node parser')).closest<HTMLElement>('.react-flow__node')
-          ?.style.transform ?? ''
-      ) ?? []
-    )
-      .slice(1)
-      .map(Number);
-    expect(x).toBeGreaterThanOrEqual(BOX_PAD);
-    expect(y).toBeGreaterThanOrEqual(BOX_HEAD);
+    // React Flow draws each at its absolute place: the card's, less the box's.
+    const at = (e: Element | null): number[] =>
+      (
+        /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\)/u.exec(
+          e?.closest<HTMLElement>('.react-flow__node')?.style.transform ?? ''
+        ) ?? []
+      )
+        .slice(1)
+        .map(Number);
+    const [cx = 0, cy = 0] = at(await screen.findByLabelText('node parser'));
+    const [bx = 0, by = 0] = at(game);
+    expect(cx - bx).toBeGreaterThanOrEqual(BOX_PAD);
+    expect(cy - by).toBeGreaterThanOrEqual(BOX_HEAD);
     // Its label zooms to it, and resting on it, or the focus, leaves it lit.
     const label = within(game).getByRole('button', { name: 'Game' });
     fireEvent.click(label);

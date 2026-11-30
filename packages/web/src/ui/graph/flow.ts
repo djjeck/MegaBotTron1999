@@ -3,14 +3,16 @@
  * the nodes left to right and routes the edges orthogonally, in horizontal and vertical segments,
  * around the nodes and on tracks of their own, as a circuit board's. It orders each layer to cut
  * the crossings, aligns a node with what it is wired to, and takes nodes of any size: a card, a
- * subgraph's deck, a stub. A subgraph drawn open is a box, an ELK node holding its cards, flowed
- * like any other node; an edge may cross into it.
+ * subgraph's deck, a stub. A subgraph drilled into is a box drawn around its cards once they are
+ * placed (`aroundBoxes`), not an ELK node: ELK lays the view out flat, its columns the box's own
+ * and those of the nodes around it (`mergeColumns`), since ELK puts a boxed node wired outside its
+ * box in the box's first or last layer, whatever its column.
  *
  * Every port is where its handle is drawn (`elk.portConstraints: FIXED_POS`): a card's inputs on
  * its left and outputs on its right, a row each under its head, so that a route ends on its disc.
- * Each node and box is in a column (`columns.ts`, D196): ELK takes its layer from the columns'
- * order (interactive layering and cycle breaking, at the top and in a box), so that a node the
- * owner pinned stays in its column, even when that turns an edge backwards.
+ * Each node is in a column (`columns.ts`, D196): ELK takes its layer from the columns' order
+ * (interactive layering and cycle breaking), so that a node the owner pinned stays in its column,
+ * even when that turns an edge backwards.
  *
  * `flowGraph` builds ELK's input and `readFlow` reads its answer, both pure; `flow` runs it.
  */
@@ -51,8 +53,6 @@ export interface FlowNode {
 export interface FlowBox {
   id: string;
   children: string[];
-  /** Its column, among the nodes outside it. */
-  column?: number | undefined;
 }
 
 /** An edge: its ends' nodes, and their ports' handle ids when they have one. */
@@ -92,7 +92,9 @@ const OPTIONS: Record<string, string> = {
   'elk.algorithm': 'layered',
   'elk.direction': 'RIGHT',
   'elk.edgeRouting': 'ORTHOGONAL',
-  'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+  // One row of columns for the whole drawing: laid out apart, each connected part would start
+  // its columns over, and a pin would hold only in the part that reaches the first column (D196).
+  'elk.separateConnectedComponents': 'false',
   // The graph's order breaks ties, so that a small edit moves little.
   'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
   'elk.spacing.nodeNode': '40',
@@ -120,8 +122,6 @@ const portId = (node: string, side: 'in' | 'out', port: string): string =>
 
 /** ELK's input for a drawing. */
 export function flowGraph(input: FlowInput): ElkNode {
-  const inBox = new Map<string, string>();
-  for (const b of input.boxes) for (const c of b.children) inBox.set(c, b.id);
   const known = new Map(input.nodes.map((n) => [n.id, n]));
   const elkNode = (n: FlowNode): ElkNode => ({
     id: n.id,
@@ -149,21 +149,6 @@ export function flowGraph(input: FlowInput): ElkNode {
       })),
     ],
   });
-  const boxes = input.boxes
-    .filter((b) => b.children.some((c) => known.has(c)))
-    .map((b): ElkNode => ({
-      id: b.id,
-      x: xOf(b.column),
-      y: 0,
-      layoutOptions: {
-        ...BY_COLUMN,
-        'elk.padding': `[top=${BOX_HEAD},left=${BOX_PAD},bottom=${BOX_PAD},right=${BOX_PAD}]`,
-      },
-      children: b.children.flatMap((c) => {
-        const n = known.get(c);
-        return n === undefined ? [] : [elkNode(n)];
-      }),
-    }));
   // Each end on its port when the node has it, else on the node itself.
   const end = (node: string, side: 'in' | 'out', port: string | undefined): string | undefined => {
     const n = known.get(node);
@@ -179,54 +164,30 @@ export function flowGraph(input: FlowInput): ElkNode {
   return {
     id: 'root',
     layoutOptions: { ...OPTIONS, ...BY_COLUMN },
-    children: [...input.nodes.filter((n) => !inBox.has(n.id)).map(elkNode), ...boxes],
+    children: input.nodes.map(elkNode),
     edges,
   };
 }
 
-/** ELK's answer, read: the positions, the boxes, and each edge's route in absolute coordinates. */
+/** ELK's answer, read: each node's position and each edge's route, all at the top, flat. */
 export function readFlow(laid: ElkNode): FlowResult {
-  const placed = new Map<string, Point>();
-  const boxes = new Map<string, Point & { width: number; height: number }>();
-  // Where each node is, absolutely: an edge's route is given in its container's coordinates.
-  const origin = new Map<string, Point>([['root', { x: 0, y: 0 }]]);
+  const placed = new Map<string, Point>(
+    (laid.children ?? []).map((c) => [c.id, { x: c.x ?? 0, y: c.y ?? 0 }])
+  );
   const routes = new Map<string, Point[]>();
-  const edgesOf = (n: ElkNode): void => {
-    for (const e of n.edges ?? []) {
-      const container = e.container ?? n.id;
-      const o = origin.get(container) ?? { x: 0, y: 0 };
-      const points = (e.sections ?? []).flatMap((s) => [
-        s.startPoint,
-        ...(s.bendPoints ?? []),
-        s.endPoint,
-      ]);
-      if (points.length > 0)
-        routes.set(
-          e.id,
-          points.map((p) => ({ x: p.x + o.x, y: p.y + o.y }))
-        );
-    }
-  };
-  const walk = (n: ElkNode, at: Point): void => {
-    for (const c of n.children ?? []) {
-      const x = c.x ?? 0;
-      const y = c.y ?? 0;
-      origin.set(c.id, { x: at.x + x, y: at.y + y });
-      if (c.children === undefined || c.children.length === 0) placed.set(c.id, { x, y });
-      else {
-        boxes.set(c.id, { x, y, width: c.width ?? 0, height: c.height ?? 0 });
-        walk(c, { x: at.x + x, y: at.y + y });
-      }
-    }
-  };
-  walk(laid, { x: 0, y: 0 });
-  // Its edges, once every container's origin is known.
-  const all = (n: ElkNode): void => {
-    edgesOf(n);
-    for (const c of n.children ?? []) all(c);
-  };
-  all(laid);
-  return { placed, boxes, routes };
+  for (const e of laid.edges ?? []) {
+    const points = (e.sections ?? []).flatMap((s) => [
+      s.startPoint,
+      ...(s.bendPoints ?? []),
+      s.endPoint,
+    ]);
+    if (points.length > 0)
+      routes.set(
+        e.id,
+        points.map((p) => ({ x: p.x, y: p.y }))
+      );
+  }
+  return { placed, boxes: new Map(), routes };
 }
 
 let elk: ELK | undefined;
@@ -234,7 +195,7 @@ let elk: ELK | undefined;
 /** The drawing laid out by ELK. */
 export async function flow(input: FlowInput): Promise<FlowResult> {
   elk ??= new Elk();
-  return withStacked(input, readFlow(await elk.layout(flowGraph(input))));
+  return aroundBoxes(input, withStacked(input, readFlow(await elk.layout(flowGraph(input)))));
 }
 
 /** A node as placed: its box in the drawing's coordinates. */
@@ -275,18 +236,12 @@ export function stackedRoute(
 /** The result with each stacked edge's route, from where its two nodes were placed. */
 export function withStacked(input: FlowInput, result: FlowResult): FlowResult {
   if (input.stacked === undefined || input.stacked.length === 0) return result;
-  const inBox = new Map<string, string>();
-  for (const b of input.boxes) for (const c of b.children) inBox.set(c, b.id);
   const nodes = new Map(input.nodes.map((n) => [n.id, n]));
   const placedOf = (id: string): Placed | undefined => {
     const n = nodes.get(id);
     const at = result.placed.get(id);
     if (n === undefined || at === undefined) return undefined;
-    const box = inBox.get(id);
-    const o = box === undefined ? undefined : result.boxes.get(box);
-    const left = at.x + (o?.x ?? 0);
-    const top = at.y + (o?.y ?? 0);
-    return { left, right: left + n.width, top, bottom: top + n.height };
+    return { left: at.x, right: at.x + n.width, top: at.y, bottom: at.y + n.height };
   };
   const portY = (
     id: string,
@@ -337,4 +292,31 @@ export function fallbackFlow(input: FlowInput): FlowResult {
     x += width + 2 * BOX_PAD + 90;
   }
   return { placed, boxes, routes: new Map() };
+}
+
+/**
+ * Each box drawn around its nodes, once they are placed flat (absolutely): its label's room above
+ * them and its padding around them; its nodes' positions made its own, as React Flow's `parentId`
+ * wants. A box with none of its nodes placed is left out.
+ */
+export function aroundBoxes(input: FlowInput, result: FlowResult): FlowResult {
+  if (input.boxes.length === 0) return result;
+  const sizes = new Map(input.nodes.map((n) => [n.id, n]));
+  const placed = new Map(result.placed);
+  const boxes = new Map(result.boxes);
+  for (const b of input.boxes) {
+    const kids = b.children.flatMap((id) => {
+      const at = result.placed.get(id);
+      const n = sizes.get(id);
+      return at === undefined || n === undefined ? [] : [{ id, at, n }];
+    });
+    if (kids.length === 0) continue;
+    const left = Math.min(...kids.map((k) => k.at.x)) - BOX_PAD;
+    const top = Math.min(...kids.map((k) => k.at.y)) - BOX_HEAD;
+    const right = Math.max(...kids.map((k) => k.at.x + k.n.width)) + BOX_PAD;
+    const bottom = Math.max(...kids.map((k) => k.at.y + k.n.height)) + BOX_PAD;
+    boxes.set(b.id, { x: left, y: top, width: right - left, height: bottom - top });
+    for (const k of kids) placed.set(k.id, { x: k.at.x - left, y: k.at.y - top });
+  }
+  return { ...result, placed, boxes };
 }
