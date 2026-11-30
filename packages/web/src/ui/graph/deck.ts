@@ -1,6 +1,6 @@
 /**
  * A subgraph collapsed into one card, a deck (docs/design/graph-editor.md §8, bot-os.md D181), and what
- * it holds: its nodes' health, the edges that cross it as boundary ports, its systems, what needs
+ * it holds: its nodes' health, its nodes' ports (D193), its systems, what needs
  * the owner, what comes next and its nodes' quick actions, each a row with the action its node's own
  * card offers. This module chooses and sizes; `DeckNode.tsx` draws. A deck's height comes from what
  * it lists, its lists cut at three rows, and is capped, so that the map does not move as its nodes'
@@ -87,13 +87,108 @@ export interface DeckRow {
   at?: number;
 }
 
-/** A boundary port: the edges that cross the subgraph on one side, of one port type and one colour. */
+/**
+ * A port of a subgraph's card (D193): one of its nodes' ports, or several whose edges go to the same
+ * place outside it, merged; its node and port named on hover.
+ */
 export interface DeckPort {
   id: string;
   side: 'in' | 'out';
   type: string;
   tone: PortTone;
+  /** How many of its nodes' ports it stands for. */
   count: number;
+  /** What its row says: its port's name, or how many it merges (`×3`). */
+  text: string;
+  /** Which, as `node.port`, and where their edges go outside it. */
+  label: string;
+  /** It stands for one port: an edge may be drawn to it, or from it, as to that port. */
+  connectable: boolean;
+}
+
+/** A port of a node in a subgraph, with where its edges go: outside it, or inside only. */
+export interface MemberPort {
+  /** Its card, its node, and its port's name. */
+  card: string;
+  node: string;
+  port: string;
+  side: 'in' | 'out';
+  type: string;
+  tone: PortTone;
+  /** The other ends of its edges outside the subgraph, as `node.port`. */
+  outside: readonly string[];
+  /** Whether an edge binds it inside the subgraph. */
+  inside: boolean;
+}
+
+/** The handle of a deck port that stands for one port: its card and its port. */
+const ONE = 'p\u001f';
+const portHandle = (card: string, port: string): string => `${ONE}${card}\u001f${port}`;
+
+/** The card and port a deck port's handle stands for; undefined for a merged one, or another. */
+export function portOfHandle(
+  handle: string | null | undefined
+): { card: string; port: string } | undefined {
+  if (handle?.startsWith(ONE) !== true) return undefined;
+  const [card = '', port = ''] = handle.slice(ONE.length).split('\u001f');
+  return { card, port };
+}
+
+/** A member port's key, as `portsOfDeck`'s map takes it. */
+export const memberKey = (card: string, side: 'in' | 'out', port: string): string =>
+  `${card}\u0000${side}\u0000${port}`;
+
+/**
+ * A subgraph's card's ports, from its nodes' (in the graph's order), and each member port's handle
+ * on it (`memberKey`): every port with an edge outside the subgraph, or with none at all, so that
+ * it can be wired; not one wired inside it alone. Ports on one side, of one type and colour, whose
+ * edges go to the same place outside are merged into one, with their count; grouped by node.
+ */
+export function portsOfDeck(members: readonly MemberPort[]): {
+  ports: DeckPort[];
+  handles: Map<string, string>;
+} {
+  const ports = new Map<string, DeckPort & { names: string[] }>();
+  const handles = new Map<string, string>();
+  for (const m of members) {
+    if (m.outside.length === 0 && m.inside) continue;
+    const ends = [...m.outside].sort();
+    const merge =
+      ends.length === 0
+        ? undefined
+        : `m\u001f${m.side}\u001f${m.type}\u001f${m.tone}\u001f${ends.join('|')}`;
+    const id = merge ?? portHandle(m.card, m.port);
+    handles.set(memberKey(m.card, m.side, m.port), id);
+    const name = `${m.node}.${m.port}`;
+    const p = ports.get(id);
+    if (p !== undefined) {
+      p.count++;
+      p.names.push(name);
+      continue;
+    }
+    ports.set(id, {
+      id,
+      side: m.side,
+      type: m.type,
+      tone: m.tone,
+      count: 1,
+      text: m.port,
+      label: '',
+      connectable: false,
+      names: [name],
+    });
+    const q = ports.get(id);
+    if (q !== undefined) q.label = ends.join(', ');
+  }
+  return {
+    ports: [...ports.values()].map(({ names, ...p }) => ({
+      ...p,
+      connectable: p.count === 1,
+      text: p.count === 1 ? p.text : `×${p.count}`,
+      label: `${names.join(', ')}${p.label === '' ? ', unwired' : ` ${p.side === 'in' ? '←' : '→'} ${p.label}`}`,
+    })),
+    handles,
+  };
 }
 
 /** One connected part of the subgraph's graph: its nodes, and whether one needs the owner. */
@@ -116,10 +211,6 @@ export interface Deck {
   /** The worst it holds, as its corner badge says. */
   worst: 'bad' | 'warn' | 'grey' | 'draft' | undefined;
 }
-
-/** A boundary port's handle id: its side, its type, its colour. */
-export const deckPortId = (side: 'in' | 'out', type: string, tone: PortTone): string =>
-  `${side}:${type}:${tone}`;
 
 /** Inspect: its panel, where the check's problem is said in full. */
 const INSPECT: TrayButton = {
@@ -187,14 +278,14 @@ export function systemsOf(
 }
 
 /**
- * A collapsed subgraph's deck, from its members (in the graph's order), the edges between them, and
- * the edges that cross it (each with its side, port type and colour).
+ * A subgraph's deck, from its members (in the graph's order), the edges between them, and its ports
+ * (`portsOfDeck`).
  */
 export function deckOf(
   name: string,
   members: readonly DeckMember[],
   inner: readonly { from: string; to: string }[],
-  crossing: readonly { side: 'in' | 'out'; type: string; tone: PortTone }[]
+  ports: readonly DeckPort[]
 ): Deck {
   const health = { running: 0, needs: 0, stopped: 0, off: 0, pending: 0 };
   for (const m of members) health[bucketOf(m)]++;
@@ -222,13 +313,6 @@ export function deckOf(
       .filter((b) => ('call' in b.do || 'href' in b.do) && !offered.has(`${m.id} ${b.label}`))
       .map((b): DeckRow => ({ ...row(m, b.title ?? b.label, 'kind'), button: b }))
   );
-  const ports = new Map<string, DeckPort>();
-  for (const c of crossing) {
-    const id = deckPortId(c.side, c.type, c.tone);
-    const p = ports.get(id);
-    if (p === undefined) ports.set(id, { id, side: c.side, type: c.type, tone: c.tone, count: 1 });
-    else p.count++;
-  }
   const needing = new Set(needs.map((r) => r.node));
   const systems = systemsOf(
     members.map((m) => m.id),
@@ -252,7 +336,7 @@ export function deckOf(
     name,
     count: members.length,
     health,
-    ports: [...ports.values()],
+    ports: [...ports],
     systems: systems.length >= 2 ? systems : [],
     needs,
     next,

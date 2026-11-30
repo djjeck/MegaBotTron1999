@@ -9,20 +9,22 @@ import { fakeCore } from '#test/fake-core.ts';
 import { status, STOP, VIEW } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { CardActionsContext } from './card-actions.ts';
-import type { DeckMember } from './deck.ts';
+import type { DeckMember, MemberPort } from './deck.ts';
 import {
   DECK_MAX,
   deckHeight,
   deckOf,
-  deckPortId,
   healthLine,
+  memberKey,
   memberOf,
+  portOfHandle,
+  portsOfDeck,
   systemsOf,
 } from './deck.ts';
 import { DeckNode } from './DeckNode.tsx';
 import { GraphPage } from './GraphPage.tsx';
 import { cardState } from './readout.ts';
-import { deckId, isFrameId, readCollapsed, stubId, writeCollapsed } from './subgraphs.ts';
+import { deckId, isFrameId, stubId } from './subgraphs.ts';
 import type { TrayButton } from './tray.ts';
 
 let restore: () => void;
@@ -156,24 +158,50 @@ describe('a deck', () => {
     expect(d.actions.map((r) => `${r.node} ${r.button?.label ?? ''}`)).toEqual(['page Open']);
   });
 
-  it('draws the edges that cross it as one port per side, type and colour, with how many', () => {
-    const d = deckOf(
-      'L',
-      [member('a')],
-      [],
-      [
-        { side: 'in', type: 'chat-in', tone: 'chat' },
-        { side: 'in', type: 'chat-in', tone: 'chat' },
-        { side: 'in', type: 'events', tone: 'events' },
-        { side: 'out', type: 'chat-out', tone: 'actor' },
-      ]
-    );
-    expect(d.ports).toEqual([
-      { id: 'in:chat-in:chat', side: 'in', type: 'chat-in', tone: 'chat', count: 2 },
-      { id: 'in:events:events', side: 'in', type: 'events', tone: 'events', count: 1 },
-      { id: 'out:chat-out:actor', side: 'out', type: 'chat-out', tone: 'actor', count: 1 },
+  it('carries its nodes’ ports, those going to the same place merged, none wired inside alone (D193)', () => {
+    const port = (
+      node: string,
+      p: string,
+      side: 'in' | 'out',
+      outside: string[],
+      inside = false
+    ): MemberPort => ({
+      card: node,
+      node,
+      port: p,
+      side,
+      type: side === 'in' ? 'chat-in' : 'chat-out',
+      tone: side === 'in' ? 'chat' : 'actor',
+      outside,
+      inside,
+    });
+    const { ports, handles } = portsOfDeck([
+      // Two readers of one chat: one port, with how many.
+      port('a', 'chat', 'in', ['tg.chat']),
+      port('b', 'chat', 'in', ['tg.chat']),
+      // Wired inside alone: not on the card; unwired: on it, to be wired.
+      port('a', 'events', 'in', [], true),
+      port('b', 'extra', 'in', []),
+      port('a', 'chat', 'out', ['tg.chat']),
+      port('b', 'chat', 'out', ['irc.chat']),
     ]);
-    expect(deckPortId('in', 'chat-in', 'chat')).toBe('in:chat-in:chat');
+    expect(ports.map((p) => [p.side, p.text, p.label, p.count, p.connectable])).toEqual([
+      ['in', '×2', 'a.chat, b.chat ← tg.chat', 2, false],
+      ['in', 'extra', 'b.extra, unwired', 1, true],
+      ['out', 'chat', 'a.chat → tg.chat', 1, true],
+      ['out', 'chat', 'b.chat → irc.chat', 1, true],
+    ]);
+    // Each member port's handle: the merged one's, or its own, which stands for it.
+    expect(handles.get(memberKey('a', 'in', 'chat'))).toBe(
+      handles.get(memberKey('b', 'in', 'chat'))
+    );
+    expect(handles.has(memberKey('a', 'in', 'events'))).toBe(false);
+    expect(portOfHandle(handles.get(memberKey('b', 'in', 'extra')))).toEqual({
+      card: 'b',
+      port: 'extra',
+    });
+    expect(portOfHandle(handles.get(memberKey('a', 'in', 'chat')))).toBeUndefined();
+    expect(portOfHandle(null)).toBeUndefined();
   });
 
   it('names its systems, its connected parts, when it has two or more', () => {
@@ -228,34 +256,13 @@ describe('a deck', () => {
   });
 });
 
-describe('the subgraphs collapsed, kept per browser', () => {
-  it('keeps the groups collapsed, and reads nothing it cannot', () => {
-    expect([...readCollapsed()]).toEqual([]);
-    writeCollapsed(new Set(['Quest', 'Ops']));
-    expect(localStorage.getItem('mbt.graph.collapsed')).toBe('["Ops","Quest"]');
-    expect([...readCollapsed()]).toEqual(['Ops', 'Quest']);
-    localStorage.setItem('mbt.graph.collapsed', '{not json');
-    expect([...readCollapsed()]).toEqual([]);
-    localStorage.setItem('mbt.graph.collapsed', '{"a":1}');
-    expect([...readCollapsed()]).toEqual([]);
+describe('the ids drawn', () => {
+  it('names a deck and a stub, the editor’s own nodes', () => {
     expect(deckId('Ops')).toBe('::deck:Ops');
     expect(stubId('in', 'tg')).toBe('::stub:in:tg');
     expect(
       [deckId('Ops'), stubId('out', 'x'), '::subgraph', 'node', 'tg::out'].map(isFrameId)
     ).toEqual([true, true, true, false, false]);
-  });
-
-  it('collapses nothing where the browser keeps nothing', () => {
-    vi.stubGlobal('localStorage', {
-      getItem: () => {
-        throw new Error('denied');
-      },
-      setItem: () => {
-        throw new Error('denied');
-      },
-    });
-    expect([...readCollapsed()]).toEqual([]);
-    expect(() => writeCollapsed(new Set(['Ops']))).not.toThrow();
   });
 });
 
@@ -268,15 +275,15 @@ const game = (): Graph => ({
 });
 
 describe('a subgraph on the map', () => {
-  it('collapses into a deck, its crossing edges on its ports, and opens again', async () => {
+  it('is its deck on the map, its nodes’ ports on it, and takes an edge on one as on its port (D193)', async () => {
     fakeCore({ file: game(), status: status(true) });
     const { container } = render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const subgraph = await screen.findByRole('group', { name: 'subgraph Game' }, slow);
-    fireEvent.click(within(subgraph).getByRole('button', { name: 'Collapse Game' }));
-    const deck = await screen.findByRole('group', {
-      name: 'subgraph Game, collapsed: 2 nodes',
-    });
-    expect(localStorage.getItem('mbt.graph.collapsed')).toBe('["Game"]');
+    const deck = await screen.findByRole(
+      'group',
+      { name: 'subgraph Game, collapsed: 2 nodes' },
+      slow
+    );
+    expect(screen.queryByRole('group', { name: 'subgraph Game' })).toBeNull();
     expect(screen.queryByLabelText('node parser')).toBeNull();
     // Its health, and what needs the owner: the actor's stop, with its card's own Clear stop.
     expect(within(deck).getByText('1 running · 1 stopped')).toBeDefined();
@@ -291,16 +298,13 @@ describe('a subgraph on the map', () => {
       expect(container.querySelector('[data-id="chat.chat → actor-a.chat"]')).not.toBeNull()
     );
     expect(container.querySelector('[data-id="parser.events → actor-a.game-events"]')).toBeNull();
-    expect(within(deck).getByLabelText('1 chat-in in')).toBeDefined();
-    expect(within(deck).getByLabelText('1 chat-out out')).toBeDefined();
-    // Opened on the map again.
-    fireEvent.click(within(deck).getByRole('button', { name: 'Expand Game' }));
-    expect(await screen.findByLabelText('node parser')).toBeDefined();
-    expect(localStorage.getItem('mbt.graph.collapsed')).toBe('[]');
+    expect(within(deck).getByLabelText('actor-a.chat ← chat.chat')).toBeDefined();
+    expect(within(deck).getByLabelText('actor-a.chat → chat.chat')).toBeDefined();
+    // No Expand: a subgraph is never open on the map.
+    expect(within(deck).queryByRole('button', { name: 'Expand Game' })).toBeNull();
   });
 
   it('is drawn collapsed as this browser left it, and drilled into: its box, what it uses, stubs, the way back', async () => {
-    localStorage.setItem('mbt.graph.collapsed', '["Game"]');
     // Another actor reads the parser's events: it uses the subgraph, the subgraph does not use it.
     const file = game();
     fakeCore({
@@ -361,13 +365,12 @@ describe('a subgraph on the map', () => {
     expect(await screen.findByRole('group', { name: /^subgraph Game, collapsed/u })).toBeDefined();
   });
 
-  it('drills in from an open subgraph, and cuts a long list at three rows, the rest a drill away', async () => {
+  it('drills in from its deck, and cuts a long list at three rows, the rest a drill away', async () => {
     const many: Graph = {
       version: 2,
       nodes: ['a', 'b', 'c', 'd'].map((id) => ({ id, plugin: 'parser', group: 'Big' })),
       edges: [],
     };
-    localStorage.setItem('mbt.graph.collapsed', '["Big"]');
     fakeCore({
       file: many,
       status: { off: false, plugins: [] },
@@ -376,9 +379,7 @@ describe('a subgraph on the map', () => {
     const deck = await screen.findByRole('group', { name: /^subgraph Big, collapsed/u }, slow);
     // None runs yet: each is added, a change the next Apply makes, as its health says.
     expect(within(deck).getByText('4 pending')).toBeDefined();
-    fireEvent.click(within(deck).getByRole('button', { name: 'Expand Big' }));
-    const subgraph = await screen.findByRole('group', { name: 'subgraph Big' });
-    fireEvent.click(within(subgraph).getByRole('button', { name: 'Open Big' }));
+    fireEvent.click(within(deck).getByRole('button', { name: 'Open Big' }));
     expect(await screen.findByRole('navigation', { name: 'where you are' })).toBeDefined();
   });
 });
@@ -415,7 +416,18 @@ describe('a deck drawn', () => {
       'Big',
       ['a', 'b', 'c', 'd'].map((id) => member(id, { login: true, next: Date.now() + 65_000 })),
       [],
-      [{ side: 'in', type: 'events', tone: 'events' }]
+      [
+        {
+          id: 'p',
+          side: 'in',
+          type: 'events',
+          tone: 'events',
+          count: 1,
+          text: 'events',
+          label: 'a.events ← game.events',
+          connectable: true,
+        },
+      ]
     );
     const { subgraph, deck } = draw(d);
     const needs = within(deck).getByRole('region', { name: 'Needs you' });
@@ -426,7 +438,7 @@ describe('a deck drawn', () => {
     const next = within(deck).getByRole('region', { name: 'Up next' });
     expect(within(next).getAllByText(/^in 1:0[0-9]$/u)).toHaveLength(3);
     expect(
-      within(deck).getByLabelText('1 events in').querySelector('.icon-p-events')
+      within(deck).getByLabelText('a.events ← game.events').querySelector('.icon-p-events')
     ).not.toBeNull();
   });
 

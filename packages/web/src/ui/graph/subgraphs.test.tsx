@@ -79,54 +79,41 @@ const nodeOf = (label: string): HTMLElement =>
   screen.getByLabelText(label).closest('.react-flow__node') as HTMLElement;
 
 describe('the graph editor’s subgraphs', () => {
-  it('draws each group as a subgraph holding its cards, a connector in its own, and dims on hover', async () => {
+  it('draws each group as its deck on the map, a connector in its own, and its box drilled into', async () => {
     fakeCore({ file: grouped() });
-    const { container } = render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const game = await screen.findByRole('group', { name: 'subgraph Game' }, slow);
-    // No subgraph for the ungrouped nodes: they are flowed on the map (D193).
-    expect(screen.queryByRole('group', { name: 'subgraph of the ungrouped nodes' })).toBeNull();
-    // A connector that names a group is drawn in its subgraph, as any node.
-    expect(screen.getByRole('group', { name: 'subgraph Ignored' })).toBeDefined();
-    // The parser's card is placed relative to its subgraph: within it, past its label and padding.
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    const deck = await screen.findByRole('group', { name: /^subgraph Game, collapsed/u }, slow);
+    // A connector that names a group is in its subgraph, as any node (D193).
+    expect(screen.getByRole('group', { name: /^subgraph Ignored, collapsed/u })).toBeDefined();
+    // No box on the map, and no card of a node in a subgraph: its deck stands for it.
+    expect(screen.queryByRole('group', { name: 'subgraph Game' })).toBeNull();
+    expect(screen.queryByLabelText('node parser')).toBeNull();
+    expect(screen.getByLabelText('node actor-a')).toBeDefined();
+    // A node hovered: its neighbours lit, the rest dimmed.
+    fireEvent.mouseEnter(nodeOf('node actor-a'));
+    await waitFor(() => expect(nodeOf('node actor-a').className).not.toContain('dimmed'));
+    fireEvent.mouseLeave(nodeOf('node actor-a'));
+    // Drilled into: its box, around its card, past its label and padding.
+    fireEvent.click(within(deck).getByRole('button', { name: 'Open Game' }));
+    const game = await screen.findByRole('group', { name: 'subgraph Game' });
     const [x = -1, y = -1] = (
-      /translate\(([\d.]+)px, ?([\d.]+)px\)/u.exec(nodeOf('node parser').style.transform) ?? []
+      /translate\(([\d.]+)px, ?([\d.]+)px\)/u.exec(
+        (await screen.findByLabelText('node parser')).closest<HTMLElement>('.react-flow__node')
+          ?.style.transform ?? ''
+      ) ?? []
     )
       .slice(1)
       .map(Number);
     expect(x).toBeGreaterThanOrEqual(BOX_PAD);
     expect(y).toBeGreaterThanOrEqual(BOX_HEAD);
-    // The subgraph's label zooms to it, and resting on it dims what is outside it.
+    // Its label zooms to it, and resting on it, or the focus, leaves it lit.
     const label = within(game).getByRole('button', { name: 'Game' });
     fireEvent.click(label);
     fireEvent.mouseEnter(label);
-    await waitFor(() => expect(nodeOf('node chat · in').className).toContain('dimmed'));
-    expect(nodeOf('node parser').className).not.toContain('dimmed');
-    // A card outside every subgraph that its edges reach stays lit: the actor the parser feeds.
-    expect(nodeOf('node actor-a').className).not.toContain('dimmed');
-    // The edges the subgraph's cards are at stay lit, their rhombi too.
-    await waitFor(() =>
-      expect(
-        container
-          .querySelector('[data-id="parser.events → actor-a.game-events"]')
-          ?.classList.contains('dimmed')
-      ).toBe(false)
-    );
-    expect(
-      screen.getByRole('button', { name: 'edge chat.chat → actor-a.chat' }).className
-    ).toContain('dimmed');
-    fireEvent.mouseLeave(label);
-    await waitFor(() => expect(nodeOf('node chat · in').className).not.toContain('dimmed'));
-    // The keyboard's focus on the label dims as the pointer does.
     fireEvent.focus(label);
-    await waitFor(() => expect(nodeOf('node chat · in').className).toContain('dimmed'));
-    fireEvent.blur(label);
-    await waitFor(() => expect(nodeOf('node chat · in').className).not.toContain('dimmed'));
-    // A node hovered: its neighbours lit, the rest dimmed.
-    fireEvent.mouseEnter(nodeOf('node chat · out'));
-    await waitFor(() => expect(nodeOf('node parser').className).toContain('dimmed'));
-    expect(nodeOf('node actor-a').className).not.toContain('dimmed');
-    fireEvent.mouseLeave(nodeOf('node chat · out'));
     await waitFor(() => expect(nodeOf('node parser').className).not.toContain('dimmed'));
+    fireEvent.mouseLeave(label);
+    fireEvent.blur(label);
   });
 
   it('sets a node’s group from its panel: a new one, one of the draft’s, or none', async () => {
@@ -154,7 +141,9 @@ describe('the graph editor’s subgraphs', () => {
     await waitFor(() =>
       expect(core.checked.at(-1)?.nodes.find((n) => n.id === 'actor-a')?.group).toBe('Players')
     );
-    expect(await screen.findByRole('group', { name: 'subgraph Players' }, slow)).toBeDefined();
+    expect(
+      await screen.findByRole('group', { name: /^subgraph Players, collapsed/u }, slow)
+    ).toBeDefined();
     expect(screen.getByRole('button', { name: /^Apply \d+ changes?$/u })).toBeDefined();
     // Moved into the draft's other group, then the new group's Set button, then none.
     fireEvent.change(group, { target: { value: 'Game' } });
@@ -162,7 +151,7 @@ describe('the graph editor’s subgraphs', () => {
       expect(core.checked.at(-1)?.nodes.find((n) => n.id === 'actor-a')?.group).toBe('Game')
     );
     await waitFor(() =>
-      expect(screen.queryByRole('group', { name: 'subgraph Players' })).toBeNull()
+      expect(screen.queryByRole('group', { name: /^subgraph Players, collapsed/u })).toBeNull()
     );
     fireEvent.change(group, { target: { value: group.options[group.options.length - 1]?.value } });
     fireEvent.change(within(details).getByLabelText('new group'), { target: { value: 'Solo' } });
@@ -176,8 +165,10 @@ describe('the graph editor’s subgraphs', () => {
     );
     // Back to the saved graph: nothing to apply.
     expect(screen.queryByRole('button', { name: /^Apply \d+ changes?$/u })).toBeNull();
-    // A connector's panel says its group is ignored by the drawing.
-    fireEvent.click(screen.getByLabelText('node chat · in'));
+    // A connector's panel says it is drawn in its subgraph; it is found, folded into its deck.
+    const find = screen.getByRole('combobox', { name: 'Find a node' });
+    fireEvent.change(find, { target: { value: 'chat' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
     const chat = await screen.findByLabelText('details of chat');
     expect((within(chat).getByLabelText('group') as HTMLSelectElement).value).toBe('Ignored');
     expect(within(chat).getByText(/The subgraph its in and out cards are drawn in/u)).toBeDefined();
@@ -213,7 +204,7 @@ describe('the graph editor’s subgraphs', () => {
       'actor-a',
       'alice',
     ]);
-    expect(screen.getByLabelText('node actor-a')).toBeDefined();
+    expect(screen.getByRole('group', { name: /^subgraph Game, collapsed/u })).toBeDefined();
     expect(screen.getByLabelText('node alice')).toBeDefined();
   }, 15000);
 

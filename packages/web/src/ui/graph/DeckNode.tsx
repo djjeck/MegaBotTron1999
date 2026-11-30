@@ -1,10 +1,10 @@
 /**
  * A subgraph collapsed into one card, a deck (docs/design/graph-editor.md §8, bot-os.md D181; `deck.ts`
  * chooses what it holds): drawn in the subgraph's colour with an offset card behind it, its header (its
- * name, its size, the worst it holds as a corner badge, Open to drill into it, Expand to draw its
- * nodes on the map again), its health bar and its line, its boundary ports (the edges that cross
- * it, one disc per port type and colour, with how many, inputs left and outputs right, so that chats
- * still flow left to right through it), its systems, and three lists: what needs the owner, what
+ * name, its size, the worst it holds as a corner badge, Open to drill into it), its health bar and
+ * its line, its nodes' ports (D193: each named, its node on hover, those whose edges go to the same
+ * place merged, with how many; inputs left and outputs right, so that chats still flow left to
+ * right through it; one that stands for a single port takes a new edge as that port), its systems, and three lists: what needs the owner, what
  * comes next, its nodes' quick actions, each row with the action its node's own card offers, three
  * rows then "+n more". Zoomed out (§7), it is a tile: its icon, its name and size, its health bar,
  * its badge. Its buttons are carried out by the page, through `CardActionsContext`.
@@ -113,16 +113,16 @@ function List(props: { title: string; rows: readonly DeckRow[]; name: string; no
   );
 }
 
-/** A boundary port: a disc on the deck's edge, with how many edges it stands for. */
+/** A port of the deck: a disc on its edge, named after the ports it stands for. */
 function BoundaryPort(props: {
   id: string;
   side: 'in' | 'out';
   tone: PortTone;
-  type: string;
-  count: number;
+  label: string;
+  connectable: boolean;
   row: number;
 }) {
-  const { id, side, tone, type, count, row } = props;
+  const { id, side, tone, label, connectable, row } = props;
   return (
     <Handle
       id={id}
@@ -135,8 +135,9 @@ function BoundaryPort(props: {
           '--port': toneColour(tone),
         } as CSSProperties
       }
-      isConnectable={false}
-      aria-label={`${count} ${type} ${side === 'in' ? 'in' : 'out'}`}
+      isConnectable={connectable}
+      title={label}
+      aria-label={label}
     >
       {tone === 'events' ? <Icon name="p-events" duo={1} stroke={2.6} /> : null}
     </Handle>
@@ -208,15 +209,6 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
         <button
           type="button"
           className="deck-btn nodrag"
-          title={`Draw ${deck.name}'s nodes on the map`}
-          aria-label={`Expand ${deck.name}`}
-          onClick={() => actions.subgraph(deck.name, 'expand')}
-        >
-          <Icon name="chev-d" stroke={2.4} />
-        </button>
-        <button
-          type="button"
-          className="deck-btn nodrag"
           title={`Open ${deck.name}: its nodes alone, fitted to the screen`}
           aria-label={`Open ${deck.name}`}
           onClick={() => actions.subgraph(deck.name, 'drill')}
@@ -232,8 +224,8 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
       <div className="deck-ports" aria-hidden="true">
         {Array.from({ length: Math.max(ins.length, outs.length, 1) }, (_, i) => (
           <div key={i} className="deck-port-row">
-            <span>{ins[i] === undefined ? '' : `×${ins[i].count}`}</span>
-            <span>{outs[i] === undefined ? '' : `×${outs[i].count}`}</span>
+            <span title={ins[i]?.label}>{ins[i]?.text ?? ''}</span>
+            <span title={outs[i]?.label}>{outs[i]?.text ?? ''}</span>
           </div>
         ))}
       </div>

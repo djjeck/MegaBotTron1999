@@ -86,7 +86,7 @@ import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
 import { FindNode, Legend, ZoomControls } from './Chrome.tsx';
 import { CostTable, ranking } from './Costs.tsx';
-import type { Deck } from './deck.ts';
+import type { Deck, DeckPort, MemberPort } from './deck.ts';
 import {
   bucketOf,
   DECK_HEAD,
@@ -94,8 +94,10 @@ import {
   DECK_WIDTH,
   deckHeight,
   deckOf,
-  deckPortId,
+  memberKey,
   memberOf,
+  portOfHandle,
+  portsOfDeck,
 } from './deck.ts';
 import type { DeckNodeType, StubNodeData, StubNodeType } from './DeckNode.tsx';
 import { DeckNode, StubNode } from './DeckNode.tsx';
@@ -160,7 +162,6 @@ import {
   groupsOf,
   isFrameId,
   lit,
-  readCollapsed,
   STUB,
   STUB_HEIGHT,
   STUB_WIDTH,
@@ -169,7 +170,6 @@ import {
   subgraphId,
   UNGROUPED_COLOUR,
   usedBy,
-  writeCollapsed,
 } from './subgraphs.ts';
 import type { TrayDo } from './tray.ts';
 import { ZoomScale } from './ZoomScale.tsx';
@@ -232,6 +232,27 @@ const CHECK_AFTER_MS = 300;
 export const SHEETS = ['text', 'costs'] as const;
 export type Sheet = (typeof SHEETS)[number];
 
+/**
+ * A connection drawn to or from a subgraph's card's port that stands for one port (D193): to or from
+ * that port, on its card.
+ */
+function throughDeck<
+  C extends {
+    source: string;
+    sourceHandle?: string | null;
+    target: string;
+    targetHandle?: string | null;
+  },
+>(c: C): C {
+  const s = c.source.startsWith(DECK) ? portOfHandle(c.sourceHandle) : undefined;
+  const t = c.target.startsWith(DECK) ? portOfHandle(c.targetHandle) : undefined;
+  return {
+    ...c,
+    ...(s === undefined ? {} : { source: s.card, sourceHandle: s.port }),
+    ...(t === undefined ? {} : { target: t.card, targetHandle: t.port }),
+  };
+}
+
 export function GraphPage({
   loggedOut,
   restarted,
@@ -290,8 +311,7 @@ export function GraphPage({
   });
   const [said, setSaid] = useState<string>();
   const runCardRef = useRef<CardActions['run']>(() => undefined);
-  /** The subgraphs collapsed into decks, kept per browser, and the subgraph drilled into (D181, §8). */
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
+  /** The subgraph drilled into (D181, §8); on the map, every subgraph is its deck (D193). */
   const [drilled, setDrilled] = useState<string>();
   /** The drawing as ELK last laid it out (D195), for its input's key; the key it is laying out. */
   const [laid, setLaid] = useState<{ key: string; result: FlowResult }>();
@@ -320,24 +340,9 @@ export function GraphPage({
       // Kept for this visit only.
     }
   }, []);
-  const subgraphAction = useCallback(
-    (name: string, what: 'collapse' | 'expand' | 'drill' | 'up') => {
-      if (what === 'drill' || what === 'up') {
-        setDrilled(what === 'drill' ? name : undefined);
-        return;
-      }
-      // A subgraph collapsed from within goes up to the map, where its deck is.
-      if (what === 'collapse') setDrilled(undefined);
-      setCollapsed((was) => {
-        const next = new Set(was);
-        if (what === 'collapse') next.add(name);
-        else next.delete(name);
-        writeCollapsed(next);
-        return next;
-      });
-    },
-    []
-  );
+  const subgraphAction = useCallback((name: string, what: 'drill' | 'up') => {
+    setDrilled(what === 'drill' ? name : undefined);
+  }, []);
   const cardActions = useMemo<CardActions>(
     () => ({
       run: (node, what, label) => runCardRef.current(node, what, label),
@@ -490,7 +495,7 @@ export function GraphPage({
   // The plugins' ports make the cards (and their heights): placed once they are known, or known not
   // to come, so that a first placement made without them does not stay.
   const pluginsKnown = available.data !== undefined || available.error !== undefined;
-  // Where each card is drawn (D181, §8): on the map; folded into its collapsed subgraph's deck; or, while
+  // Where each card is drawn (D181, D193, §8): on the map; folded into its subgraph's deck; or, while
   // a subgraph is drilled into, its own, in its box, and the nodes outside it that it uses, transitively,
   // as full cards (`usedBy`); the rest hidden, the edges to them ending in stubs.
   const folding = useMemo(() => {
@@ -515,14 +520,69 @@ export function GraphPage({
     } else
       for (const c of cards) {
         const g = subgraphOf(c);
-        if (g !== undefined && collapsed.has(g)) folded.set(c.id, g);
+        if (g !== undefined) folded.set(c.id, g);
       }
     return { drill, folded, hidden };
-  }, [draft, cards, collapsed, drilled, viewsById]);
+  }, [draft, cards, drilled, viewsById]);
+
+  // The nodes whose cards are folded into a deck, for the selection to keep (`selectionChanged`).
+  const undrawn = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    undrawn.current = new Set([...folding.folded.keys()].map(nodeOfCard));
+  }, [folding]);
+
+  // Each subgraph's card's ports on the map (D193, `portsOfDeck`): its nodes', each with where its
+  // edges go; and each member port's handle on it, which the edges outside it end on.
+  const deckPorts = useMemo(() => {
+    const byGroup = new Map<string, DeckPort[]>();
+    const handles = new Map<string, string>();
+    const { folded } = folding;
+    const edges = (draft?.edges ?? []).map((e) => ({
+      e,
+      from: endOf(e.from),
+      to: endOf(e.to),
+      toCard: targetCard(e, viewsById),
+    }));
+    for (const name of new Set(folded.values())) {
+      const members: MemberPort[] = [];
+      for (const c of cards) {
+        if (folded.get(c.id) !== name) continue;
+        for (const [port, p] of Object.entries(c.view.inputs)) {
+          const mine = edges.filter((x) => x.toCard === c.id && x.to.port === port);
+          members.push({
+            card: c.id,
+            node: c.node,
+            port,
+            side: 'in',
+            type: p.type,
+            tone: inputTone(p, kindOfPlugin),
+            outside: mine.filter((x) => folded.get(x.from.node) !== name).map((x) => x.e.from),
+            inside: mine.some((x) => folded.get(x.from.node) === name),
+          });
+        }
+        for (const [port, p] of Object.entries(c.view.outputs)) {
+          const mine = edges.filter((x) => x.from.node === c.id && x.from.port === port);
+          members.push({
+            card: c.id,
+            node: c.node,
+            port,
+            side: 'out',
+            type: p.type,
+            tone: outputTone(p, kindOf(c.view), false),
+            outside: mine.filter((x) => folded.get(x.toCard) !== name).map((x) => x.e.to),
+            inside: mine.some((x) => folded.get(x.toCard) === name),
+          });
+        }
+      }
+      const d = portsOfDeck(members);
+      byGroup.set(name, d.ports);
+      for (const [k, v] of d.handles) handles.set(k, v);
+    }
+    return { byGroup, handles };
+  }, [folding, draft, cards, viewsById, kindOfPlugin]);
 
   /**
-   * An edge's ends as drawn: its cards'; a collapsed subgraph's deck's boundary port for an end inside
-   * it; a stub for an end outside a subgraph drilled into; none for an edge within one deck, or between
+   * An edge's ends as drawn: its cards'; a subgraph's card's port for an end inside it (D193); a stub for an end outside a subgraph drilled into; none for an edge within one deck, or between
    * two hidden cards.
    */
   const endsOf = useCallback(
@@ -585,13 +645,19 @@ export function GraphPage({
         ...ends,
         ...(sg === undefined
           ? {}
-          : { source: deckId(sg), sourceHandle: deckPortId('out', out.type, out.tone) }),
+          : {
+              source: deckId(sg),
+              sourceHandle: deckPorts.handles.get(memberKey(source, 'out', from.port ?? '')),
+            }),
         ...(tg === undefined
           ? {}
-          : { target: deckId(tg), targetHandle: deckPortId('in', inn.type, inn.tone) }),
+          : {
+              target: deckId(tg),
+              targetHandle: deckPorts.handles.get(memberKey(target, 'in', to.port ?? '')),
+            }),
       };
     },
-    [viewsById, live, draft, kindOfPlugin, folding]
+    [viewsById, live, draft, kindOfPlugin, folding, deckPorts]
   );
 
   useEffect(() => {
@@ -653,7 +719,7 @@ export function GraphPage({
       return ends === undefined ? [] : [{ ...ends, key: edgeKey(e) }];
     });
     const groups = groupsOf(draft.nodes);
-    // Each collapsed subgraph's deck (§8), from its cards in the graph's order.
+    // Each subgraph's deck (§8, D193), from its cards in the graph's order.
     const decks = new Map<string, { deck: Deck; height: number }>();
     for (const name of new Set(folded.values())) {
       const members = cards.filter((c) => folded.get(c.id) === name);
@@ -664,10 +730,7 @@ export function GraphPage({
         draft.edges
           .map((e) => ({ from: endOf(e.from).node, to: targetCard(e, viewsById) }))
           .filter((l) => ids.has(l.from) && ids.has(l.to)),
-        drawnEdges.flatMap((e) => [
-          ...(e.target === deckId(name) ? [{ side: 'in' as const, ...e.in }] : []),
-          ...(e.source === deckId(name) ? [{ side: 'out' as const, ...e.out }] : []),
-        ])
+        deckPorts.byGroup.get(name) ?? []
       );
       decks.set(name, { deck, height: deckHeight(deck) });
     }
@@ -689,8 +752,8 @@ export function GraphPage({
     }
     const shownCards = cards.filter((c) => !hidden.has(c.id) && !folded.has(c.id));
     // The drawing for ELK (D195, `flow.ts`), in the graph's order, so that a tie keeps it: the stubs
-    // in, each card or deck, the stubs out. A subgraph drawn open is a box around its cards; a
-    // collapsed one is its deck.
+    // in, each card or deck, the stubs out. The subgraph drilled into is a box around its cards;
+    // on the map, a subgraph is its deck.
     const ids = [
       ...[...stubs].filter(([, s]) => s.side === 'in').map(([id]) => id),
       ...[
@@ -738,11 +801,11 @@ export function GraphPage({
         outs: Object.keys(view.outputs).map((p, i) => ({ id: p, y: row(i, HEAD_HEIGHT) })),
       };
     });
-    // Each open subgraph's box: on the map, every group's not collapsed; drilled in, its own alone.
+    // The box of the subgraph drilled into: on the map, every subgraph is its deck (D193).
     const boxOf = new Map<string, string>();
     for (const c of shownCards) {
       const g = draftNodes.get(c.node)?.group;
-      if (g !== undefined && (drill === undefined || g === drill)) boxOf.set(c.id, g);
+      if (g !== undefined && g === drill) boxOf.set(c.id, g);
     }
     const boxNames = [...new Set(boxOf.values())];
     const flowInput: FlowInput = {
@@ -796,7 +859,6 @@ export function GraphPage({
           name: g,
           colour: colourOf.get(g) ?? UNGROUPED_COLOUR,
           hover: hoverSubgraph,
-          ...(g === drill ? { drilled: true } : {}),
         },
       };
     });
@@ -1049,8 +1111,14 @@ export function GraphPage({
         pendingSelect.current = undefined;
       }
       setSelected((was) =>
-        was.nodes.join('\n') === next.nodes.join('\n') &&
-        was.edges.join('\n') === next.edges.join('\n')
+        // A node folded into its subgraph's deck as it is edited (its group set) keeps its panel:
+        // its card is gone, not unselected. A click on the map clears it (`onPaneClick`).
+        (next.nodes.length === 0 &&
+          next.edges.length === 0 &&
+          was.nodes.length > 0 &&
+          was.nodes.every((n) => undrawn.current.has(n))) ||
+        (was.nodes.join('\n') === next.nodes.join('\n') &&
+          was.edges.join('\n') === next.edges.join('\n'))
           ? was
           : next
       );
@@ -1070,12 +1138,13 @@ export function GraphPage({
    * and draws the line as refused.
    */
   const connectionProblem = useCallback(
-    (c: {
+    (d: {
       source: string;
       sourceHandle?: string | null;
       target: string;
       targetHandle?: string | null;
     }): string | undefined => {
+      const c = throughDeck(d);
       const output =
         c.sourceHandle == null ? undefined : viewsById.get(c.source)?.outputs[c.sourceHandle];
       const input =
@@ -1092,7 +1161,7 @@ export function GraphPage({
   );
 
   const onConnect = (c: Connection): void =>
-    change((g) => connect(g, edgeOf(c, plugins, g, declared)));
+    change((g) => connect(g, edgeOf(throughDeck(c), plugins, g, declared)));
 
   /**
    * An edge dropped on a node rather than on one of its ports: a node whose inputs its config
@@ -1122,7 +1191,12 @@ export function GraphPage({
       ?.closest('.react-flow__node')
       ?.getAttribute('data-id');
     if (card == null || isFrameId(card)) return;
-    const from = { node: nodeOfCard(handle.nodeId), port: handle.id };
+    // From a subgraph's card's port (D193): from the port it stands for.
+    const via = handle.nodeId.startsWith(DECK) ? portOfHandle(handle.id) : undefined;
+    const from =
+      via === undefined
+        ? { node: nodeOfCard(handle.nodeId), port: handle.id }
+        : { node: nodeOfCard(via.card), port: via.port };
     const to = nodeOfCard(card);
     const dropped = dropOn(draft, from, to, plugins, declared);
     if (dropped === undefined) return;
@@ -1572,6 +1646,11 @@ export function GraphPage({
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onSelectionChange={selectionChanged}
+              onPaneClick={() =>
+                setSelected((was) =>
+                  was.nodes.length === 0 && was.edges.length === 0 ? was : { nodes: [], edges: [] }
+                )
+              }
               onConnect={onConnect}
               isValidConnection={isValidConnection}
               connectionLineComponent={DraggedEdge}

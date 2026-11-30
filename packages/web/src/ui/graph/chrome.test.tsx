@@ -126,7 +126,6 @@ describe('the toolbar', () => {
         n.id === 'parser' || n.id === 'actor-a' ? { ...n, group: 'Game' } : n
       ),
     };
-    localStorage.setItem('mbt.graph.collapsed', '["Game"]');
     fakeCore({ file: game });
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
     const deck = await screen.findByRole('group', { name: /^subgraph Game, collapsed/u }, slow);

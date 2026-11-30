@@ -295,42 +295,39 @@ the server that guards them.
   right, its layers ordered to cut the crossings, every edge in horizontal and vertical segments
   around the nodes, on tracks of their own (`route.ts`); a card moved by hand keeps its place, its
   edges a step of their own, until the drawing is laid out again. **Subgraphs** (docs/bot-os.md D69,
-  D193): a node's panel sets its **Group** (none, one of the draft's, or **new group…**, named and
-  set), a change of the draft like any other; each group is drawn as a subgraph (`subgraphs.ts`,
-  `SubgraphNode.tsx`), a tinted box around its cards with its name at its top left, flowed like any
-  node, a connector that names a group in it, its in and out cards both. A card is its subgraph's
-  child in React Flow, and stays in its subgraph when dragged. A subgraph's label zooms to fit it;
-  resting on a node dims what it does not reach, and on a subgraph's label everything outside the
-  subgraph but its edges and the cards outside every subgraph they reach. Its colour comes from a
-  fixed palette, by a hash of its name, the next free one when an earlier subgraph has it. A
-  subgraph's **Collapse**, at its top right, folds it into one card, a deck (docs/bot-os.md D181,
-  `deck.ts`, `DeckNode.tsx`; kept in the browser's storage): its name and size, the worst it holds
-  as a corner badge, its health bar, the edges that cross it as one port per port type and colour
-  with how many, its systems (its connected parts), and three lists, what needs the owner, what
-  comes next and its nodes' quick actions, each row with the action its node's own card offers,
-  three rows then "+n more"; zoomed out, a tile. **Expand** draws its nodes again; **Open**, on a
-  subgraph or a deck, drills into it: its nodes in its box, whose own **Back to map** and Collapse
-  stay at its top right, the nodes outside it that it uses, transitively, as full cards beside it
-  (`usedBy`), the edges to a node that only uses it on stubs named by that card, and a breadcrumb on
-  the map's bar, **Back to map** or Esc going up. **Modules** (`#/modules`, `ModulesPage.tsx`,
-  docs/bot-os.md D67, D102) lists the modules installed, each with its version, its source (a folder
-  upload, a tarball, or a repository on GitHub or a self-hosted Git server, linked at its commit)
-  and when it was installed. It installs modules from a folder, chosen (**Choose folder**) or
-  dropped on the page, or from a repository's link: a public GitHub one
-  (`https://github.com/<owner>/<repo>` or `…/tree/<ref>/<path>`), or one on a Git server added under
-  **Git servers** (`GitServers.tsx`: each server with whether it has a token, added with its token
-  typed unseen, `POST /modules/hosts`, its token replaced the same way, removed with
-  `DELETE /modules/hosts/<host>`; and GitHub's token, kept or forgotten with
-  `POST /modules/github-token`, docs/bot-os.md D190), a module's own folder or a repository's that
-  holds several. The folder's paths, its `module.json` files and its `.gitignore` files go to
-  `POST /modules/plan` (`src/ui/module-folder.ts`), a link to `POST /modules/link`; the modules
-  found, but those under `vendor/`, are a checklist (`ModuleChecklist.tsx`): each with its path,
-  version, status against the one installed (`new`, `update x → y`, `same version`, `older x → y`),
-  its files and those left out (its tests and a folder's `.gitignore`d paths, unless its
-  `module.json` lists `files`), all checked but downgrades and those refused. **Install** sends each
-  checked module on its own (a folder's files, only that module's, as base64; a repository's module
-  as its source at the commit looked up), with its progress (`Installing 2 of 5: dice…`, and an
-  upload's bytes sent, through `XMLHttpRequest`, whose upload reports them, D104), and lists how
+  D181, D193): a node's panel sets its **Group** (none, one of the draft's, or **new group…**, named
+  and set), a change of the draft like any other; on the map each group is drawn as one card, its
+  deck (`deck.ts`, `DeckNode.tsx`), flowed like any node, a connector that names a group in it, its
+  in and out cards both: its name and size, the worst it holds as a corner badge, its health bar,
+  its nodes' ports (each port with an edge outside it, or with none, named, its node on hover; those
+  whose edges go to the same place merged, with how many; one that stands for a single port takes a
+  new edge as that port, `portsOfDeck`), its systems (its connected parts), and three lists, what
+  needs the owner, what comes next and its nodes' quick actions, each row with the action its node's
+  own card offers, three rows then "+n more"; zoomed out, a tile. Its colour comes from a fixed
+  palette, by a hash of its name, the next free one when an earlier subgraph has it. **Open** drills
+  into it: its nodes in its box (`SubgraphNode.tsx`), whose label zooms to fit it and whose **Back
+  to map** is at its top right, the nodes outside it that it uses, transitively, as full cards
+  beside it (`usedBy`), the edges to a node that only uses it on stubs named by that card, and a
+  breadcrumb on the map's bar, **Back to map** or Esc going up. Resting on a node dims what it does
+  not reach, and on a subgraph's label everything outside it but its edges and the cards outside
+  every subgraph they reach. **Modules** (`#/modules`, `ModulesPage.tsx`, docs/bot-os.md D67, D102)
+  lists the modules installed, each with its version, its source (a folder upload, a tarball, or a
+  repository on GitHub or a self-hosted Git server, linked at its commit) and when it was installed.
+  It installs modules from a folder, chosen (**Choose folder**) or dropped on the page, or from a
+  repository's link: a public GitHub one (`https://github.com/<owner>/<repo>` or
+  `…/tree/<ref>/<path>`), or one on a Git server added under **Git servers** (`GitServers.tsx`: each
+  server with whether it has a token, added with its token typed unseen, `POST /modules/hosts`, its
+  token replaced the same way, removed with `DELETE /modules/hosts/<host>`; and GitHub's token, kept
+  or forgotten with `POST /modules/github-token`, docs/bot-os.md D190), a module's own folder or a
+  repository's that holds several. The folder's paths, its `module.json` files and its `.gitignore`
+  files go to `POST /modules/plan` (`src/ui/module-folder.ts`), a link to `POST /modules/link`; the
+  modules found, but those under `vendor/`, are a checklist (`ModuleChecklist.tsx`): each with its
+  path, version, status against the one installed (`new`, `update x → y`, `same version`,
+  `older x → y`), its files and those left out (its tests and a folder's `.gitignore`d paths, unless
+  its `module.json` lists `files`), all checked but downgrades and those refused. **Install** sends
+  each checked module on its own (a folder's files, only that module's, as base64; a repository's
+  module as its source at the commit looked up), with its progress (`Installing 2 of 5: dice…`, and
+  an upload's bytes sent, through `XMLHttpRequest`, whose upload reports them, D104), and lists how
   each went; the restart is then offered once. A module from a repository with a newer commit that
   changed its own directory (the shell checks every 6 hours, or **Check for updates**; D103) says
   `update available` with the commit and its date, linked to its host's comparison (and, when the

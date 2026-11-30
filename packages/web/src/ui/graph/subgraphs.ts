@@ -27,28 +27,6 @@ export const STUB_WIDTH = 180;
 /** Whether a drawn node is the editor's own (a subgraph, a deck, a stub), not a node of the graph. */
 export const isFrameId = (id: string): boolean => id.startsWith('::');
 
-/** Where the subgraphs collapsed are kept: the editor's view, per browser (D181, §8). */
-const COLLAPSED_KEY = 'mbt.graph.collapsed';
-
-/** The subgraphs collapsed in this browser, by group. */
-export function readCollapsed(): Set<string> {
-  try {
-    const v: unknown = JSON.parse(globalThis.localStorage?.getItem(COLLAPSED_KEY) ?? '[]');
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  } catch {
-    return new Set();
-  }
-}
-
-/** Keeps the subgraphs collapsed in this browser. */
-export function writeCollapsed(groups: ReadonlySet<string>): void {
-  try {
-    globalThis.localStorage?.setItem(COLLAPSED_KEY, JSON.stringify([...groups].sort()));
-  } catch {
-    // A browser that keeps nothing (private mode): collapsed for this visit only.
-  }
-}
-
 /** The groups of a draft's nodes, each once, in the order of the first node of each. */
 export function groupsOf(nodes: readonly GraphNode[]): string[] {
   return [...new Set(nodes.flatMap((n) => (n.group === undefined ? [] : [n.group])))];
