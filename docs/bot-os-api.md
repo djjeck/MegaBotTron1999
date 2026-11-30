@@ -2148,12 +2148,11 @@ and tells, and a failed plugin's reason, through them, and the entry point its `
 event log. A connector's `ctx.secrets` holds no Docker secret: `secrets.remember(value)` marks a
 value the connector holds as secret, to be redacted as the Docker secrets are (a credential it keeps
 in its store, a value typed in its login), and `secrets.store` and `secrets.shared` are its sealed
-stores, below; no other kind of plugin has `ctx.secrets`. A manifest no longer declares secrets, nor
-config keys that name one (the `secrets` and `configSecrets` of the releases before 0.1.91), and the
-editor lists none. `core.secretStore` keeps the core's own secrets (a login done later through the
-UI), each in `/data/core/secrets/<name>.json` of mode 600: AES-256-GCM with a random IV and the
-secret's name as additional data, under a key derived (HKDF-SHA256) from the `bot_os_key` Docker
-secret; without that secret it stores nothing.
+stores, below; no other kind of plugin has `ctx.secrets`. A manifest declares no secrets.
+`core.secretStore` keeps the core's own secrets (a login done later through the UI), each in
+`/data/core/secrets/<name>.json` of mode 600: AES-256-GCM with a random IV and the secret's name as
+additional data, under a key derived (HKDF-SHA256) from the `bot_os_key` Docker secret; without that
+secret it stores nothing.
 
 **Credentials sealed at rest** (bot-os.md D123, `Sealer`, `SealedStore`): a connector keeps what a
 login gives it through `ctx.secrets.store`, a view of its own store whose documents are written
@@ -3051,12 +3050,12 @@ its bytes is for later.
   §4.6, D93). Its password comes from its login in its node's panel (`irc-login.ts`, bot-os.md
   D189): typed there, checked by logging in to ZNC (its welcome, `001`, or its refusal, `464`), and
   kept in its sealed store, which its next start connects with; without one it runs needing a login.
-  No Docker secret: the `znc_password` of the releases before 0.1.91 is not read. It opens one
-  connection however often it is started (networks' clone limits). It logs each line of the channel,
-  played back or live, as `irc.line`, and each step of the connection as `irc.status`. It formats
-  nothing: a Markdown text goes as written, an HTML one as the text it shows (`htmlToPlain`, D164).
-  With `healthPort` it serves `GET /health`: 200 while it is in the channel, 503 when not; kept for
-  the configs that set it, though the shell's own health endpoint (§4.11) covers every connector.
+  It opens one connection however often it is started (networks' clone limits). It logs each line of
+  the channel, played back or live, as `irc.line`, and each step of the connection as `irc.status`.
+  It formats nothing: a Markdown text goes as written, an HTML one as the text it shows
+  (`htmlToPlain`, D164). With `healthPort` it serves `GET /health`: 200 while it is in the channel,
+  503 when not; kept for the configs that set it, though the shell's own health endpoint (§4.11)
+  covers every connector.
 - **`telegram-bot`** (`packages/connectors/src/plugins/telegram-bot.ts`, on grammY in
   `packages/connectors/src/transport/telegram-bot.ts`): a bot, made at `create` (with auto-retry)
   from the token pasted in its node's panel (§4.5, D116: `bot-login.ts`, checked with `getMe`, kept
@@ -3144,14 +3143,14 @@ its bytes is for later.
   labelled with the key's last characters, never the key). A key is shown by its last characters
   only (`ExampleBot (…AbCd)`). Without a key it runs as `LoginNeeded`, its `ask` answering
   `{ ok: false, error: 'it needs an API key: log in from its node' }` with no call; a node whose
-  saved key was deleted says so. It takes no Docker secret (bot-os.md D188). Its configuration holds
-  the defaults of `ask` (§4.13): `model` (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset:
-  the model's own) and `cacheTtl`. It offers `ask` as its interface's action, for the plugins an
-  edge binds to it. A system prompt is sent with a cache breakpoint, so calls that share one pay for
-  it once; `cacheTtl` says how long it stays cached: `5m` (the API's default) or `1h`, for calls
-  more than five minutes apart (writing it costs more, reading it the same), and a request may ask
-  its own. **A model connector** (`model: true`, §4.5, bot-os.md D117): it logs each call, whoever
-  asked, as an `anthropic.call` record,
+  saved key was deleted says so. Its configuration holds the defaults of `ask` (§4.13): `model`
+  (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset: the model's own) and `cacheTtl`. It
+  offers `ask` as its interface's action, for the plugins an edge binds to it. A system prompt is
+  sent with a cache breakpoint, so calls that share one pay for it once; `cacheTtl` says how long it
+  stays cached: `5m` (the API's default) or `1h`, for calls more than five minutes apart (writing it
+  costs more, reading it the same), and a request may ask its own. **A model connector**
+  (`model: true`, §4.5, bot-os.md D117): it logs each call, whoever asked, as an `anthropic.call`
+  record,
   `{ node, model, ok, error?, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens, usd, images?, imageBytes? }`
   (`node` the calling node, `(owner)` for the panel; `images` and `imageBytes`, the count and the
   bytes of the images it showed, D152; never the prompt, the images or the answer), its cost from
@@ -4057,15 +4056,14 @@ restarts on its own (bot-os.md D67, D102). `ModuleStore` (`<data>/modules`):
   server with a Gitea-compatible API, once the owner has added it. **The hosts allowed** are GitHub
   and the servers added: `GET /modules/hosts` answers
   `{"servers": [{"host": "git.example.lan", "api": "gitea", "token": true}], "github": {"token": false}}`,
-  whether each has a token, never the token (bot-os.md D190; a server added before 0.1.91 whose
-  token was a Docker secret has `"token": false` and that secret's name, `"secret"`, no longer
-  read); `POST /modules/hosts {"host": "git.example.lan", "token"?: "<its token>"}` adds one, or
-  replaces its token, once it answers `GET https://<host>/api/v1/version` (with the token, if one is
-  given), and answers the list; `DELETE /modules/hosts/<host>` forgets one (404 for one not added).
-  The host is as the server's links name it (`git.example.lan`, or `git.example.lan:3000`), over
-  `https://` only, at the server's root (one under a path is not supported); GitHub needs no adding.
-  The list and the tokens are kept in the core's store (`<data>/core/git-servers.json`), sealed
-  under `bot_os_key` (§4.9; in clear without it). A link on a host not added is refused, 403:
+  whether each has a token, never the token (bot-os.md D190);
+  `POST /modules/hosts {"host": "git.example.lan", "token"?: "<its token>"}` adds one, or replaces
+  its token, once it answers `GET https://<host>/api/v1/version` (with the token, if one is given),
+  and answers the list; `DELETE /modules/hosts/<host>` forgets one (404 for one not added). The host
+  is as the server's links name it (`git.example.lan`, or `git.example.lan:3000`), over `https://`
+  only, at the server's root (one under a path is not supported); GitHub needs no adding. The list
+  and the tokens are kept in the core's store (`<data>/core/git-servers.json`), sealed under
+  `bot_os_key` (§4.9; in clear without it). A link on a host not added is refused, 403:
   `git.example.lan is not an allowed host: add it under Git servers on the Modules page (…)`, and
   nothing is fetched from it. **The token** of a server is the one the owner typed, marked secret as
   it is typed and read, so that it is redacted from everything logged, and sent as
@@ -4116,8 +4114,7 @@ restarts on its own (bot-os.md D67, D102). `ModuleStore` (`<data>/modules`):
   until the reset, and each call says until when; the check stops, and its `error` says so. A token
   raises the limit, typed on the Modules page (`POST /modules/github-token {"token"}`, an empty one
   forgetting it): checked with GitHub (`GET /rate_limit`, a 401 refusing it), then kept sealed with
-  the servers' (D190); none is needed. The `github_token` Docker secret and `GITHUB_TOKEN` of the
-  releases before 0.1.91 are not read. The image's Node reaches `api.github.com` and
+  the servers' (D190); none is needed. The image's Node reaches `api.github.com` and
   `codeload.github.com` over HTTPS with its own certificate authorities; behind a proxy, set
   `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`, which Node 24 honours.
 - **Rollback** (`POST /modules/<id>/rollback`): `.previous/<id>/` and `<id>/` swap, so a second

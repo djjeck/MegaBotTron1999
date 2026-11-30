@@ -2,7 +2,7 @@
  * The `anthropic` connector (docs/bot-os-api.md §5, bot-os.md D49): LLM access through the Claude
  * API, implemented once in the shell. It holds the API key, from a login in its node's panel
  * (`anthropic-login.ts`, bot-os.md D185: a key saved under a name in the keyring the `anthropic`
- * nodes share, or one saved already, picked by its name; no Docker secret since D188, P9), and
+ * nodes share, or one saved already, picked by its name, P9), and
  * offers one higher-order call, `ask`: a prompt, an optional system prompt, and optionally a zod
  * schema that the answer must fit (structured output). A plugin reaches it through an interface
  * input bound to it (`ctx.use(port).actions.ask`), so that the edge is the permission (P6, P17).
@@ -372,7 +372,7 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       // A service connector (bot-os.md D148): its `ask` is its only port to it, no chat.
       chat: false,
       model: true,
-      // Its key from its node's panel (D185), no Docker secret (D188).
+      // Its key from its node's panel (D185).
       login: true,
       config: anthropicConfig,
       widget: SPEND_WIDGET,

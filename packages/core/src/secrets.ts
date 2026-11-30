@@ -198,7 +198,9 @@ export class SecretStore {
   private key(): Buffer {
     const material = this.secrets.read(KEY_SECRET);
     if (material === undefined)
-      throw new Error(`no ${KEY_SECRET} secret: the core stores no secret without its key`);
+      throw new Error(
+        `no ${KEY_SECRET} secret, nor BOT_OS_KEY: the core stores no secret without its key`
+      );
     return Buffer.from(
       crypto.hkdfSync('sha256', material, Buffer.alloc(0), 'bot-os secret store v1', 32)
     );
@@ -273,7 +275,7 @@ export class Sealer {
   open(sealed: Sealed, context: string): unknown {
     if (!this.available)
       throw new SealError(
-        `it is sealed and there is no ${KEY_SECRET} secret to open it: provide the key it was sealed with, or set it again`
+        `it is sealed and there is no ${KEY_SECRET} secret, nor BOT_OS_KEY, to open it: provide the key it was sealed with, or set it again`
       );
     let value: unknown;
     try {
@@ -308,7 +310,7 @@ export class Sealer {
   private keys(): { enc: Buffer; iv: Buffer } {
     const material = this.secrets.read(KEY_SECRET);
     if (material === undefined)
-      throw new Error(`no ${KEY_SECRET} secret: nothing is sealed without its key`);
+      throw new Error(`no ${KEY_SECRET} secret, nor BOT_OS_KEY: nothing is sealed without its key`);
     const derive = (info: string): Buffer =>
       Buffer.from(crypto.hkdfSync('sha256', material, Buffer.alloc(0), info, 32));
     return { enc: derive('bot-os sealed v1'), iv: derive('bot-os sealed v1 iv') };

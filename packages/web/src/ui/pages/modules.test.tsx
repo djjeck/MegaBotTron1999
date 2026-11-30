@@ -927,9 +927,7 @@ describe('ModulesPage: a self-hosted Git server', () => {
   };
 
   it('adds a server with its token typed, replaces it, removes it, and keeps GitHub’s', async () => {
-    let servers: unknown[] = [
-      { host: 'old.example.lan', api: 'gitea', token: false, secret: 'old_token' },
-    ];
+    let servers: unknown[] = [];
     let github = false;
     const report = () => ({ servers, github: { token: github } });
     const api = fakeApi({
@@ -965,9 +963,7 @@ describe('ModulesPage: a self-hosted Git server', () => {
       vi.fn(() => true)
     );
     render(<ModulesPage loggedOut={vi.fn()} />);
-    // A server whose token was a Docker secret (D190) says so, and asks for it.
-    expect(await screen.findByText(/its token was the Docker secret/u, {}, slow)).toBeDefined();
-    const host = screen.getByLabelText('Git server');
+    const host = await screen.findByLabelText('Git server', {}, slow);
     const token = screen.getByLabelText('its token') as HTMLInputElement;
     expect(token.type).toBe('password');
     fireEvent.change(host, { target: { value: 'bad.example.lan' } });

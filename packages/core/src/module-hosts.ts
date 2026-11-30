@@ -11,9 +11,7 @@
  * (`<data>/core/git-servers.json`), sealed under `bot_os_key` (a `SealedStore`, D123): no Docker
  * secret (D190). A token is marked secret as it is read or typed (`remember`), so that it is
  * redacted from everything logged; it is never answered back, only whether a host has one, and is
- * sent to its host only (module-gitea.ts). A server added before 0.1.91 named the Docker secret its
- * token was in (`secret`): that name is no longer read, and is reported so that the page asks for
- * the token itself.
+ * sent to its host only (module-gitea.ts).
  */
 import {
   GitError,
@@ -30,8 +28,6 @@ export interface GitServer {
   api: 'gitea';
   /** Its token; none for public repositories only. */
   token?: string;
-  /** The Docker secret its token was in, before 0.1.91 (D190): no longer read. */
-  secret?: string;
 }
 
 /** A server as the control API reports it: whether it has a token, never the token. */
@@ -39,8 +35,6 @@ export interface GitServerView {
   host: string;
   api: 'gitea';
   token: boolean;
-  /** The Docker secret its token was in, no longer read (D190): its token is to be typed. */
-  secret?: string;
 }
 
 /** The servers allowed, and whether GitHub is given a token. */
@@ -134,7 +128,6 @@ export class GitHostList implements HostControls {
         host: s.host,
         api: s.api,
         token: typeof s.token === 'string',
-        ...(typeof s.token !== 'string' && s.secret !== undefined ? { secret: s.secret } : {}),
       })),
       github: { token: this.githubToken() !== undefined },
     };

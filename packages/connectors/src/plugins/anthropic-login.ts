@@ -7,7 +7,7 @@
  * the first one's by its name. The node keeps only the name of the key it uses (`login`, in its own
  * sealed store); the key is in the keyring, once, shown by its last characters only (`…AbCd`, as
  * the Console shows it). Every key read or typed is marked secret (`remember`), so that the core
- * redacts it from whatever it prints, records or answers. It takes no Docker secret (D188).
+ * redacts it from whatever it prints, records or answers.
  */
 import {
   type Clock,

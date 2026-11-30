@@ -38,7 +38,9 @@ describe('the sealer (D123)', () => {
     ).toThrow('the key changed since it was sealed');
     const none = new Sealer(secretsWith({}));
     expect(none.available).toBe(false);
-    expect(() => none.open(sealed, 'tg/login')).toThrow('there is no bot_os_key secret to open it');
+    expect(() => none.open(sealed, 'tg/login')).toThrow(
+      'there is no bot_os_key secret, nor BOT_OS_KEY, to open it'
+    );
     expect(() => none.seal('x', 'tg/login')).toThrow('nothing is sealed without its key');
     expect(isSealed({ $sealed: 1, iv: 'x' })).toBe(false);
     expect(isSealed(null)).toBe(false);

@@ -96,10 +96,9 @@ with its own authentication, rather than publishing the port.
   in clear and its node says so; keep it, as a changed key makes them unreadable and each connector
   then needs a login again). No connector takes one: the IRC, Telegram and Claude API connectors log
   in from their node, below (docs/bot-os.md D118, D188, D189). The Git servers' tokens, and
-  GitHub's, are typed on the Modules page, below (docs/bot-os.md D190): the `github_token` secret
-  and `GITHUB_TOKEN` are read no more. A variable shows in `docker inspect`, so a secret file is the
-  safer place; the shell takes the variables out of its environment as it starts, so that no plugin
-  sees them.
+  GitHub's, are typed on the Modules page, below (docs/bot-os.md D190). A variable shows in
+  `docker inspect`, so a secret file is the safer place; the shell takes the variables out of its
+  environment as it starts, so that no plugin sees them.
 - **Telegram, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D116, D118): a
   `telegram-bot` or `telegram-user` node takes no Docker secret. Add it, **Apply**, and its card
   says `needs login`; open its panel, and under **Login**: for a bot, paste the token @BotFather
@@ -114,9 +113,7 @@ with its own authentication, rather than publishing the port.
   node's: the login refuses one another node holds, naming it. The credentials are kept in the
   connector's store in `/data`, so in its backups, sealed under `bot_os_key` (in clear without it,
   which the panel warns of). **Log out** (an account's) ends the session on Telegram too; it also
-  shows in Telegram's Devices, where it can be ended from the phone. The `telegram_bot_token` and
-  `telegram_user_*` secrets of earlier releases are read no more: remove them from the deployment,
-  and log in from the node instead.
+  shows in Telegram's Devices, where it can be ended from the phone.
 
 - **The Claude API, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D185): an
   `anthropic` node takes its API key from its panel. Add it, **Apply**, and its card says
@@ -127,9 +124,7 @@ with its own authentication, rather than publishing the port.
   `anthropic` node reuses it by its name: **Use ExampleBot (…AbCd)**, no key typed. Then **Restart
   now**. **Stop using this key** (this node only) and **Delete the saved key** (every node using it
   needs a key again at its restart; revoke the key itself in the Console). One key per node gives
-  the organization's usage and cost reports, which split spending by API key, a figure per node. The
-  `anthropic_api_key` Docker secret of releases before 0.1.90 is no longer read (D188): log in from
-  the node, then remove the secret from your compose file.
+  the organization's usage and cost reports, which split spending by API key, a figure per node.
 
 - **IRC, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D189): an `irc` node takes
   its ZNC password from its panel. Set its config (the bouncer's `host`, `port` and `tls`, the ZNC
@@ -137,9 +132,7 @@ with its own authentication, rather than publishing the port.
   card says `needs login`; under **Login**, type the ZNC user's password: it is checked by logging
   in to ZNC (which may play that login the channel's buffer it kept, lines the node would only have
   heard as playback), then kept in the node's store, sealed under `bot_os_key`. Then **Restart
-  now**. **Forget the password** takes it out of the store; change it in ZNC itself. The
-  `znc_password` Docker secret of releases before 0.1.91 is no longer read: log in from the node,
-  then remove the secret from your compose file.
+  now**. **Forget the password** takes it out of the store; change it in ZNC itself.
 
 - **Self-hosted Git servers** (private module repositories, [docs/bot-os.md](docs/bot-os.md) D102):
   the shell fetches modules only from GitHub and the servers you add. On the Modules page open **Git
@@ -148,13 +141,12 @@ with its own authentication, rather than publishing the port.
   shell checks that the server answers as a Gitea-compatible API, with the token, before adding it,
   and keeps the token in `/data`, sealed under `bot_os_key` ([docs/bot-os.md](docs/bot-os.md) D190);
   **Replace the token** types another. A GitHub token, optional, raises its API's limit of 60
-  requests an hour: type it under **GitHub** there, checked with GitHub before it is kept. A server
-  added before 0.1.91 with its token in a Docker secret says that secret is no longer read: add it
-  again with the token. Then paste a repository's link on it
-  (`https://git.example.lan/<owner>/<repo>`, or a folder's `…/src/branch/<branch>/<path>`). The
-  token is sent to that host only, and never shown or logged. A server is reached over HTTPS only;
-  if its certificate comes from a private CA, mount the CA's certificate (PEM) in the container and
-  point `NODE_EXTRA_CA_CERTS` at it, which Node honours (TLS verification is never turned off):
+  requests an hour: type it under **GitHub** there, checked with GitHub before it is kept. Then
+  paste a repository's link on it (`https://git.example.lan/<owner>/<repo>`, or a folder's
+  `…/src/branch/<branch>/<path>`). The token is sent to that host only, and never shown or logged. A
+  server is reached over HTTPS only; if its certificate comes from a private CA, mount the CA's
+  certificate (PEM) in the container and point `NODE_EXTRA_CA_CERTS` at it, which Node honours (TLS
+  verification is never turned off):
 
   ```sh
   docker run -d --name megabottron1999 \

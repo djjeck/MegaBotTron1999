@@ -606,19 +606,6 @@ describe('the telegram-bot plugin’s login (D116)', () => {
     await second.stop();
   });
 
-  it('loads a node whose config still names the Docker secrets it once read (D118)', () => {
-    const core = new Core({ clock: new VirtualClock() });
-    core.register(telegramBotPlugin());
-    const config = { token: 'telegram_bot_token', secret: 'telegram_bot_token', owner: AUTHOR };
-    expect(
-      core.check({
-        version: 2,
-        nodes: [{ id: 'bot', plugin: 'telegram-bot', config }],
-        edges: [],
-      })
-    ).toMatchObject({ ok: true });
-  });
-
   it('makes the bot from its store’s token, in its volume', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bot-'));
     fs.mkdirSync(path.join(dir, 'instances', 'telegram-bot'), { recursive: true });

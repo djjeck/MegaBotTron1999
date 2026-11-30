@@ -4,8 +4,7 @@
  * the token** and **Remove**; a form to add one, its host and its token typed unseen; and GitHub's
  * token, optional, to raise its API's limit. The shell adds a server once it answers as a
  * Gitea-compatible API, and keeps a GitHub token once GitHub takes it, and says why not otherwise (a
- * certificate not trusted, a token refused). The tokens are kept sealed in the core's store, no
- * Docker secret; a server whose token was a Docker secret before 0.1.91 says so, and asks for it.
+ * certificate not trusted, a token refused). The tokens are kept sealed in the core's store.
  * GitHub is always allowed.
  */
 import type { FormEvent } from 'react';
@@ -99,17 +98,8 @@ export function GitServers({ loggedOut }: { loggedOut: (note?: string) => void }
           {r.servers.map((s) => (
             <li key={s.host}>
               <strong>{s.host}</strong>{' '}
-              <span className={s.secret === undefined ? 'muted small' : 'error small'}>
-                {s.token ? (
-                  'with a token'
-                ) : s.secret === undefined ? (
-                  'no token: public repositories only'
-                ) : (
-                  <>
-                    its token was the Docker secret <code>{s.secret}</code>, no longer read: add it
-                    again with the token
-                  </>
-                )}
+              <span className="muted small">
+                {s.token ? 'with a token' : 'no token: public repositories only'}
               </span>{' '}
               <button
                 type="button"

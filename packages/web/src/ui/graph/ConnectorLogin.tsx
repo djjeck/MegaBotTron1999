@@ -132,8 +132,9 @@ export function ConnectorLogin(props: {
       </p>
       {state.atRest === 'clear' ? (
         <p className="warning small" role="note">
-          Its credentials are kept in clear: provide the <code>bot_os_key</code> Docker secret, and
-          they are sealed at the next start.
+          Its credentials are kept in clear: provide <code>bot_os_key</code> (a Docker secret, or
+          the
+          <code>BOT_OS_KEY</code> variable), and they are sealed at the next start.
         </p>
       ) : null}
       {state.note === undefined ? null : <p className="muted">{state.note}</p>}

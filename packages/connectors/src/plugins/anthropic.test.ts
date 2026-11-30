@@ -550,19 +550,6 @@ describe('its login from its node (D185)', () => {
     await second.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-
-  it('takes no Docker secret: one provided under its old name is not read (D188)', async () => {
-    const keys: string[] = [];
-    const core = new Core({
-      clock: new VirtualClock(),
-      secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
-    });
-    core.register(anthropicPlugin({ client: (key) => (keys.push(key), fakeClient({})) }));
-    await core.start();
-    expect(core.controls.login('anthropic')).toMatchObject({ value: { status: 'needed' } });
-    expect(keys).toEqual([]);
-    await core.stop();
-  });
 });
 
 describe('its spend’s view (D177)', () => {

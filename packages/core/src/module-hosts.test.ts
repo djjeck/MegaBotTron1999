@@ -5,7 +5,7 @@ import { fakeGitHub, sha } from '#test/github.ts';
 import { manifestOf, tempDir } from '#test/modules.ts';
 import { GitModules, HostNotAllowed, moduleControls } from './module-git.ts';
 import { GitHub } from './module-github.ts';
-import { GitHostList, hostName, SERVERS_DOC } from './module-hosts.ts';
+import { GitHostList, hostName } from './module-hosts.ts';
 import { ModuleStore } from './module-store.ts';
 import { Stores } from './store.ts';
 
@@ -131,21 +131,6 @@ describe('the hosts allowed', () => {
       status: 401,
     });
     expect(list.servers()).toEqual([]);
-  });
-
-  it('says a server’s token was a Docker secret, no longer read (D190), and takes it typed', async () => {
-    const { list, store, git } = setup();
-    store.write(SERVERS_DOC, {
-      servers: [{ host: HOST, api: 'gitea', secret: 'git_example_token' }],
-    });
-    expect(list.list().servers).toEqual([
-      { host: HOST, api: 'gitea', token: false, secret: 'git_example_token' },
-    ]);
-    await expect(git.lookup(`https://${HOST}/example/games`)).rejects.toThrow(
-      `${HOST}/example/games is not found, or is private: a private repository needs a token, under Git servers on the Modules page`
-    );
-    await list.add({ host: HOST, token: 'good-token-1' });
-    expect(list.list().servers).toEqual([{ host: HOST, api: 'gitea', token: true }]);
   });
 
   it('keeps GitHub’s token once GitHub takes it, and forgets it', async () => {

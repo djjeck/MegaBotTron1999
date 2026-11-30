@@ -6,7 +6,6 @@ import {
   type Plugin,
   VirtualClock,
 } from '@megabottron1999/core';
-import { secretsWith } from '@megabottron1999/core/test/secrets.ts';
 import fs from 'node:fs';
 import type http from 'node:http';
 import os from 'node:os';
@@ -327,12 +326,10 @@ describe('the irc plugin’s login (D189)', () => {
         client: (options) => (given.push(options), { start() {}, stop() {}, say: () => true }),
         check: (options) => (checked.push(options), Promise.resolve()),
       });
-    // A znc_password Docker secret of the releases before is not read.
     const first = new Core({
       clock: new VirtualClock(),
       config: { irc: IRC_CONFIG },
       dataDir: dir,
-      secrets: secretsWith({ znc_password: 'an-old-docker-secret' }),
     });
     first.register(plugin());
     await first.start();

@@ -18,19 +18,19 @@ afterEach(() => {
 
 describe('Secrets', () => {
   it('reads Docker secret files once, without their newline, and redacts every value read', () => {
-    const s = secretsWith({ znc_password: 'hunter22', api_key: 'sk-ant-xyz-1234' });
-    expect(s.has('znc_password')).toBe(true);
+    const s = secretsWith({ web_ui_password: 'hunter22', bot_os_key: 'a-key-xyz-1234' });
+    expect(s.has('web_ui_password')).toBe(true);
     expect(s.has('nope')).toBe(false);
     expect(s.has('../etc')).toBe(false);
     expect(s.read('missing')).toBeUndefined();
     expect(() => s.read('Bad/Name')).toThrow("not a secret's name");
     // Not read yet: not known, not redacted.
     expect(s.redact('pass hunter22')).toBe('pass hunter22');
-    expect(s.read('znc_password')).toBe('hunter22');
-    expect(s.read('znc_password')).toBe('hunter22');
-    s.read('api_key');
-    expect(s.redact('PASS alice/ExampleNet:hunter22 and sk-ant-xyz-1234')).toBe(
-      `PASS alice/ExampleNet:${REDACTED} and ${REDACTED}`
+    expect(s.read('web_ui_password')).toBe('hunter22');
+    expect(s.read('web_ui_password')).toBe('hunter22');
+    s.read('bot_os_key');
+    expect(s.redact('logged in with hunter22 and a-key-xyz-1234')).toBe(
+      `logged in with ${REDACTED} and ${REDACTED}`
     );
     expect(
       s.redactDeep({ a: ['hunter22', 1, null], b: { c: 'x hunter22' }, d: true, e: undefined })
