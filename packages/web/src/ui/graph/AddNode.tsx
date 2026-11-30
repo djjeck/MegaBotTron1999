@@ -45,15 +45,19 @@ export function AddNode(props: {
   const instance = kind === 'fresh' ? (fresh ?? id) : existing;
 
   const kept = new Map(props.instances.map((i) => [i.id, i]));
+  const other = kept.get(instance);
+  // A fresh one named as an instance this plugin kept (a node removed, added again by its name):
+  // the node takes it up, as an existing one, in place of its old version (D187).
+  const replaces =
+    kind === 'fresh' && other?.plugin === plugin.id && !props.usedInstances.has(instance);
   const problem = ((): string | undefined => {
     const bad = idProblem(id, props.nodes);
     if (bad !== undefined) return `node id: ${bad}`;
     if (kind === 'existing' && instance === '') return 'no instance of this plugin to take up';
     if (!NODE_ID.test(instance)) return 'instance: lower-case words and dashes';
     if (props.usedInstances.has(instance)) return `another node runs on the instance ${instance}`;
-    const other = kept.get(instance);
-    if (kind === 'fresh' && other !== undefined)
-      return `an instance ${instance} is kept already (of ${other.plugin ?? 'no plugin'}): take it up as an existing one, or name another`;
+    if (kind === 'fresh' && other !== undefined && !replaces)
+      return `an instance ${instance} is kept already, of ${other.plugin ?? 'no plugin'}: name another`;
     return undefined;
   })();
 
@@ -145,11 +149,19 @@ export function AddNode(props: {
             </select>
           ) : null}
         </fieldset>
-        {problem === undefined ? null : <p className="error add-problem">{problem}</p>}
+        {problem !== undefined ? (
+          <p className="error add-problem">{problem}</p>
+        ) : replaces ? (
+          <p className="add-problem replaces">
+            An instance {instance} of {plugin.id} is kept from an earlier node (last referenced{' '}
+            {when(other?.referenced)}): {id} replaces that old version of itself, and runs on what
+            it kept (its login, its settings, its data). To start empty, name another instance.
+          </p>
+        ) : null}
         <div className="add-actions">
           <button type="submit" className="live" disabled={problem !== undefined}>
             <Icon name="plus" />
-            Add {id}
+            {replaces ? `Add ${id}, replacing its old version` : `Add ${id}`}
           </button>
           <button type="button" className="ghost" onClick={props.cancel}>
             Cancel

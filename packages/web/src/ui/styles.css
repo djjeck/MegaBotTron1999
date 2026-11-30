@@ -2678,6 +2678,11 @@ button.plugin:focus-visible {
   background: var(--bad-soft);
 }
 
+.add-problem.replaces {
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+}
+
 .add-actions {
   display: flex;
   gap: 0.5rem;

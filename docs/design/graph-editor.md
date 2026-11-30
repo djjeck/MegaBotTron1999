@@ -263,8 +263,10 @@ D60).
   kind's `band`, its `edge` border and base, with the card's icon in white, its id, its kind's label
   in `ink` on `body`, and its description on two lines; a kind with no colour gets a grey tile with
   its initial. The form for the plugin picked repeats the tile and the label, then the node's id and
-  its instance, fresh or kept, as two choices; **Add** is live in the primary blue, Cancel a ghost
-  back to the list. The empty graph's first step lists its connectors the same way.
+  its instance, fresh or kept, as two choices (a fresh one named as an instance its plugin keeps
+  replaces that old version, said on Add and in a warning line, D187); **Add** is live in the
+  primary blue, Cancel a ghost back to the list. The empty graph's first step lists its connectors
+  the same way.
 
 ## 10. Accessibility
 

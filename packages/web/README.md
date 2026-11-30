@@ -76,48 +76,49 @@ the server that guards them.
   An empty graph offers its first node, a connector. **Add a node** lists the plugins offered, by
   the image and each module (`Palette.tsx`), each drawn as its cards are: a tile in its card kind's
   colour with its icon, and its kind's label; typing filters them, and Enter adds the one left. It
-  then asks the node's id and its instance: fresh, or kept (`AddNode.tsx`); the node added is
-  selected, its panel open on it. An edge is dragged from an output to an input; one over a port
-  that cannot take it (another type, network or namespace) is drawn red and dashed, the port ringed,
-  and the drop refused with why in the status (`DraggedEdge.tsx`, `draft.ts`'s `bindProblem`,
-  docs/bot-os.md D101); dropped on the card of a node whose inputs its config declares (a script
-  node, docs/bot-os.md D80), not on a port, it is bound to an input of the node that takes it, or to
-  one added to its config for it (`draft.ts`'s `dropOn`: an events input of the output's namespace,
-  or an interface input of its plugin with no member, to pick in its panel); when several of its
-  inputs take it, to the one bound to that output already or the only one free, else to none, the
-  status naming them, to drop it on the port of one (D84); a rhombus at its midpoint, in its port
-  type's colour (`PortEdge.tsx`), is a button that selects it and opens its panel
-  (`EdgeDetails.tsx`), where a chat-in edge's `reads` (or all the chats its connector monitors) and
-  its `senders` (anyone, or a list with _me_: a person kept by id and shown by the name they had
-  when the connector last saw them, `GET /accounts/<id>/people`, a username typed written as its
-  person's id once seen; a bot by `@username`, D167), or a chat-out edge's `sends` and `commands`,
-  are set, the chats read picked among its connector's monitored chats, those sent to among all its
-  chats (sending needs no monitoring, D97), and the words as rows (`Surfaces.tsx`, D62, D63); a
-  **commands edge** (D109), from a connector's `commands` output to a plugin's `commands` input, the
-  plugin's chat commands it answers (checkboxes, every one by default; not a chat-out's `commands`,
-  the words a plugin sends), the `chats` it answers them in (in the chat picker) and every private
-  chat, who may ask (anyone, or a list with _the owner_), all within whom and where its connector
-  works for (a `telegram-bot`'s groups and people, docs/bot-os.md D128, as the panel says), and its
-  dry run, which a new one starts (its chats the connector's owner's); a plugin's panel says, for
-  each of its commands, which connector serves it, in which chats by name and to whom, or that no
-  edge does, a connector's which plugins' commands it serves, and a plugin's `commands` port says so
-  on its card; and where **Remove edge** removes it alone; a connector's own `chats`, what it
-  monitors, are every chat or those picked. **Every chat is picked in one chat picker**
-  (`ChatPicker.tsx`, D96), never typed: an edge's `reads` and `sends`, a connector's `chats`, and
-  each config key a plugin's manifest names (`configChats`: `telegram-bot`'s `owner`, `onlyGroups`,
-  `blockGroups`, `onlyPeople` and `blockPeople`, the reactor's `chat` and `in`), from the chats of
-  its connector (its own node, or the one along the node's chat edge; until that edge is drawn, it
-  says to draw it); a key of one chat that is optional offers **None** first, which unsets it. **A
-  chat named once** (D97): a chat a config key picks for its chat edge is written on that edge too
-  (`draft.ts`'s `syncEdgeChats`: its `sends` or `reads`), replaced there when the pick changes, the
-  chats added to the edge by hand kept; a new edge starts with the chats its node's config names
-  (`edgeOf`), and one from an output that sends to the owner (`owner-notice`'s) with its connector's
-  owner's chat, its panel saying so of one left with none. `owner-notice` and the player have no
-  chat key: their edges are their only chat setting, the player's naming its one chat, its bot's or
-  a group's (D139; its panel says so, and the check). **A player's commands are a checklist**
-  (`PlaysField.tsx`, `plays.ts`, docs/bot-os.md D137, D141): a row per command of the readiness
-  state its `state` edge binds (the state's manifest's `botCommands`, in its order), a box to play
-  it or not (every one but an interactive one by default, the config left unset while so), a
+  then asks the node's id and its instance: fresh, or kept (`AddNode.tsx`; a fresh one named as an
+  instance its plugin keeps replaces that old version of the node, its button saying so, D187); the
+  node added is selected, its panel open on it. An edge is dragged from an output to an input; one
+  over a port that cannot take it (another type, network or namespace) is drawn red and dashed, the
+  port ringed, and the drop refused with why in the status (`DraggedEdge.tsx`, `draft.ts`'s
+  `bindProblem`, docs/bot-os.md D101); dropped on the card of a node whose inputs its config
+  declares (a script node, docs/bot-os.md D80), not on a port, it is bound to an input of the node
+  that takes it, or to one added to its config for it (`draft.ts`'s `dropOn`: an events input of the
+  output's namespace, or an interface input of its plugin with no member, to pick in its panel);
+  when several of its inputs take it, to the one bound to that output already or the only one free,
+  else to none, the status naming them, to drop it on the port of one (D84); a rhombus at its
+  midpoint, in its port type's colour (`PortEdge.tsx`), is a button that selects it and opens its
+  panel (`EdgeDetails.tsx`), where a chat-in edge's `reads` (or all the chats its connector
+  monitors) and its `senders` (anyone, or a list with _me_: a person kept by id and shown by the
+  name they had when the connector last saw them, `GET /accounts/<id>/people`, a username typed
+  written as its person's id once seen; a bot by `@username`, D167), or a chat-out edge's `sends`
+  and `commands`, are set, the chats read picked among its connector's monitored chats, those sent
+  to among all its chats (sending needs no monitoring, D97), and the words as rows (`Surfaces.tsx`,
+  D62, D63); a **commands edge** (D109), from a connector's `commands` output to a plugin's
+  `commands` input, the plugin's chat commands it answers (checkboxes, every one by default; not a
+  chat-out's `commands`, the words a plugin sends), the `chats` it answers them in (in the chat
+  picker) and every private chat, who may ask (anyone, or a list with _the owner_), all within whom
+  and where its connector works for (a `telegram-bot`'s groups and people, docs/bot-os.md D128, as
+  the panel says), and its dry run, which a new one starts (its chats the connector's owner's); a
+  plugin's panel says, for each of its commands, which connector serves it, in which chats by name
+  and to whom, or that no edge does, a connector's which plugins' commands it serves, and a plugin's
+  `commands` port says so on its card; and where **Remove edge** removes it alone; a connector's own
+  `chats`, what it monitors, are every chat or those picked. **Every chat is picked in one chat
+  picker** (`ChatPicker.tsx`, D96), never typed: an edge's `reads` and `sends`, a connector's
+  `chats`, and each config key a plugin's manifest names (`configChats`: `telegram-bot`'s `owner`,
+  `onlyGroups`, `blockGroups`, `onlyPeople` and `blockPeople`, the reactor's `chat` and `in`), from
+  the chats of its connector (its own node, or the one along the node's chat edge; until that edge
+  is drawn, it says to draw it); a key of one chat that is optional offers **None** first, which
+  unsets it. **A chat named once** (D97): a chat a config key picks for its chat edge is written on
+  that edge too (`draft.ts`'s `syncEdgeChats`: its `sends` or `reads`), replaced there when the pick
+  changes, the chats added to the edge by hand kept; a new edge starts with the chats its node's
+  config names (`edgeOf`), and one from an output that sends to the owner (`owner-notice`'s) with
+  its connector's owner's chat, its panel saying so of one left with none. `owner-notice` and the
+  player have no chat key: their edges are their only chat setting, the player's naming its one
+  chat, its bot's or a group's (D139; its panel says so, and the check). **A player's commands are a
+  checklist** (`PlaysField.tsx`, `plays.ts`, docs/bot-os.md D137, D141): a row per command of the
+  readiness state its `state` edge binds (the state's manifest's `botCommands`, in its order), a box
+  to play it or not (every one but an interactive one by default, the config left unset while so), a
   sentence saying what the player will do with it ("played if /play is cooling down; ends its
   cool-down"), and its policy to pick (whenever ready, or if another command is cooling down); one
   row per command, whatever its aliases (D140), with its forms, each ticked or not (all by default,

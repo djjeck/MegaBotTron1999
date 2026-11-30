@@ -157,9 +157,11 @@ describe('the graph editor', () => {
     fireEvent.click(within(palette).getByRole('button', { name: /^actor/u }));
     const add = await screen.findByLabelText('add actor');
     expect((within(add).getByLabelText('node id') as HTMLInputElement).value).toBe('actor');
-    // A fresh instance cannot take a name kept already.
+    // A fresh instance cannot take a name another plugin keeps.
     fireEvent.change(within(add).getByLabelText('fresh instance'), { target: { value: 'tally' } });
-    expect(within(add).getByText(/an instance tally is kept already \(of other\)/u)).toBeDefined();
+    expect(
+      within(add).getByText('an instance tally is kept already, of other: name another')
+    ).toBeDefined();
     fireEvent.change(within(add).getByLabelText('fresh instance'), {
       target: { value: 'actor-a' },
     });

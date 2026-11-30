@@ -75,6 +75,35 @@ describe('the form of a node added', () => {
     });
   });
 
+  it('adds one named as a kept instance of its plugin, replacing its old version (D187)', () => {
+    const add = form([
+      { id: 'wanderer', plugin: 'wanderer', used: false },
+      { id: 'roamer', plugin: 'scout', used: false },
+    ]);
+    // Its id names an instance its plugin kept: it is live, and says it takes that one's place.
+    const button = screen.getByRole('button', {
+      name: 'Add wanderer, replacing its old version',
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    const note = document.querySelector('.add-problem') as HTMLElement;
+    expect(note.className).toBe('add-problem replaces');
+    expect(note.textContent).toContain('wanderer replaces that old version of itself');
+    fireEvent.click(button);
+    expect(add).toHaveBeenLastCalledWith({
+      id: 'wanderer',
+      plugin: 'wanderer',
+      instance: 'wanderer',
+    });
+    // One of another plugin is still refused: the load would refuse it.
+    fireEvent.change(screen.getByLabelText('fresh instance'), { target: { value: 'roamer' } });
+    expect(
+      screen.getByText('an instance roamer is kept already, of scout: name another')
+    ).toBeDefined();
+    expect(
+      (screen.getByRole('button', { name: 'Add wanderer' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+
   it('says when every one kept is in use', () => {
     form([{ id: 'w1', plugin: 'wanderer', used: true }], ['w1']);
     expect(screen.getByText('1 kept, none free')).toBeDefined();
