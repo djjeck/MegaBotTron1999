@@ -219,6 +219,13 @@ export {
   HISTORY_KEEP,
 } from './graph-history.ts';
 export {
+  EMPTY_LAYOUT,
+  GRAPH_LAYOUT_FILE,
+  type GraphLayout,
+  GraphLayoutFile,
+  graphLayoutSchema,
+} from './graph-layout.ts';
+export {
   type ConfigChatView,
   describeNodes,
   describePlugin,

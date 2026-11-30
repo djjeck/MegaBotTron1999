@@ -94,6 +94,8 @@ export interface PluginNodeData extends Record<string, unknown> {
   side?: CardSide;
   /** Its node is selected through its other card. */
   twinSelected?: boolean;
+  /** Pinned to its column by the owner (D196). */
+  pinned?: boolean;
 }
 
 export type PluginNodeType = Node<PluginNodeData, 'plugin'>;
@@ -507,6 +509,14 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
             <Icon name={side} label={SIDE_HELP[side]} stroke={2.25} />
           </span>
         )}
+        {data.pinned === true ? (
+          <span
+            className="side"
+            title="Pinned to its column: drag it past the outer columns to unpin it"
+          >
+            <Icon name="pin" label="pinned to its column" stroke={2.25} />
+          </span>
+        ) : null}
         {view.model === true ? (
           <span
             className="model-cost"

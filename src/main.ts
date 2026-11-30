@@ -25,6 +25,7 @@ import {
   GitModules,
   GraphFile,
   graphFileControls,
+  GraphLayoutFile,
   guard,
   healthServer,
   KEY_SECRET,
@@ -218,6 +219,8 @@ const controlApi = controlHandler({
   available: () => core.available(),
   instances: () => core.instances(),
   graphFile: graphFileControls(graphFile, core, (v) => secrets.redactDeep(v)),
+  // The graph editor's layout (D196): the columns its nodes are pinned to, apart from the graph.
+  graphLayout: new GraphLayoutFile(dataDir),
   restart: () => void end('restart'),
   build,
   // A module is removed only while no node of the saved graph uses its plugins (D68).

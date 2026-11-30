@@ -35,6 +35,9 @@
  *   it differs from the saved file; nothing is saved.
  * - `PUT /graph/file` with a graph as the body: checked, then saved, and kept as a version of the
  *   history, with its warnings; 400 with its problems when refused.
+ * - `GET /graph/layout`: the graph editor's layout (`<data>/graph-layout.json`, D196), the columns
+ *   its nodes are pinned to; `PUT /graph/layout` with one as the body saves it (400 when it is no
+ *   layout), applying nothing.
  * - `GET /graph/history`: the history's versions, newest first, each with its time, its summary
  *   and how the instance started on it; which one is current, and the last one that ran.
  * - `GET /graph/history/<id>`: one version: its graph and text, and the diff from the current
@@ -117,11 +120,13 @@
  * Ids and names in a path may be URL-encoded.
  */
 import http from 'node:http';
+import { z } from 'zod';
 import { type Controls } from './controls.ts';
 import { type AvailablePlugin } from './core.ts';
 import { type LogEntry } from './event-log.ts';
 import { type Graph } from './graph.ts';
 import { type GraphFileControls, GraphFileError } from './graph-file.ts';
+import { type GraphLayoutFile } from './graph-layout.ts';
 import { describeNodes } from './graph-view.ts';
 import { type InstanceInfo } from './instance-registry.ts';
 import { loginAnswer } from './login.ts';
@@ -328,6 +333,8 @@ export interface ControlOptions {
   instances?: () => InstanceInfo[];
   /** The saved graph's file: read, checked, saved, rolled back (§2.3). */
   graphFile?: GraphFileControls;
+  /** The graph editor's layout (D196): the columns its nodes are pinned to. */
+  graphLayout?: Pick<GraphLayoutFile, 'read' | 'write'>;
   /**
    * Applies the saved graph: the instance stops, its state kept, and exits for its supervisor
    * (Docker's `restart: unless-stopped`) to start it again. Called once the answer has gone.
@@ -447,6 +454,16 @@ export function controlHandler(
           ...controls.status(),
           ...(refused.length === 0 ? {} : { graph: { refused } }),
         });
+      }
+      const gl = o.graphLayout;
+      if (gl !== undefined && route === '/graph/layout' && (put || !post)) {
+        if (!put) return reply(200, gl.read());
+        try {
+          return reply(200, gl.write(await body(req)));
+        } catch (e) {
+          if (e instanceof z.ZodError) return reply(400, { error: e.message });
+          throw e;
+        }
       }
       if (gf !== undefined && route === '/graph/file' && (put || !post)) {
         if (!put) return reply(200, gf.file());

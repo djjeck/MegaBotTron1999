@@ -69,6 +69,7 @@ import type {
   GraphCheckView,
   GraphEdge,
   GraphFileView,
+  GraphLayout,
   GraphNode,
   GraphProblem,
   InstanceInfo,
@@ -85,6 +86,9 @@ import type { CardActions } from './card-actions.ts';
 import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
 import { FindNode, Legend, ZoomControls } from './Chrome.tsx';
+import { ColumnGuides } from './ColumnGuides.tsx';
+import type { DragModel, DrawnColumn, Drop, Pins } from './columns.ts';
+import { assignColumns, drawnColumns, landing, layoutAfter } from './columns.ts';
 import { CostTable, ranking } from './Costs.tsx';
 import type { Deck, DeckPort, MemberPort } from './deck.ts';
 import {
@@ -323,6 +327,24 @@ export function GraphPage({
    * selection meanwhile does not take it away.
    */
   const pendingSelect = useRef<string>(undefined);
+  /** The columns the owner pinned nodes to (D196), as saved; loaded, then kept as changed here. */
+  const savedLayout = useLoad(() => api<GraphLayout>('/graph/layout'), loggedOut, 60_000);
+  const [layout, setLayout] = useState<GraphLayout>();
+  useEffect(() => {
+    if (savedLayout.data !== undefined) setLayout(savedLayout.data);
+  }, [savedLayout.data]);
+  const layoutKnown = savedLayout.data !== undefined || savedLayout.error !== undefined;
+  /** What a drag drops on: the view's pinnable nodes, their columns, and where they are drawn. */
+  const dragModel = useRef<DragModel>(undefined);
+  /** A node being dragged: the columns shown, and where it would land. */
+  const [dragging, setDragging] = useState<{
+    columns: DrawnColumn[];
+    drop: Drop | undefined;
+    top: number;
+    bottom: number;
+  }>();
+  /** Bumped when a dragged card is put back where the layout has it. */
+  const [snap, setSnap] = useState(0);
   /** The legend's filter (D181, §9): kinds hidden, states shown alone; the legend open or not. */
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [legendOpen, setLegendOpen] = useState(() => {
@@ -661,7 +683,7 @@ export function GraphPage({
   );
 
   useEffect(() => {
-    if (draft === undefined || !pluginsKnown) return;
+    if (draft === undefined || !pluginsKnown || !layoutKnown) return;
     const byId = new Map(cards.map((c) => [c.id, c]));
     const draftNodes = new Map(draft.nodes.map((n) => [n.id, n]));
     const savedNodes = new Map((saved?.nodes ?? []).map((n) => [n.id, n]));
@@ -808,11 +830,36 @@ export function GraphPage({
       if (g !== undefined && g === drill) boxOf.set(c.id, g);
     }
     const boxNames = [...new Set(boxOf.values())];
+    // Each node's column (D196, `columns.ts`): on the map, every node's, by the map's pins; drilled
+    // in, the box's nodes' by the subgraph's pins, and the box among the nodes outside it, free.
+    const view = drill === undefined ? 'map' : `subgraph:${drill}`;
+    const pins: Pins = new Map(Object.entries(layout?.views[view] ?? {}));
+    const links = drawnEdges.map((e) => ({ from: e.source, to: e.target }));
+    const top = (id: string): string => {
+      const g = boxOf.get(id);
+      return g === undefined ? id : subgraphId(g);
+    };
+    const topIds = [...new Set(ids.map(top))];
+    const inner = ids.filter((id) => boxOf.has(id));
+    const columns = new Map([
+      ...assignColumns(
+        topIds,
+        links.map((l) => ({ from: top(l.from), to: top(l.to) })),
+        drill === undefined ? pins : new Map()
+      ),
+      ...assignColumns(
+        inner,
+        links.filter((l) => boxOf.has(l.from) && boxOf.has(l.to)),
+        pins
+      ),
+    ]);
+    for (const n of flowNodes) n.column = columns.get(n.id);
     const flowInput: FlowInput = {
       nodes: flowNodes,
       boxes: boxNames.map((g) => ({
         id: subgraphId(g),
         children: ids.filter((id) => boxOf.get(id) === g),
+        column: columns.get(subgraphId(g)),
       })),
       edges: drawnEdges.map((e) => ({
         id: e.key,
@@ -839,6 +886,33 @@ export function GraphPage({
       return;
     }
     const { result } = laid;
+    // What a drag drops on: on the map every card and deck; drilled in, the box's cards.
+    const members = drill === undefined ? ids.filter((id) => !id.startsWith(STUB)) : inner;
+    const origin =
+      drill === undefined
+        ? { x: 0, y: 0 }
+        : (result.boxes.get(subgraphId(drill)) ?? { x: 0, y: 0 });
+    const sizes = new Map(flowNodes.map((n) => [n.id, n]));
+    const extents = new Map(
+      members.map((id) => {
+        const at = result.placed.get(id) ?? { x: 0, y: 0 };
+        const n = sizes.get(id);
+        const left = origin.x + at.x;
+        const top = origin.y + at.y;
+        return [
+          id,
+          { left, right: left + (n?.width ?? 0), top, bottom: top + (n?.height ?? 0) },
+        ] as const;
+      })
+    );
+    dragModel.current = {
+      view,
+      pins,
+      members: new Set(members),
+      columns: drawnColumns(new Map(members.map((id) => [id, columns.get(id) ?? 0])), extents),
+      extents,
+      origin,
+    };
     const moved = placedKey.current === key;
     placedKey.current = key;
     const colourOf = subgraphColours(groups);
@@ -893,6 +967,7 @@ export function GraphPage({
           data: {
             ...(data.get(c.id) as PluginNodeData),
             twinSelected: !selectedHere && c.side !== undefined && chosen.has(c.node),
+            pinned: pins.has(c.id),
           },
         };
       });
@@ -901,7 +976,12 @@ export function GraphPage({
         type: 'deck' as const,
         position: result.placed.get(deckId(name)) ?? { x: 0, y: 0 },
         ...fixed,
-        data: { deck: d.deck, colour: colourOf.get(name) ?? UNGROUPED_COLOUR, height: d.height },
+        data: {
+          deck: d.deck,
+          colour: colourOf.get(name) ?? UNGROUPED_COLOUR,
+          height: d.height,
+          pinned: pins.has(deckId(name)),
+        },
       }));
       const stubNodes = [...stubs].map(([id, s]): StubNodeType => ({
         id,
@@ -920,6 +1000,9 @@ export function GraphPage({
     });
   }, [
     laid,
+    layout,
+    layoutKnown,
+    snap,
     draft,
     saved,
     cards,
@@ -1098,6 +1181,41 @@ export function GraphPage({
     []
   );
   const leaveNode = useCallback(() => setHover(undefined), []);
+
+  /** Where a dragged node would land: its middle, among the view's columns (D196). */
+  const nodeDrag = (_: unknown, node: { id: string; position: { x: number; y: number } }): void => {
+    const model = dragModel.current;
+    if (model === undefined || !model.members.has(node.id)) return;
+    const boxes = [...model.extents.values()];
+    setDragging({
+      columns: model.columns,
+      drop: landing(model, node),
+      top: Math.min(...boxes.map((b) => b.top)),
+      bottom: Math.max(...boxes.map((b) => b.bottom)),
+    });
+  };
+  /**
+   * A node dropped (D196): on a column, pinned to it; in a gap, to a new column there; past either
+   * end, unpinned; the layout saved, and the graph laid out again. Any card dropped goes back
+   * where the layout puts it.
+   */
+  const nodeDragStop = (
+    _: unknown,
+    node: { id: string; position: { x: number; y: number } }
+  ): void => {
+    setDragging(undefined);
+    placedKey.current = undefined;
+    setSnap((n) => n + 1);
+    const changed =
+      dragModel.current === undefined ? undefined : layoutAfter(layout, dragModel.current, node);
+    if (changed === undefined) return;
+    setLayout(changed);
+    api<GraphLayout>('/graph/layout', changed, 'PUT').then(
+      (saved) => setLayout(saved),
+      (e: unknown) =>
+        setSaid(`The layout is not saved: ${e instanceof Error ? e.message : String(e)}`)
+    );
+  };
 
   const selectionChanged = useCallback(
     ({ nodes: n, edges: e }: { nodes: CanvasNode[]; edges: PortEdgeType[] }) => {
@@ -1646,6 +1764,8 @@ export function GraphPage({
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onSelectionChange={selectionChanged}
+              onNodeDrag={nodeDrag}
+              onNodeDragStop={nodeDragStop}
               onPaneClick={() =>
                 setSelected((was) =>
                   was.nodes.length === 0 && was.edges.length === 0 ? was : { nodes: [], edges: [] }
@@ -1790,6 +1910,7 @@ export function GraphPage({
                   setOpen={showLegend}
                 />
               </Panel>
+              {dragging === undefined ? null : <ColumnGuides {...dragging} />}
               <Panel position="bottom-right">
                 <button
                   type="button"

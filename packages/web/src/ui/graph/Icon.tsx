@@ -75,6 +75,9 @@ const PATHS = {
   layers: ['M12 3l9 5-9 5-9-5z', 'M3 13l9 5 9-5'],
   x: ['M6 6l12 12', 'M18 6L6 18'],
   back: ['M15 6l-6 6 6 6'],
+  // A node pinned to its column, and unpinned (D196).
+  pin: ['M12 17v5', 'M9 3h6l-1 7 3 4H7l3-4z'],
+  unpin: ['M12 17v5', 'M9 3h6l-1 7 3 4H7l3-4z', 'M4 4l16 16'],
   'eye-off': [
     'M3 3l18 18',
     'M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4',

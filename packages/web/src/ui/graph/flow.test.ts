@@ -18,12 +18,13 @@ const card = (id: string, ins: string[], outs: string[]): FlowNode => ({
 /** A made-up drawing: a source, a box of two, and a sink wired from both. */
 const DRAWING: FlowInput = {
   nodes: [
-    card('a', [], ['o']),
-    card('b', ['i'], ['o']),
-    card('c', ['i'], []),
-    card('d', ['i', 'j'], []),
+    // Each in its column (D196): a, then the box (b, then c in it), then d.
+    { ...card('a', [], ['o']), column: 0 },
+    { ...card('b', ['i'], ['o']), column: 0 },
+    { ...card('c', ['i'], []), column: 1 },
+    { ...card('d', ['i', 'j'], []), column: 2 },
   ],
-  boxes: [{ id: 'box', children: ['b', 'c'] }],
+  boxes: [{ id: 'box', children: ['b', 'c'], column: 1 }],
   edges: [
     { id: 'a→b', source: 'a', sourcePort: 'o', target: 'b', targetPort: 'i' },
     { id: 'b→c', source: 'b', sourcePort: 'o', target: 'c', targetPort: 'i' },

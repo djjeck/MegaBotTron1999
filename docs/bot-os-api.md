@@ -1020,6 +1020,13 @@ key not set, a gated input off), and what the drop leaves unbound (a required in
   and type written out), and kept as a version of the history; `saved` (false when nothing changed),
   `restart` (whether it differs from what runs) and its `warnings` (saved all the same). A graph
   refused is not saved: 400, with its `problems`.
+- `GET /graph/layout`: the graph editor's layout (bot-os.md D196), `<data>/graph-layout.json`:
+  `{ "version": 1, "views": { "map": { "chat": 0, "::deck:Quest": 2 }, "subgraph:Quest": { … } } }`,
+  the column each drawn id (a card, a connector's `<id>::out` card, a subgraph's `::deck:<group>`)
+  is pinned to in each view (the map, or a subgraph drilled into), only their order counting; an
+  empty layout when there is none, or it does not read. `PUT /graph/layout` with one as the body
+  saves it (its views without pins left out): it applies nothing, restarts nothing, and is no
+  version of the history; 400 for a body that is no layout (at most 200 views of 2000 pins).
 - `GET /graph/history`: the history, without the graphs: `versions`, newest first, each its `id`,
   `time`, `source`, `summary`, and `restores` and `start` if any; `current`, the id of the version
   that is the saved file, if one is; `lastGood`, the newest whose last start `ran`; and `keep`
@@ -2400,12 +2407,13 @@ login, §4.5, bot-os.md D116: its `LoginState`) and `POST /plugins/<id>/login`,
 `error` (404 for a node that offers no login, 409 for one not running or an action it does not offer
 now, 400 for a body that is no answer); `GET /instances` (§2.2); `GET /graph/file`,
 `POST /graph/check`, `PUT /graph/file`, `GET /graph/history`, `GET /graph/history/<id>`,
-`POST /graph/history/<id>/rollback`, `POST /graph/rollback` and `POST /restart` (§2.3);
-`GET /available`, `GET /modules`, `POST /modules`, `POST /modules/plan`, `POST /modules/link` (or
-`POST /modules/github`), `POST /modules/updates`, `GET /modules/hosts`, `POST /modules/hosts`,
-`DELETE /modules/hosts/<host>`, `POST /modules/github-token`, `POST /modules/<id>/rollback` and
-`DELETE /modules/<id>` (§7.4); Ids and names in a path may be URL-encoded. The control API is the
-owner's alone: no agent is ever given it (P11), so no agent installs a module (P1).
+`POST /graph/history/<id>/rollback`, `POST /graph/rollback`, `GET /graph/layout`,
+`PUT /graph/layout` and `POST /restart` (§2.3); `GET /available`, `GET /modules`, `POST /modules`,
+`POST /modules/plan`, `POST /modules/link` (or `POST /modules/github`), `POST /modules/updates`,
+`GET /modules/hosts`, `POST /modules/hosts`, `DELETE /modules/hosts/<host>`,
+`POST /modules/github-token`, `POST /modules/<id>/rollback` and `DELETE /modules/<id>` (§7.4); Ids
+and names in a path may be URL-encoded. The control API is the owner's alone: no agent is ever given
+it (P11), so no agent installs a module (P1).
 
 **The health endpoint** (`packages/core/src/health.ts`), for a container's healthcheck, apart from
 the control API: on `HEALTH_PORT` (every interface; off unless set, and the image sets 8080; an irc
@@ -2605,24 +2613,32 @@ algorithm (`flow.ts`, elkjs): left to right, each layer ordered to cut the cross
 aligned with what it is wired to, nodes of any size, the graph's order breaking ties. Every edge is
 routed orthogonally, in horizontal and vertical segments around the nodes, each on a track of its
 own (`route.ts`, `PortEdge.tsx`), from its output's disc to its input's: each port is where its
-handle is drawn. A card moved by hand keeps its place, its edges drawn as a step of their own, until
-the drawing is laid out again (a node, an edge or a subgraph added, removed or folded). A draft
-whose nodes name groups draws each group as a subgraph (bot-os.md D193): on the map, one card, its
-deck (`deck.ts`, `DeckNode.tsx`, D181), flowed like any node; a connector that names a group is in
-its subgraph, its in and out cards both (one for a game alone), and one that names none is on the
-map (one several games share), as any ungrouped node. A deck carries its nodes' ports: each port
-with an edge outside the subgraph, or with none, named, its node on hover; those on one side, of one
-type and colour, whose edges go to the same place are merged, with how many; one wired inside alone
-is not on it. One that stands for a single port takes a new edge as that port (`portsOfDeck`,
-`portOfHandle`). A subgraph is drilled into from its deck (D181): its cards in a box
-(`SubgraphNode.tsx`), a React Flow group node whose children they are, kept inside it. A node's
-panel sets its **Group**: none, one of the draft's, or **new group…**, named and set; a change of
-the draft, applied with Apply, its panel staying open as its card folds into its deck. A subgraph's
-label zooms to fit it; resting on a node dims what it does not reach, and resting on a subgraph's
-label dims everything outside it but the edges its cards are at and the cards outside every subgraph
-those reach. A subgraph's colour is the one of a fixed palette its name hashes to, or the next free
-one when a subgraph before it has it, so that no two subgraphs share one while the palette's eight
-last. A draft with no group is drawn with no subgraph.
+handle is drawn. **Columns** (bot-os.md D196, `columns.ts`): each view (the map, a subgraph drilled
+into) has its columns. A node starts free, a column past what feeds it and before any pinned node it
+feeds; dragged onto a column, it is pinned to it, and the rest are flowed around the pinned ones,
+which ELK keeps in their columns (interactive layering and cycle breaking, so even a pin that turns
+an edge backwards holds). As a node is dragged, the view's columns are drawn (`ColumnGuides.tsx`):
+the gap between two holds a `+`, a new column there on release; left of the leftmost column, or
+right of the rightmost, an unpin icon, the node unpinned. Only the column is pinned: the order
+within it stays ELK's, and a column left empty is not drawn. A pinned card or deck says so with a
+pin. The pins are saved on the drop (`PUT /graph/layout`), and a card dropped goes back where the
+layout puts it. Drilled in, the box's cards are pinned in the subgraph's columns; the nodes outside
+it stay free. A draft whose nodes name groups draws each group as a subgraph (bot-os.md D193): on
+the map, one card, its deck (`deck.ts`, `DeckNode.tsx`, D181), flowed like any node; a connector
+that names a group is in its subgraph, its in and out cards both (one for a game alone), and one
+that names none is on the map (one several games share), as any ungrouped node. A deck carries its
+nodes' ports: each port with an edge outside the subgraph, or with none, named, its node on hover;
+those on one side, of one type and colour, whose edges go to the same place are merged, with how
+many; one wired inside alone is not on it. One that stands for a single port takes a new edge as
+that port (`portsOfDeck`, `portOfHandle`). A subgraph is drilled into from its deck (D181): its
+cards in a box (`SubgraphNode.tsx`), a React Flow group node whose children they are, kept inside
+it. A node's panel sets its **Group**: none, one of the draft's, or **new group…**, named and set; a
+change of the draft, applied with Apply, its panel staying open as its card folds into its deck. A
+subgraph's label zooms to fit it; resting on a node dims what it does not reach, and resting on a
+subgraph's label dims everything outside it but the edges its cards are at and the cards outside
+every subgraph those reach. A subgraph's colour is the one of a fixed palette its name hashes to, or
+the next free one when a subgraph before it has it, so that no two subgraphs share one while the
+palette's eight last. A draft with no group is drawn with no subgraph.
 
 ### 4.13 The standard services
 

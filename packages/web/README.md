@@ -293,13 +293,16 @@ the server that guards them.
   stop**, a change of the draft that Review lists and Apply makes (`clear-stop`, then the restart),
   and its forms stay editable. The layout is ELK's (`flow.ts`, elkjs, docs/bot-os.md D195): left to
   right, its layers ordered to cut the crossings, every edge in horizontal and vertical segments
-  around the nodes, on tracks of their own (`route.ts`); a card moved by hand keeps its place, its
-  edges a step of their own, until the drawing is laid out again. **Subgraphs** (docs/bot-os.md D69,
-  D181, D193): a node's panel sets its **Group** (none, one of the draft's, or **new group…**, named
-  and set), a change of the draft like any other; on the map each group is drawn as one card, its
-  deck (`deck.ts`, `DeckNode.tsx`), flowed like any node, a connector that names a group in it, its
-  in and out cards both: its name and size, the worst it holds as a corner badge, its health bar,
-  its nodes' ports (each port with an edge outside it, or with none, named, its node on hover; those
+  around the nodes, on tracks of their own (`route.ts`); a node dragged onto a column is pinned to
+  it, the rest flowed around it (`columns.ts`, docs/bot-os.md D196): the columns show as it moves
+  (`ColumnGuides.tsx`), the gap between two a `+` for a new column, past the outer columns an unpin
+  area; the pins, by view (the map, each subgraph drilled into), are saved on the drop
+  (`PUT /graph/layout`), and a pinned card shows a pin. **Subgraphs** (docs/bot-os.md D69, D181,
+  D193): a node's panel sets its **Group** (none, one of the draft's, or **new group…**, named and
+  set), a change of the draft like any other; on the map each group is drawn as one card, its deck
+  (`deck.ts`, `DeckNode.tsx`), flowed like any node, a connector that names a group in it, its in
+  and out cards both: its name and size, the worst it holds as a corner badge, its health bar, its
+  nodes' ports (each port with an edge outside it, or with none, named, its node on hover; those
   whose edges go to the same place merged, with how many; one that stands for a single port takes a
   new edge as that port, `portsOfDeck`), its systems (its connected parts), and three lists, what
   needs the owner, what comes next and its nodes' quick actions, each row with the action its node's

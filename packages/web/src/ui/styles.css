@@ -4606,3 +4606,47 @@ button.sort {
   align-items: center;
   gap: 4px;
 }
+
+/* The columns of the view as a node is dragged (D196, ColumnGuides.tsx): each column a band, the gap
+   between two a `+` for a new column, past the outer columns an unpin area; the landing lit. */
+.column-guides {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.column-guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 2px dashed transparent;
+  border-radius: 14px;
+  color: var(--accent);
+  font-size: 28px;
+}
+
+.column-guide.column {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.column-guide.new,
+.column-guide.unpin {
+  color: var(--muted);
+}
+
+.column-guide.unpin {
+  border-color: color-mix(in srgb, var(--muted) 35%, transparent);
+}
+
+.column-guide.on {
+  border-color: var(--accent);
+  border-style: solid;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}

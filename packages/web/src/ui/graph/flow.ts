@@ -8,6 +8,10 @@
  *
  * Every port is where its handle is drawn (`elk.portConstraints: FIXED_POS`): a card's inputs on
  * its left and outputs on its right, a row each under its head, so that a route ends on its disc.
+ * Each node and box is in a column (`columns.ts`, D196): ELK takes its layer from the columns'
+ * order (interactive layering and cycle breaking, at the top and in a box), so that a node the
+ * owner pinned stays in its column, even when that turns an edge backwards.
+ *
  * `flowGraph` builds ELK's input and `readFlow` reads its answer, both pure; `flow` runs it.
  */
 import type {
@@ -39,12 +43,16 @@ export interface FlowNode {
   ins: { id: string; y: number }[];
   /** Its output ports, at their height on its right edge. */
   outs: { id: string; y: number }[];
+  /** Its column (`columns.ts`): only their order counts. */
+  column?: number | undefined;
 }
 
 /** A subgraph drawn open: a box holding its nodes. */
 export interface FlowBox {
   id: string;
   children: string[];
+  /** Its column, among the nodes outside it. */
+  column?: number | undefined;
 }
 
 /** An edge: its ends' nodes, and their ports' handle ids when they have one. */
@@ -91,6 +99,16 @@ const OPTIONS: Record<string, string> = {
   'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
 };
 
+/** Each node's layer from its column (D196): at the top, and in each box. */
+const BY_COLUMN: Record<string, string> = {
+  'elk.layered.layering.strategy': 'INTERACTIVE',
+  'elk.layered.cycleBreaking.strategy': 'INTERACTIVE',
+};
+
+/** A column's x, as ELK reads it: only the columns' order counts. */
+const COLUMN_STEP = 1000;
+const xOf = (column: number | undefined): number => (column ?? 0) * COLUMN_STEP;
+
 /** A port's id in ELK: unique across the graph. */
 const portId = (node: string, side: 'in' | 'out', port: string): string =>
   `${node}\u0000${side}\u0000${port}`;
@@ -102,6 +120,8 @@ export function flowGraph(input: FlowInput): ElkNode {
   const known = new Map(input.nodes.map((n) => [n.id, n]));
   const elkNode = (n: FlowNode): ElkNode => ({
     id: n.id,
+    x: xOf(n.column),
+    y: 0,
     width: n.width,
     height: n.height,
     layoutOptions: { 'elk.portConstraints': 'FIXED_POS' },
@@ -128,7 +148,10 @@ export function flowGraph(input: FlowInput): ElkNode {
     .filter((b) => b.children.some((c) => known.has(c)))
     .map((b): ElkNode => ({
       id: b.id,
+      x: xOf(b.column),
+      y: 0,
       layoutOptions: {
+        ...BY_COLUMN,
         'elk.padding': `[top=${BOX_HEAD},left=${BOX_PAD},bottom=${BOX_PAD},right=${BOX_PAD}]`,
       },
       children: b.children.flatMap((c) => {
@@ -150,7 +173,7 @@ export function flowGraph(input: FlowInput): ElkNode {
   });
   return {
     id: 'root',
-    layoutOptions: OPTIONS,
+    layoutOptions: { ...OPTIONS, ...BY_COLUMN },
     children: [...input.nodes.filter((n) => !inBox.has(n.id)).map(elkNode), ...boxes],
     edges,
   };

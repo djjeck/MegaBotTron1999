@@ -32,6 +32,8 @@ export interface DeckNodeData extends Record<string, unknown> {
   /** The subgraph's colour, `r g b`. */
   colour: string;
   height: number;
+  /** Pinned to its column on the map by the owner (D196). */
+  pinned?: boolean;
 }
 
 export type DeckNodeType = Node<DeckNodeData, 'deck'>;
@@ -204,7 +206,15 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
         </span>
         <span className="names">
           <strong className="title">{deck.name}</strong>
-          <span className="size">{size}</span>
+          <span className="size">
+            {size}
+            {data.pinned === true ? (
+              <span title="Pinned to its column: drag it past the outer columns to unpin it">
+                {' '}
+                <Icon name="pin" label="pinned to its column" stroke={2.25} />
+              </span>
+            ) : null}
+          </span>
         </span>
         <button
           type="button"
