@@ -3,6 +3,8 @@ import {
   Core,
   definePlugin,
   parseManifest,
+  sharedStoreId,
+  Stores,
   viewLeaves,
   VirtualClock,
   widgetIssues,
@@ -11,7 +13,7 @@ import { secretsWith } from '@megabottron1999/core/test/secrets.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   type AnthropicClient,
@@ -27,6 +29,7 @@ import {
   NEEDS_KEY,
   REQUEST_MAX,
 } from './anthropic.ts';
+import { KEY_LOGIN_DOC, KEYRING_DOC } from './anthropic-login.ts';
 
 interface Reply {
   stop_reason?: string;
@@ -61,6 +64,27 @@ function fakeClient(reply: Reply | Error, requests: unknown[] = []): AnthropicCl
       },
     },
   } as unknown as AnthropicClient;
+}
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/**
+ * A data directory where the node `anthropic` logged in already (D185): the key
+ * `sk-example-key` saved as ExampleBot in the keyring, its login naming it. Without a key to seal
+ * them under, both are kept in clear, as a sealed store reads them.
+ */
+function keyedDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anthropic-'));
+  dirs.push(dir);
+  const stores = new Stores(dir);
+  stores.open(sharedStoreId('anthropic')).write(KEYRING_DOC, {
+    keys: [{ name: 'ExampleBot', key: 'sk-example-key', saved: 0, by: 'anthropic' }],
+  });
+  stores.open('anthropic').write(KEY_LOGIN_DOC, { key: 'ExampleBot' });
+  return dir;
 }
 
 const defaults = anthropicConfig.parse({});
@@ -277,7 +301,7 @@ describe('the anthropic plugin', () => {
     expect(Object.keys(manifest.outputs)).toEqual(['interface']);
   });
 
-  it('makes its client from its own secret, and a plugin bound to it asks', async () => {
+  it('makes its client from its saved key, and a plugin bound to it asks', async () => {
     const keys: string[] = [];
     const answers: unknown[] = [];
     const asker = definePlugin({
@@ -296,7 +320,7 @@ describe('the anthropic plugin', () => {
     });
     const core = new Core({
       clock: new VirtualClock(),
-      secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
+      dataDir: keyedDir(),
       // A config saved when the prices were the config's still loads, the key dropped (D117).
       config: { anthropic: { model: 'claude-sonnet-5-5', prices: { 'claude-sonnet-5-5': {} } } },
     });
@@ -333,7 +357,7 @@ describe('the anthropic plugin', () => {
     });
     const core = new Core({
       clock: new VirtualClock(),
-      secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
+      dataDir: keyedDir(),
       record: (r) => {
         if (r.type === 'anthropic.call') records.push(r as unknown as Record<string, unknown>);
       },
@@ -389,7 +413,7 @@ describe('the anthropic plugin', () => {
     const records: Record<string, unknown>[] = [];
     const core = new Core({
       clock: new VirtualClock(),
-      secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
+      dataDir: keyedDir(),
       record: (r) => {
         if (r.type === 'anthropic.call') records.push(r as unknown as Record<string, unknown>);
       },
@@ -420,7 +444,7 @@ describe('the anthropic plugin', () => {
     const records: Record<string, unknown>[] = [];
     const core = new Core({
       clock: new VirtualClock(),
-      secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
+      dataDir: keyedDir(),
       record: (r) => {
         if (r.type === 'anthropic.call') records.push(r as unknown as Record<string, unknown>);
       },
@@ -444,7 +468,7 @@ describe('the anthropic plugin', () => {
   it('makes the SDK’s client by default, under the account name it is given', async () => {
     const core = new Core({
       clock: new VirtualClock(),
-      secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
+      dataDir: keyedDir(),
     });
     core.register(anthropicPlugin({ name: 'supervisor' }));
     await core.start();
@@ -527,21 +551,16 @@ describe('its login from its node (D185)', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('runs on the deprecated Docker secret without a key of its own, and warns of it', async () => {
-    const warnings: string[] = [];
+  it('takes no Docker secret: one provided under its old name is not read (D188)', async () => {
+    const keys: string[] = [];
     const core = new Core({
       clock: new VirtualClock(),
       secrets: secretsWith({ anthropic_api_key: 'sk-example-key' }),
-      print: (line) => {
-        if (line.includes('deprecated')) warnings.push(line);
-      },
     });
-    core.register(anthropicPlugin({ client: () => fakeClient({ text: 'hello' }) }));
+    core.register(anthropicPlugin({ client: (key) => (keys.push(key), fakeClient({})) }));
     await core.start();
-    expect(core.controls.login('anthropic')).toMatchObject({
-      value: { status: 'done', as: 'the anthropic_api_key Docker secret' },
-    });
-    expect(warnings).toHaveLength(1);
+    expect(core.controls.login('anthropic')).toMatchObject({ value: { status: 'needed' } });
+    expect(keys).toEqual([]);
     await core.stop();
   });
 });

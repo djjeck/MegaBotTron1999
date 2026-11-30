@@ -99,7 +99,7 @@ Their secrets come from Docker secrets, never from variables. The Claude API con
 from its node's panel (`anthropic-login.ts`, docs/bot-os.md D185): a key pasted under a name,
 checked with the API and saved in the keyring the `anthropic` nodes share (`ctx.secrets.shared`), or
 one saved already, picked by its name; its node keeps the name, and without one runs needing a
-login, its `ask` answering so; `anthropic_api_key` is a deprecated fallback. The two Telegram
+login, its `ask` answering so (no Docker secret since docs/bot-os.md D188). The two Telegram
 connectors take none: they log in from their node's panel (docs/bot-os.md D116, D118):
 `bot-login.ts` takes a bot's token (checked with `getMe`), `user-login.ts` an account's API id and
 hash, then a QR code or the phone, the code (which it can have resent, docs/bot-os.md D126) and the

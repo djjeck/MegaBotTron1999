@@ -7,10 +7,7 @@
  * the first one's by its name. The node keeps only the name of the key it uses (`login`, in its own
  * sealed store); the key is in the keyring, once, shown by its last characters only (`…AbCd`, as
  * the Console shows it). Every key read or typed is marked secret (`remember`), so that the core
- * redacts it from whatever it prints, records or answers.
- *
- * The `anthropic_api_key` Docker secret is a deprecated fallback (D185): a node with no key of its
- * own runs on it while it is provided, its panel saying so and offering a key of its own instead.
+ * redacts it from whatever it prints, records or answers. It takes no Docker secret (D188).
  */
 import {
   type Clock,
@@ -39,9 +36,6 @@ export interface KeyringDoc {
   keys: SavedKey[];
 }
 
-/** The deprecated Docker secret, read when a node has no key of its own (D185). */
-export const ANTHROPIC_KEY = 'anthropic_api_key';
-
 /** A key's name: a word or a few, as the owner tells their keys apart. */
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u;
 /** What an API key looks like. */
@@ -61,28 +55,22 @@ export function savedKeys(keyring: Store): SavedKey[] {
 }
 
 /**
- * The key a node uses at its start: its saved key's, by the name its login keeps; else the Docker
- * secret's; else none, and why, when its saved key is gone.
+ * The key a node uses at its start: its saved key's, by the name its login keeps; else none, and
+ * why, when its saved key is gone.
  */
 export function keyAtStart(
   store: Store,
-  keyring: Store,
-  secret: string | undefined
-):
-  | { source: 'store'; name: string; key: string }
-  | { source: 'secret'; key: string }
-  | { source: undefined; error?: string } {
+  keyring: Store
+): { source: 'store'; name: string; key: string } | { source: undefined; error?: string } {
   const name = store.read<Partial<KeyLoginDoc>>(KEY_LOGIN_DOC)?.key;
-  if (typeof name === 'string') {
-    const saved = savedKeys(keyring).find((k) => k.name === name);
-    if (saved !== undefined) return { source: 'store', name, key: saved.key };
-    if (secret === undefined)
-      return {
+  if (typeof name !== 'string') return { source: undefined };
+  const saved = savedKeys(keyring).find((k) => k.name === name);
+  return saved !== undefined
+    ? { source: 'store', name, key: saved.key }
+    : {
         source: undefined,
         error: `its key ${name} is no longer saved: pick another key, or paste one`,
       };
-  }
-  return secret === undefined ? { source: undefined } : { source: 'secret', key: secret };
 }
 
 export interface KeyLoginOptions {
@@ -93,7 +81,7 @@ export interface KeyLoginOptions {
   clock: Clock;
   /** This node's id. */
   node: string;
-  /** Where its key came from at the start: its saved key's name, the Docker secret, or none. */
+  /** Where its key came from at the start: its saved key's name, or none. */
   start: ReturnType<typeof keyAtStart>;
   /** The saved key each running node of the plugin uses, by node: this one's included. */
   using: () => ReadonlyMap<string, string>;
@@ -111,8 +99,7 @@ const CANCEL: LoginAction = { name: 'cancel', label: 'Cancel' };
 /** The login of an `anthropic` connector (`Instance.login`). */
 export class KeyLogin implements Login {
   private readonly o: KeyLoginOptions;
-  private source: 'store' | 'secret' | undefined;
-  /** The name of the saved key it uses, for `source: 'store'`. */
+  /** The name of the saved key it uses, if any. */
   private name: string | undefined;
   private changed = false;
   /** The owner asked to pick or paste a key though it has one. */
@@ -121,7 +108,6 @@ export class KeyLogin implements Login {
 
   constructor(o: KeyLoginOptions) {
     this.o = o;
-    this.source = o.start.source;
     this.name = o.start.source === 'store' ? o.start.name : undefined;
     this.error = o.start.source === undefined ? o.start.error : undefined;
     for (const k of savedKeys(o.keyring)) o.remember(k.key);
@@ -137,20 +123,16 @@ export class KeyLogin implements Login {
 
   state(): LoginState {
     const keys = savedKeys(this.o.keyring);
+    const name = this.name;
     const base = {
-      ...(this.source === 'store' ? { source: 'store' as const } : {}),
+      ...(name === undefined ? {} : { source: 'store' as const }),
       ...(this.changed ? { restart: true } : {}),
       ...(this.error === undefined ? {} : { error: this.error }),
     };
-    const saved = keys.find((k) => k.name === this.name);
-    const as =
-      this.source === 'store' && saved !== undefined
-        ? { as: `${saved.name} (${hintOf(saved.key)})` }
-        : this.source === 'secret'
-          ? { as: `the ${ANTHROPIC_KEY} Docker secret` }
-          : {};
-    if (this.source === undefined || this.replacing) {
-      const usable = keys.filter((k) => this.source !== 'store' || k.name !== this.name);
+    const saved = keys.find((k) => k.name === name);
+    const as = saved === undefined ? {} : { as: `${saved.name} (${hintOf(saved.key)})` };
+    if (name === undefined || this.replacing) {
+      const usable = keys.filter((k) => k.name !== name);
       return {
         status: 'needed',
         ...base,
@@ -177,49 +159,33 @@ export class KeyLogin implements Login {
         ],
       };
     }
-    const note = this.changed
-      ? 'Restart to use it.'
-      : this.source === 'secret'
-        ? `The ${ANTHROPIC_KEY} Docker secret is deprecated: give this node a key of its own, then remove the secret.`
-        : undefined;
-    const actions: LoginAction[] = [
-      {
-        name: 'replace',
-        label: this.source === 'secret' ? 'Use a key of its own' : 'Use another key',
-        ...(this.source === 'secret' ? { primary: true } : {}),
-      },
-    ];
-    if (this.source === 'store' && this.name !== undefined) {
-      const others = this.others(this.name);
-      const users =
-        others.length === 0
-          ? 'No other node uses it.'
-          : `The nodes ${others.join(', ')} use it too.`;
-      actions.push(
-        {
-          name: 'logout',
-          label: 'Stop using this key',
-          confirm: `Stop using the key ${this.name}? This node needs a key again at the restart; the key stays saved for the other nodes.`,
-        },
-        {
-          name: 'delete',
-          label: 'Delete the saved key',
-          confirm: `Delete the key ${this.name} from the saved keys? ${users} Every node using it needs a key again at its next restart. To revoke the key itself, delete it in the Claude Console.`,
-        }
-      );
-    }
+    const others = this.others(name);
+    const users =
+      others.length === 0 ? 'No other node uses it.' : `The nodes ${others.join(', ')} use it too.`;
     return {
       status: 'done',
       ...base,
       ...as,
-      ...(note === undefined ? {} : { note }),
-      actions,
+      ...(this.changed ? { note: 'Restart to use it.' } : {}),
+      actions: [
+        { name: 'replace', label: 'Use another key' },
+        {
+          name: 'logout',
+          label: 'Stop using this key',
+          confirm: `Stop using the key ${name}? This node needs a key again at the restart; the key stays saved for the other nodes.`,
+        },
+        {
+          name: 'delete',
+          label: 'Delete the saved key',
+          confirm: `Delete the key ${name} from the saved keys? ${users} Every node using it needs a key again at its next restart. To revoke the key itself, delete it in the Claude Console.`,
+        },
+      ],
     };
   }
 
   async act(action: string, values: Readonly<Record<string, string>>): Promise<LoginState> {
     this.error = undefined;
-    const asking = this.source === undefined || this.replacing;
+    const asking = this.name === undefined || this.replacing;
     if (action.startsWith(USE)) {
       if (!asking) throw new Error('the login does not offer a saved key now');
       return this.use(action.slice(USE.length));
@@ -235,13 +201,12 @@ export class KeyLogin implements Login {
         if (!asking) throw new Error('the login does not ask for a key now');
         return this.save((values['name'] ?? '').trim(), (values['key'] ?? '').trim());
       case 'logout':
-        if (this.source !== 'store') throw new Error('the login does not offer logout now');
+        if (this.name === undefined) throw new Error('the login does not offer logout now');
         this.forget();
         this.o.log('it stops using its key at the restart');
         return this.state();
       case 'delete': {
-        if (this.source !== 'store' || this.name === undefined)
-          throw new Error('the login does not offer delete now');
+        if (this.name === undefined) throw new Error('the login does not offer delete now');
         const name = this.name;
         this.o.keyring.write(KEYRING_DOC, {
           keys: savedKeys(this.o.keyring).filter((k) => k.name !== name),
@@ -255,11 +220,10 @@ export class KeyLogin implements Login {
     }
   }
 
-  /** Forgets this node's key: it needs one at the restart (or runs on the Docker secret's). */
+  /** Forgets this node's key: it needs one at the restart. */
   private forget(): void {
     this.o.store.remove(KEY_LOGIN_DOC);
     this.o.claim(undefined);
-    this.source = undefined;
     this.name = undefined;
     this.changed = true;
     this.replacing = false;
@@ -279,7 +243,6 @@ export class KeyLogin implements Login {
   private keep(name: string): void {
     this.o.store.write(KEY_LOGIN_DOC, { key: name } satisfies KeyLoginDoc);
     this.o.claim(name);
-    this.source = 'store';
     this.name = name;
     this.changed = true;
     this.replacing = false;

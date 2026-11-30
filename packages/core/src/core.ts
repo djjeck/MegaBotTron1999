@@ -968,7 +968,7 @@ export class Core {
     if (manifest === undefined || !manifest.kinds.includes('connector'))
       throw new Error(`${plugin} is not a connector: it receives no secret`);
     const named = manifest.configSecrets.some((key) => entry?.config[key] === name);
-    if (!manifest.secrets.includes(name) && !manifest.optionalSecrets.includes(name) && !named)
+    if (!manifest.secrets.includes(name) && !named)
       throw new Error(`${plugin} does not declare the secret ${name}`);
     const value = this.o.secrets?.read(name);
     if (value === undefined) throw new Error(`the secret ${name} is not provided`);
@@ -2360,9 +2360,8 @@ export class Core {
     return {
       get: (name) => this.secretFor(id, name),
       has: (name) => {
-        const m = this.entries.get(id)?.manifest;
-        const declared = m?.secrets.includes(name) === true || m?.optionalSecrets.includes(name);
-        return declared === true && this.o.secrets?.has(name) === true;
+        const declared = this.entries.get(id)?.manifest.secrets.includes(name) === true;
+        return declared && this.o.secrets?.has(name) === true;
       },
       remember: (value) => this.o.secrets?.remember(value),
       store: this.sealedStore(id),

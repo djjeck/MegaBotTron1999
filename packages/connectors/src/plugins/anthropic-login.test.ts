@@ -151,7 +151,7 @@ describe('an anthropic login (D185)', () => {
       keyring,
       store,
       using: () => using,
-      start: keyAtStart(store, keyring, undefined),
+      start: keyAtStart(store, keyring),
     });
     expect(login.state()).toMatchObject({ status: 'done', as: 'ExampleBot (…AbCd)' });
     expect(login.state().actions[2]?.confirm).toContain('The nodes other-ai use it too.');
@@ -164,19 +164,17 @@ describe('an anthropic login (D185)', () => {
     expect(store.read(KEY_LOGIN_DOC)).toBeUndefined();
   });
 
-  it('starts on its saved key, else the deprecated Docker secret, else none, saying why', () => {
+  it('starts on its saved key, else none, saying why when it is gone', () => {
     const keyring = open();
     const store = open();
-    expect(keyAtStart(store, keyring, undefined)).toEqual({ source: undefined });
-    expect(keyAtStart(store, keyring, OTHER)).toEqual({ source: 'secret', key: OTHER });
+    expect(keyAtStart(store, keyring)).toEqual({ source: undefined });
     store.write(KEY_LOGIN_DOC, { key: 'ExampleBot' });
-    expect(keyAtStart(store, keyring, undefined)).toEqual({
+    expect(keyAtStart(store, keyring)).toEqual({
       source: undefined,
       error: 'its key ExampleBot is no longer saved: pick another key, or paste one',
     });
-    expect(keyAtStart(store, keyring, OTHER)).toEqual({ source: 'secret', key: OTHER });
     keyring.write(KEYRING_DOC, { keys: [{ name: 'ExampleBot', key: KEY, saved: 1, by: 'x' }] });
-    expect(keyAtStart(store, keyring, OTHER)).toEqual({
+    expect(keyAtStart(store, keyring)).toEqual({
       source: 'store',
       name: 'ExampleBot',
       key: KEY,
@@ -186,16 +184,18 @@ describe('an anthropic login (D185)', () => {
     expect(savedKeys(keyring)).toEqual([]);
   });
 
-  it('says the Docker secret is deprecated, and offers a key of its own', async () => {
-    const { login } = setUp({ start: { source: 'secret', key: OTHER } });
-    expect(login.state()).toEqual({
-      status: 'done',
-      as: 'the anthropic_api_key Docker secret',
-      note: 'The anthropic_api_key Docker secret is deprecated: give this node a key of its own, then remove the secret.',
-      actions: [{ name: 'replace', label: 'Use a key of its own', primary: true }],
+  it('refuses what it does not offer: a key, while it has one; logout or delete, while not', async () => {
+    const needing = setUp().login;
+    await expect(needing.act('logout', {})).rejects.toThrow('does not offer logout');
+    await expect(needing.act('delete', {})).rejects.toThrow('does not offer delete');
+    const keyring = open();
+    keyring.write(KEYRING_DOC, { keys: [{ name: 'ExampleBot', key: KEY, saved: 1, by: 'x' }] });
+    const { login } = setUp({
+      keyring,
+      start: { source: 'store', name: 'ExampleBot', key: KEY },
     });
-    await expect(login.act('logout', {})).rejects.toThrow('does not offer logout');
-    await expect(login.act('delete', {})).rejects.toThrow('does not offer delete');
+    expect(login.state()).toMatchObject({ status: 'done', source: 'store' });
+    expect(login.state()).not.toHaveProperty('note');
     await expect(login.act('save', {})).rejects.toThrow('does not ask for a key now');
     await expect(login.act('use:ExampleBot', {})).rejects.toThrow('does not offer a saved key');
     await expect(login.act('nonsense', {})).rejects.toThrow('does not offer nonsense');

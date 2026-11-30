@@ -94,10 +94,10 @@ with its own authentication, rather than publishing the port.
   sensitive, docs/bot-os.md D123, D124; without it, a Telegram login is kept in clear and its node
   says so; keep it, as a changed key makes them unreadable and each connector then needs a login
   again), and each connector's own (`znc_password`; the Telegram and Claude API connectors take
-  none: they log in from their node, below; `anthropic_api_key` is a deprecated fallback, D185).
-  Optional, `github_token` (a GitHub token, to raise the API's limit of 60 requests an hour for
-  installing and updating modules from GitHub links; `GITHUB_TOKEN` in the environment is read too,
-  though the secret is the safer place), and a token for each self-hosted Git server (below).
+  none: they log in from their node, below, docs/bot-os.md D118, D185, D188). Optional,
+  `github_token` (a GitHub token, to raise the API's limit of 60 requests an hour for installing and
+  updating modules from GitHub links; `GITHUB_TOKEN` in the environment is read too, though the
+  secret is the safer place), and a token for each self-hosted Git server (below).
 - **Telegram, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D116, D118): a
   `telegram-bot` or `telegram-user` node takes no Docker secret. Add it, **Apply**, and its card
   says `needs login`; open its panel, and under **Login**: for a bot, paste the token @BotFather
@@ -126,9 +126,8 @@ with its own authentication, rather than publishing the port.
   now**. **Stop using this key** (this node only) and **Delete the saved key** (every node using it
   needs a key again at its restart; revoke the key itself in the Console). One key per node gives
   the organization's usage and cost reports, which split spending by API key, a figure per node. The
-  `anthropic_api_key` Docker secret of earlier releases is a deprecated fallback: a node with no key
-  of its own runs on it, its panel and the start's log saying so; log in from the node, then remove
-  the secret.
+  `anthropic_api_key` Docker secret of releases before 0.1.90 is no longer read (D188): log in from
+  the node, then remove the secret from your compose file.
 
 - **Self-hosted Git servers** (private module repositories, [docs/bot-os.md](docs/bot-os.md) D102):
   the shell fetches modules only from GitHub and the servers you add. Put the server's token (one

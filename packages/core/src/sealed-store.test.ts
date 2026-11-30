@@ -161,12 +161,10 @@ describe('a store the nodes of a plugin share (D185)', () => {
       kinds: ['connector'],
       description: 'shares a key',
       account: 'keyring:me',
-      optionalSecrets: ['keyring_key'],
       interface: {
         actions: {
           save: { help: 'Saves', input: z.object({ name: z.string() }) },
           read: { help: 'Reads', input: z.object({}), output: z.unknown() },
-          secret: { help: 'Its secret', input: z.object({}), output: z.string().nullable() },
         },
       },
     },
@@ -176,8 +174,6 @@ describe('a store the nodes of a plugin share (D185)', () => {
         actions: {
           save: (v: unknown) => void ctx.secrets?.shared.write('keys', v),
           read: () => ctx.secrets?.shared.read('keys'),
-          secret: () =>
-            ctx.secrets?.has('keyring_key') === true ? ctx.secrets.get('keyring_key') : null,
         },
       },
     }),
@@ -288,19 +284,6 @@ describe('a store the nodes of a plugin share (D185)', () => {
     check(again.shown());
     await again.core.stop();
     fs.rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('gives an optional secret when provided, and loads without it', async () => {
-    const run = async (secrets: Record<string, string>) => {
-      const core = new Core({ clock: new VirtualClock(1), secrets: secretsWith(secrets), graph });
-      core.register(keyring);
-      await core.start();
-      const out = await core.controls.act('first', 'secret', {});
-      await core.stop();
-      return out;
-    };
-    expect(await run({ keyring_key: 'key-from-a-file' })).toEqual({ output: 'key-from-a-file' });
-    expect(await run({})).toEqual({ output: null });
   });
 
   it('keeps the shared stores apart from the instances, by an id no instance can have', () => {

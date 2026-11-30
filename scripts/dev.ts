@@ -6,8 +6,8 @@
  * Its web UI listens on every interface, as the image's does, so that other machines and phones on
  * the network can test it (`WEB_HOST` narrows it); the banner lists the addresses to open. Its UI
  * password is the same on every machine, `DEV_PASSWORD`, written in the README and printed before
- * each start, so that nobody has to be told it. It makes no `anthropic_api_key`: the Claude API's
- * node logs in from its panel (docs/bot-os.md D185), and runs needing a login until then. On its
+ * each start, so that nobody has to be told it. The Claude API's node logs in from its panel
+ * (docs/bot-os.md D185, D188), and runs needing a login until then. On its
  * first run it seeds `.dev/data/graph.json` from `scripts/dev-graph.json`: a synthetic graph, a node of most
  * of the image's plugins in two lanes, its connectors on made-up accounts that need a login. `--reset`
  * clears the volume first, for the seed graph again. The web UI is built when it has not been: after

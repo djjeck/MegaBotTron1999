@@ -2,9 +2,9 @@
  * The `anthropic` connector (docs/bot-os-api.md §5, bot-os.md D49): LLM access through the Claude
  * API, implemented once in the shell. It holds the API key, from a login in its node's panel
  * (`anthropic-login.ts`, bot-os.md D185: a key saved under a name in the keyring the `anthropic`
- * nodes share, or one saved already, picked by its name; the `anthropic_api_key` Docker secret a
- * deprecated fallback, P9), and offers one higher-order call, `ask`: a prompt, an optional system prompt, and optionally a
- * zod schema that the answer must fit (structured output). A plugin reaches it through an interface
+ * nodes share, or one saved already, picked by its name; no Docker secret since D188, P9), and
+ * offers one higher-order call, `ask`: a prompt, an optional system prompt, and optionally a zod
+ * schema that the answer must fit (structured output). A plugin reaches it through an interface
  * input bound to it (`ctx.use(port).actions.ask`), so that the edge is the permission (P6, P17).
  * Nobody gets the key. A request may show the model images (`images`, bot-os.md D152), sent before
  * the prompt's text, checked against the API's limits before the call.
@@ -33,7 +33,7 @@ import {
   type Plugin,
 } from '@megabottron1999/core';
 import { z } from 'zod';
-import { ANTHROPIC_KEY, keyAtStart, KeyLogin } from './anthropic-login.ts';
+import { keyAtStart, KeyLogin } from './anthropic-login.ts';
 import { ServiceConnector } from './service.ts';
 import {
   type CallRecord,
@@ -75,7 +75,6 @@ export function anthropicViewPlugin(): Plugin {
     create: () => ({}),
   });
 }
-export { ANTHROPIC_KEY } from './anthropic-login.ts';
 /** The model when neither the request nor the configuration names one. */
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -373,9 +372,8 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       // A service connector (bot-os.md D148): its `ask` is its only port to it, no chat.
       chat: false,
       model: true,
-      // Its key from its node's panel (D185); the Docker secret a deprecated fallback.
+      // Its key from its node's panel (D185), no Docker secret (D188).
       login: true,
-      optionalSecrets: [ANTHROPIC_KEY],
       config: anthropicConfig,
       widget: SPEND_WIDGET,
       interface: {
@@ -400,14 +398,8 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       // Its key's name in its own sealed store, the key in the keyring the nodes share (D123, D185).
       const kept = ctx.secrets?.store ?? ctx.store;
       const keyring = ctx.secrets?.shared ?? ctx.store;
-      const secret =
-        ctx.secrets?.has(ANTHROPIC_KEY) === true ? ctx.secrets.get(ANTHROPIC_KEY) : undefined;
-      const start = keyAtStart(kept, keyring, secret);
+      const start = keyAtStart(kept, keyring);
       if (start.source === 'store') using.set(ctx.id, start.name);
-      if (start.source === 'secret')
-        ctx.log.warn(
-          `it runs on the ${ANTHROPIC_KEY} Docker secret, which is deprecated: log in from its node with a key of its own, then remove the secret (bot-os.md D185)`
-        );
       const login = new KeyLogin({
         store: kept,
         keyring,
