@@ -481,8 +481,7 @@ describe('the control API’s modules from a tree and from GitHub', () => {
     const hosts = new GitHostList({
       store: new Stores().open('core'),
       github: new GitHub({ fetch: gitea.fetch }),
-      read: (name) => (name === 'git_example_token' ? 'good-token-1' : undefined),
-      names: () => ['git_example_token'],
+      remember: () => {},
       fetch: gitea.fetch,
     });
     const send = await serve(
@@ -496,15 +495,20 @@ describe('the control API’s modules from a tree and from GitHub', () => {
     ]);
     expect(await send('/modules/hosts', { host: 1 })).toEqual([
       400,
-      { error: 'give {"host": "git.example.lan", "secret"?: "<a secret\'s name>"}' },
+      { error: 'give {"host": "git.example.lan", "token"?: "<its token>"}' },
     ]);
     expect(await send('/modules/hosts', { host: 'http://x' })).toMatchObject([400, {}]);
-    expect(await send('/modules/hosts', { host, secret: 'git_example_token' })).toEqual([
+    expect(await send('/modules/hosts', { host, token: 'good-token-1' })).toEqual([
       200,
-      {
-        servers: [{ host, api: 'gitea', secret: 'git_example_token' }],
-        secrets: ['git_example_token'],
-      },
+      { servers: [{ host, api: 'gitea', token: true }], github: { token: false } },
+    ]);
+    expect(await send('/modules/github-token', { token: 1 })).toEqual([
+      400,
+      { error: 'give {"token": "<a GitHub token>"}, or "" to forget it' },
+    ]);
+    expect(await send('/modules/github-token', { token: '' })).toMatchObject([
+      200,
+      { github: { token: false } },
     ]);
     expect(await send('/modules/hosts', { host: 'other.example.lan' })).toMatchObject([
       400,
@@ -530,7 +534,7 @@ describe('the control API’s modules from a tree and from GitHub', () => {
     ]);
     expect(await send(`/modules/hosts/${host}`, undefined, 'DELETE')).toEqual([
       200,
-      { servers: [], secrets: ['git_example_token'] },
+      { servers: [], github: { token: false } },
     ]);
     expect(await send(`/modules/hosts/${host}`, undefined, 'DELETE')).toEqual([
       404,

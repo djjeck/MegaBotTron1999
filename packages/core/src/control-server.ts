@@ -103,10 +103,12 @@
  *   commit, and the modules found in the repository's tarball there, as above.
  * - `POST /modules/updates`: checks the repositories' sources for newer commits now, and answers
  *   the list.
- * - `GET /modules/hosts`: the self-hosted Git servers allowed (`{host, api, secret?}`), and the
- *   Docker secrets' names a token may be picked from (D102). `POST /modules/hosts
- *   {"host": "git.example.lan", "secret"?}` adds one, or changes its secret, once it answers as a
- *   Gitea-compatible API; `DELETE /modules/hosts/<host>` forgets one.
+ * - `GET /modules/hosts`: the self-hosted Git servers allowed (`{host, api, token, secret?}`: whether
+ *   each has a token, never the token; `secret`, the Docker secret one named before 0.1.91, no longer
+ *   read), and whether GitHub has one (`github: {token}`, D102, D190). `POST /modules/hosts
+ *   {"host": "git.example.lan", "token"?}` adds one, or replaces its token, once it answers as a
+ *   Gitea-compatible API; `DELETE /modules/hosts/<host>` forgets one. `POST /modules/github-token
+ *   {"token"}` keeps GitHub's token once GitHub takes it, an empty one forgetting it.
  * - `POST /modules/<id>/rollback`: puts the previous version back (409 when there is none).
  * - `DELETE /modules/<id>`: removes a module, kept as its previous version for a rollback to
  *   restore (bot-os.md D68); 409 with why while the saved graph's nodes use its plugins or another
@@ -577,18 +579,21 @@ export function controlHandler(
             : async () => {
                 const b = await body(req);
                 const host = field(b, 'host');
-                const secret = field(b, 'secret');
-                if (
-                  typeof host !== 'string' ||
-                  (secret !== undefined && typeof secret !== 'string')
-                )
+                const token = field(b, 'token');
+                if (typeof host !== 'string' || (token !== undefined && typeof token !== 'string'))
                   throw new ModuleError(
-                    'give {"host": "git.example.lan", "secret"?: "<a secret\'s name>"}'
+                    'give {"host": "git.example.lan", "token"?: "<its token>"}'
                   );
-                return mods.hosts?.add({
-                  host,
-                  ...(typeof secret === 'string' ? { secret } : {}),
-                });
+                return mods.hosts?.add({ host, ...(typeof token === 'string' ? { token } : {}) });
+              },
+        'POST /modules/github-token':
+          mods?.hosts === undefined
+            ? undefined
+            : async () => {
+                const token = field(await body(req), 'token');
+                if (typeof token !== 'string')
+                  throw new ModuleError('give {"token": "<a GitHub token>"}, or "" to forget it');
+                return mods.hosts?.setGithubToken(token);
               },
         'POST /modules/updates':
           mods?.checkUpdates === undefined

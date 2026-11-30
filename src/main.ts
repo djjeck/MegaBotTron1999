@@ -27,12 +27,13 @@ import {
   graphFileControls,
   guard,
   healthServer,
-  KEY_SECRET,
   loadModules,
   moduleControls,
   type ModulesLoad,
   ModuleStore,
   type PackageSpec,
+  SealedStore,
+  Sealer,
   Secrets,
   shutdown,
   Stores,
@@ -62,8 +63,9 @@ const port = (name: string, fallback: number): number => {
   return Number.isInteger(n) && n > 0 && n < 65_536 ? n : fallback;
 };
 
-// The Docker secrets (packages/core/src/secrets.ts): read by the core for the connectors that
-// declare them, and taken out of everything printed and logged.
+// The Docker secrets (packages/core/src/secrets.ts): the shell's own (`bot_os_key`,
+// `web_ui_password`; no plugin receives one, D189), and every value marked secret, taken out of
+// everything printed and logged.
 const secrets = new Secrets(env['SECRETS_DIR'] || '/run/secrets');
 for (const method of ['log', 'info', 'debug', 'warn', 'error'] as const) {
   const print = console[method].bind(console);
@@ -184,22 +186,18 @@ guard(core, process, () => loaded?.modules ?? []);
 
 // Modules from repository links, checked for updates at the start and every 6 hours; only the
 // owner installs one (docs/bot-os.md D67, D102). GitHub is always allowed; a GitHub token is
-// optional: the `github_token` secret, or `GITHUB_TOKEN`, raises the API's limit of 60 requests an
-// hour. The self-hosted Git servers are those the owner adds on the Modules page, each with the
-// Docker secret of its token (kept in the core's store as names, never values).
-const GITHUB_TOKEN_SECRET = 'github_token';
-const githubToken = secrets.read(GITHUB_TOKEN_SECRET) ?? (env['GITHUB_TOKEN'] || undefined);
-if (githubToken !== undefined) secrets.remember(githubToken);
-/** The Docker secrets that are the shell's own: never a connector's, nor a Git server's token. */
-const shellSecrets = new Set(['web_ui_password', KEY_SECRET, GITHUB_TOKEN_SECRET]);
-const gitHosts = new GitHostList({
-  store: new Stores(dataDir).open(CORE_STORE),
-  github: new GitHub({
-    ...(githubToken === undefined ? {} : { token: githubToken }),
-    now: () => clock.now(),
+// optional, and raises the API's limit of 60 requests an hour. The self-hosted Git servers are
+// those the owner adds on the Modules page. Both tokens are typed there, and kept in the core's
+// store, sealed under bot_os_key (D190): no Docker secret, no environment variable.
+const gitHosts: GitHostList = new GitHostList({
+  store: new SealedStore({
+    base: new Stores(dataDir).open(CORE_STORE),
+    sealer: new Sealer(secrets),
+    scope: CORE_STORE,
+    warn: (line) => console.warn(`git servers: ${line}`),
   }),
-  read: (name) => secrets.read(name),
-  names: () => secrets.names().filter((n) => !shellSecrets.has(n)),
+  github: new GitHub({ token: () => gitHosts.githubToken(), now: () => clock.now() }),
+  remember: (value) => secrets.remember(value),
 });
 const gitModules = new GitModules(modules, gitHosts.get, () => clock.now());
 

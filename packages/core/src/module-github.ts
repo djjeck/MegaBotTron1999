@@ -4,8 +4,8 @@
  * (`/tree/<ref>`, with a path or not); the shell resolves the ref to a commit through GitHub's API,
  * and fetches the repository's tarball at that commit from codeload.
  *
- * Unauthenticated, GitHub's API allows 60 requests an hour; a token (`github_token`, or
- * `GITHUB_TOKEN`) raises it. A rate limit reached is waited out: no request is made until its
+ * Unauthenticated, GitHub's API allows 60 requests an hour; a token, typed on the Modules page
+ * and kept sealed with the Git servers' (module-hosts.ts, bot-os.md D190), raises it. A rate limit reached is waited out: no request is made until its
  * reset, and each call says so. Public repositories only; a private one is on a self-hosted Git
  * server (module-gitea.ts, D102).
  */
@@ -56,8 +56,8 @@ export function parseGitHubUrl(text: string): { repo: string; tree?: string[] } 
 
 export interface GitHubOptions {
   fetch?: typeof globalThis.fetch;
-  /** A token for GitHub's API, to raise its rate limit; none needed. */
-  token?: string;
+  /** A token for GitHub's API, to raise its rate limit, read when needed; none needed. */
+  token?: () => string | undefined;
   now?: () => number;
 }
 
@@ -65,7 +65,7 @@ export interface GitHubOptions {
 export class GitHub implements GitHost {
   readonly host = GITHUB_HOST;
   private readonly fetch: typeof globalThis.fetch;
-  private readonly token: string | undefined;
+  private readonly token: () => string | undefined;
   private readonly now: () => number;
   /** Until when the rate limit holds every request back. */
   private until = 0;
@@ -73,14 +73,14 @@ export class GitHub implements GitHost {
 
   constructor(o: GitHubOptions = {}) {
     this.fetch = o.fetch ?? globalThis.fetch.bind(globalThis);
-    this.token = o.token;
+    this.token = o.token ?? (() => undefined);
     this.now = o.now ?? Date.now;
   }
 
   private limited(): GitError {
     const at = new Date(this.until).toISOString().slice(11, 16);
     return new GitError(
-      `GitHub's rate limit is reached until ${at} UTC${this.token === undefined ? ' (60 requests an hour without a token)' : ''}: try again then`,
+      `GitHub's rate limit is reached until ${at} UTC${this.token() === undefined ? ' (60 requests an hour without a token)' : ''}: try again then`,
       429
     );
   }
@@ -91,7 +91,8 @@ export class GitHub implements GitHost {
     if (api) {
       headers['accept'] = 'application/vnd.github+json';
       headers['x-github-api-version'] = '2022-11-28';
-      if (this.token !== undefined) headers['authorization'] = `Bearer ${this.token}`;
+      const token = this.token();
+      if (token !== undefined) headers['authorization'] = `Bearer ${token}`;
     }
     let res: Response;
     try {
@@ -110,6 +111,29 @@ export class GitHub implements GitHost {
       throw this.limited();
     }
     return res;
+  }
+
+  /**
+   * Checks a token before it is kept (D190): GitHub's rate limit asked with it, which costs no
+   * request of the limit; a token refused (401) says so.
+   */
+  async verify(token: string): Promise<void> {
+    let res: Response;
+    try {
+      res = await this.fetch(`${API}/rate_limit`, {
+        headers: {
+          'user-agent': 'megabottron1999',
+          accept: 'application/vnd.github+json',
+          authorization: `Bearer ${token}`,
+        },
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (e) {
+      throw unreachable(GITHUB_HOST, e);
+    }
+    if (res.status === 401)
+      throw new GitError('GitHub refused the token (401): check it, or make another', 400);
+    if (!res.ok) throw new GitError(`GitHub answered ${res.status}`, 502);
   }
 
   /** An API call's JSON, or undefined for a 404 or a 422 (a ref or a repository not there). */

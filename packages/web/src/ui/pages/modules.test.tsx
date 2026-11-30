@@ -926,13 +926,17 @@ describe('ModulesPage: a self-hosted Git server', () => {
     commit: COMMIT,
   };
 
-  it('adds a server with its token’s secret, picked, and removes it', async () => {
-    let servers: unknown[] = [];
+  it('adds a server with its token typed, replaces it, removes it, and keeps GitHub’s', async () => {
+    let servers: unknown[] = [
+      { host: 'old.example.lan', api: 'gitea', token: false, secret: 'old_token' },
+    ];
+    let github = false;
+    const report = () => ({ servers, github: { token: github } });
     const api = fakeApi({
       'GET /modules': [200, { installed: [], failures: [], restart: false }],
-      'GET /modules/hosts': () => [200, { servers, secrets: ['git_example_token'] }],
+      'GET /modules/hosts': () => [200, report()],
       'POST /modules/hosts': (body) => {
-        const b = body as { host: string; secret?: string };
+        const b = body as { host: string; token?: string };
         if (b.host === 'bad.example.lan')
           return [
             502,
@@ -941,14 +945,19 @@ describe('ModulesPage: a self-hosted Git server', () => {
                 "bad.example.lan: the server's certificate isn't trusted (SELF_SIGNED_CERT_IN_CHAIN): mount its CA and set NODE_EXTRA_CA_CERTS",
             },
           ];
-        servers = [
-          { host: b.host, api: 'gitea', ...(b.secret === undefined ? {} : { secret: b.secret }) },
-        ];
-        return [200, { servers, secrets: ['git_example_token'] }];
+        servers = [{ host: b.host, api: 'gitea', token: b.token !== undefined }];
+        return [200, report()];
+      },
+      'POST /modules/github-token': (body) => {
+        const { token } = body as { token: string };
+        if (token === 'bad-gh-token')
+          return [400, { error: 'GitHub refused the token (401): check it, or make another' }];
+        github = token !== '';
+        return [200, report()];
       },
       [`DELETE /modules/hosts/${HOST}`]: () => {
         servers = [];
-        return [200, { servers, secrets: [] }];
+        return [200, report()];
       },
     });
     vi.stubGlobal(
@@ -956,9 +965,11 @@ describe('ModulesPage: a self-hosted Git server', () => {
       vi.fn(() => true)
     );
     render(<ModulesPage loggedOut={vi.fn()} />);
-    const host = await screen.findByLabelText('Git server');
-    const secret = screen.getByLabelText('token secret');
-    await screen.findByRole('option', { name: 'git_example_token' });
+    // A server whose token was a Docker secret (D190) says so, and asks for it.
+    expect(await screen.findByText(/its token was the Docker secret/u, {}, slow)).toBeDefined();
+    const host = screen.getByLabelText('Git server');
+    const token = screen.getByLabelText('its token') as HTMLInputElement;
+    expect(token.type).toBe('password');
     fireEvent.change(host, { target: { value: 'bad.example.lan' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     expect(
@@ -969,16 +980,19 @@ describe('ModulesPage: a self-hosted Git server', () => {
       )
     ).toBeDefined();
     fireEvent.change(host, { target: { value: ` ${HOST} ` } });
-    fireEvent.change(secret, { target: { value: 'git_example_token' } });
+    fireEvent.change(token, { target: { value: ' good-token-1 ' } });
     fireEvent.submit(host);
     expect(
       await screen.findByText(`${HOST} added: paste a link on it above`, {}, slow)
     ).toBeDefined();
-    expect(api.calls).toContain(
-      `POST /modules/hosts {"host":"${HOST}","secret":"git_example_token"}`
-    );
+    expect(api.calls).toContain(`POST /modules/hosts {"host":"${HOST}","token":"good-token-1"}`);
+    expect(token.value).toBe('');
     const list = await screen.findByLabelText('Git servers', {}, slow);
-    expect(within(list).getByText('git_example_token')).toBeDefined();
+    expect(await within(list).findByText('with a token', {}, slow)).toBeDefined();
+    expect(list.textContent).not.toContain('good-token-1');
+    // Replacing its token: its host in the form, a token to type.
+    fireEvent.click(within(list).getByRole('button', { name: 'Replace the token' }));
+    expect((host as HTMLInputElement).value).toBe(HOST);
     fireEvent.click(within(list).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText(`${HOST} removed`, {}, slow)).toBeDefined();
     // A public server: no token.
@@ -987,12 +1001,33 @@ describe('ModulesPage: a self-hosted Git server', () => {
     expect(await screen.findByText('no token: public repositories only', {}, slow)).toBeDefined();
     fireEvent.change(host, { target: { value: ' ' } });
     fireEvent.submit(host);
+    // GitHub's token: refused, kept, forgotten.
+    const gh = screen.getByLabelText('GitHub token');
+    expect(screen.getByText(/no token \(60 requests an hour\)/u)).toBeDefined();
+    fireEvent.change(gh, { target: { value: 'bad-gh-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the token' }));
+    expect(
+      await screen.findByText(
+        'GitHub’s token: not kept: GitHub refused the token (401): check it, or make another',
+        {},
+        slow
+      )
+    ).toBeDefined();
+    fireEvent.change(gh, { target: { value: 'gh-token-4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the token' }));
+    expect(await screen.findByText('GitHub’s token kept', {}, slow)).toBeDefined();
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget it' }, slow));
+    expect(await screen.findByText('GitHub’s token forgotten', {}, slow)).toBeDefined();
+    expect(api.calls).toContain('POST /modules/github-token {"token":""}');
   });
 
   it('says a removal refused, and the list not read', async () => {
     fakeApi({
       'GET /modules': [200, { installed: [], failures: [], restart: false }],
-      'GET /modules/hosts': [200, { servers: [{ host: HOST, api: 'gitea' }], secrets: [] }],
+      'GET /modules/hosts': [
+        200,
+        { servers: [{ host: HOST, api: 'gitea', token: false }], github: { token: false } },
+      ],
       [`DELETE /modules/hosts/${HOST}`]: [404, { error: `${HOST} is not a Git server added` }],
     });
     const confirm = vi.fn(() => false);

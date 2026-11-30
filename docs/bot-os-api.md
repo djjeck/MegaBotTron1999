@@ -2131,10 +2131,11 @@ the core's (§4.11).
 ### 4.9 Secrets
 
 Docker secrets, files under `/run/secrets` (P9), are the shell's own: `bot_os_key`, which seals what
-is kept at rest, `web_ui_password` (§4.11), and `github_token` and the tokens of the self-hosted Git
-servers (§7.4). No plugin receives one (bot-os.md D189): a connector's credentials come from its
-login in its node's panel (§4.5), kept in its sealed store. Every secret value is redacted
-(`[redacted]`) from every log line, record and error that passes through the core.
+is kept at rest, and `web_ui_password` (§4.11). No plugin receives one (bot-os.md D189), and the
+tokens of the Git servers and GitHub are typed on the Modules page, kept sealed (§7.4, D190): a
+connector's credentials come from its login in its node's panel (§4.5), kept in its sealed store.
+Every secret value is redacted (`[redacted]`) from every log line, record and error that passes
+through the core.
 
 As built (`packages/core/src/secrets.ts`): `Secrets` reads each file once (its trailing newline
 dropped) and remembers every value read, for `redact` and `redactDeep` (values under 6 characters,
@@ -2399,9 +2400,9 @@ now, 400 for a body that is no answer); `GET /instances` (§2.2); `GET /graph/fi
 `POST /graph/history/<id>/rollback`, `POST /graph/rollback` and `POST /restart` (§2.3);
 `GET /available`, `GET /modules`, `POST /modules`, `POST /modules/plan`, `POST /modules/link` (or
 `POST /modules/github`), `POST /modules/updates`, `GET /modules/hosts`, `POST /modules/hosts`,
-`DELETE /modules/hosts/<host>`, `POST /modules/<id>/rollback` and `DELETE /modules/<id>` (§7.4); Ids
-and names in a path may be URL-encoded. The control API is the owner's alone: no agent is ever given
-it (P11), so no agent installs a module (P1).
+`DELETE /modules/hosts/<host>`, `POST /modules/github-token`, `POST /modules/<id>/rollback` and
+`DELETE /modules/<id>` (§7.4); Ids and names in a path may be URL-encoded. The control API is the
+owner's alone: no agent is ever given it (P11), so no agent installs a module (P1).
 
 **The health endpoint** (`packages/core/src/health.ts`), for a container's healthcheck, apart from
 the control API: on `HEALTH_PORT` (every interface; off unless set, and the image sets 8080; an irc
@@ -4050,25 +4051,24 @@ restarts on its own (bot-os.md D67, D102). `ModuleStore` (`<data>/modules`):
 - **From a self-hosted Git server** (`module-gitea.ts`, `module-hosts.ts`, bot-os.md D102, #48): a
   server with a Gitea-compatible API, once the owner has added it. **The hosts allowed** are GitHub
   and the servers added: `GET /modules/hosts` answers
-  `{"servers": [{"host": "git.example.lan", "api": "gitea", "secret"?: "git_example_token"}], "secrets": [ … ]}`,
-  `secrets` the names of the Docker secrets a token may be picked from (the shell's own left out);
-  `POST /modules/hosts {"host": "git.example.lan", "secret"?: "<a secret's name>"}` adds one, or
-  changes its secret, once it answers `GET https://<host>/api/v1/version` (with the token, if a
-  secret is named), and answers the list; `DELETE /modules/hosts/<host>` forgets one (404 for one
-  not added). The host is as the server's links name it (`git.example.lan`, or
-  `git.example.lan:3000`), over `https://` only, at the server's root (one under a path is not
-  supported); GitHub needs no adding. The list is kept in the core's store
-  (`<data>/core/git-servers.json`): hosts and secrets' names, never a token. A link on a host not
-  added is refused, 403:
+  `{"servers": [{"host": "git.example.lan", "api": "gitea", "token": true}], "github": {"token": false}}`,
+  whether each has a token, never the token (bot-os.md D190; a server added before 0.1.91 whose
+  token was a Docker secret has `"token": false` and that secret's name, `"secret"`, no longer
+  read); `POST /modules/hosts {"host": "git.example.lan", "token"?: "<its token>"}` adds one, or
+  replaces its token, once it answers `GET https://<host>/api/v1/version` (with the token, if one is
+  given), and answers the list; `DELETE /modules/hosts/<host>` forgets one (404 for one not added).
+  The host is as the server's links name it (`git.example.lan`, or `git.example.lan:3000`), over
+  `https://` only, at the server's root (one under a path is not supported); GitHub needs no adding.
+  The list and the tokens are kept in the core's store (`<data>/core/git-servers.json`), sealed
+  under `bot_os_key` (§4.9; in clear without it). A link on a host not added is refused, 403:
   `git.example.lan is not an allowed host: add it under Git servers on the Modules page (…)`, and
-  nothing is fetched from it. **The token** of a server is the Docker secret the owner picked (any
-  name; `git_example_token` in the examples), read from `/run/secrets` when a request needs it,
-  redacted from everything logged, and sent as `Authorization: token …` only to that server's own
-  origin: redirects are followed by hand, and one to another origin is followed without it. A
-  server's public repositories need no token. **Links:** `https://<host>/<owner>/<repo>` (its
-  default branch), or a folder's as the server's pages give it: `…/src/branch/<branch>/<path>`,
-  `…/src/tag/<tag>/<path>`, `…/src/commit/<sha>/<path>`. The shell resolves them through the
-  server's API (`GET /api/v1/repos/<repo>`, its default branch;
+  nothing is fetched from it. **The token** of a server is the one the owner typed, marked secret as
+  it is typed and read, so that it is redacted from everything logged, and sent as
+  `Authorization: token …` only to that server's own origin: redirects are followed by hand, and one
+  to another origin is followed without it. A server's public repositories need no token. **Links:**
+  `https://<host>/<owner>/<repo>` (its default branch), or a folder's as the server's pages give it:
+  `…/src/branch/<branch>/<path>`, `…/src/tag/<tag>/<path>`, `…/src/commit/<sha>/<path>`. The shell
+  resolves them through the server's API (`GET /api/v1/repos/<repo>`, its default branch;
   `…/commits?sha=<ref>&limit=1&stat=false&verification=false&files=false`, the commit and its date),
   downloads `…/archive/<commit>.tar.gz`, and finds its modules as above (but under `vendor/`); the
   source answered and recorded is `{"kind": "git", "host", "api": "gitea", …}`, and each module is
@@ -4076,14 +4076,14 @@ restarts on its own (bot-os.md D67, D102). `ModuleStore` (`<data>/modules`):
   (403); the server's certificate not trusted (502,
   `git.example.lan: the server's certificate isn't trusted (SELF_SIGNED_CERT_IN_CHAIN): mount its CA and set NODE_EXTRA_CA_CERTS`);
   the server unreachable (502, with why); the token refused (401,
-  `git.example.lan refused the token in the secret git_example_token (401): check it, or replace it`)
-  or not allowed to read the repository (403); a token asked for where none is given (401 or 403); a
+  `git.example.lan refused its token (401): check it, or replace it on the Modules page`) or not
+  allowed to read the repository (403); a token asked for where none is given (401 or 403); a
   repository not found, or private without a token (404,
-  `git.example.lan/<repo> is not found, or is private: a private repository needs a token (…)`; with
-  a token, `… or the token in the secret <name> cannot read it`); a branch, tag or commit missing
-  (404). **A private CA:** the image's Node trusts the public authorities only; mount the server's
-  CA certificate (PEM) and set `NODE_EXTRA_CA_CERTS` to its path. TLS verification is never turned
-  off, and no option does it.
+  `git.example.lan/<repo> is not found, or is private: a private repository needs a token, under Git servers on the Modules page`;
+  with a token, `… or its token cannot read it`); a branch, tag or commit missing (404). **A private
+  CA:** the image's Node trusts the public authorities only; mount the server's CA certificate (PEM)
+  and set `NODE_EXTRA_CA_CERTS` to its path. TLS verification is never turned off, and no option
+  does it.
 - **Updates:** for the modules installed from a repository, on GitHub or a Git server added, the
   shell checks at its start, every 6 hours, and when the owner asks (`POST /modules/updates`, which
   answers the list): each branch's head once (`commits?sha=<branch>`), however many modules follow
@@ -4109,10 +4109,12 @@ restarts on its own (bot-os.md D67, D102). `ModuleStore` (`<data>/modules`):
 - **GitHub's limits:** without a token, its API allows 60 requests an hour. When it refuses one (403
   or 429, with `x-ratelimit-remaining: 0` or a `retry-after`), the shell makes no request to it
   until the reset, and each call says until when; the check stops, and its `error` says so. A token
-  raises the limit: the `github_token` Docker secret, or `GITHUB_TOKEN` in the environment; neither
-  is needed. The image's Node reaches `api.github.com` and `codeload.github.com` over HTTPS with its
-  own certificate authorities; behind a proxy, set `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`, which
-  Node 24 honours.
+  raises the limit, typed on the Modules page (`POST /modules/github-token {"token"}`, an empty one
+  forgetting it): checked with GitHub (`GET /rate_limit`, a 401 refusing it), then kept sealed with
+  the servers' (D190); none is needed. The `github_token` Docker secret and `GITHUB_TOKEN` of the
+  releases before 0.1.91 are not read. The image's Node reaches `api.github.com` and
+  `codeload.github.com` over HTTPS with its own certificate authorities; behind a proxy, set
+  `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`, which Node 24 honours.
 - **Rollback** (`POST /modules/<id>/rollback`): `.previous/<id>/` and `<id>/` swap, so a second
   rollback goes forward again; 409 when there is no previous version.
 - **Removal** (`DELETE /modules/<id>`, bot-os.md D68): `<id>/` is moved aside as `.previous/<id>/`,

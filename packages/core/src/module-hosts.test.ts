@@ -25,8 +25,7 @@ const tree = (v: string): Record<string, string> => ({
 });
 
 /** A private repository on a self-hosted server, a GitHub one beside it, and the hosts allowed. */
-function setup(o: { secrets?: Record<string, string> } = {}) {
-  const secrets = o.secrets ?? { git_example_token: 'good-token-1', other_token: 'other-token-2' };
+function setup() {
   const gitea = fakeGitea(
     HOST,
     {
@@ -53,29 +52,31 @@ function setup(o: { secrets?: Record<string, string> } = {}) {
   );
   const gh = fakeGitHub({});
   const other = fakeGitea('code.example.lan', {});
+  // GitHub takes any token but `bad-gh-token` (its rate limit, asked to check one).
   const fetch = ((input, init) => {
-    const host = new URL(String(input)).host;
-    return (host.endsWith('github.com') ? gh : host === 'code.example.lan' ? other : gitea).fetch(
-      input,
-      init
-    );
+    const url = new URL(String(input));
+    if (url.pathname === '/rate_limit') {
+      const auth = new Headers(init?.headers).get('authorization');
+      return Promise.resolve(
+        new Response('{}', { status: auth?.endsWith('bad-gh-token') ? 401 : 200 })
+      );
+    }
+    return (
+      url.host.endsWith('github.com') ? gh : url.host === 'code.example.lan' ? other : gitea
+    ).fetch(input, init);
   }) as typeof globalThis.fetch;
   const store = new Stores().open('core');
-  const read: string[] = [];
-  const list = new GitHostList({
+  const remembered: string[] = [];
+  const list: GitHostList = new GitHostList({
     store,
-    github: new GitHub({ fetch }),
-    read: (name) => {
-      read.push(name);
-      return secrets[name];
-    },
-    names: () => Object.keys(secrets),
+    github: new GitHub({ fetch, token: () => list.githubToken() }),
+    remember: (v) => remembered.push(v),
     fetch,
   });
   const now = Date.parse('2026-11-12T12:00:00Z');
   const modules = new ModuleStore(path.join(tempDir(), 'modules'), () => now);
   const git = new GitModules(modules, list.get, () => now);
-  return { gitea, gh, store, list, modules, git, read, fetch };
+  return { gitea, gh, store, list, modules, git, remembered, fetch };
 }
 
 describe('a Git server’s host, as the owner types it', () => {
@@ -93,68 +94,91 @@ describe('a Git server’s host, as the owner types it', () => {
 });
 
 describe('the hosts allowed', () => {
-  it('are GitHub and the servers added, each probed, kept as names, never tokens', async () => {
-    const { list, store, gitea } = setup();
-    expect(list.list()).toEqual({ servers: [], secrets: ['git_example_token', 'other_token'] });
+  it('are GitHub and the servers added, each probed, its token kept and never answered', async () => {
+    const { list, gitea, remembered } = setup();
+    expect(list.list()).toEqual({ servers: [], github: { token: false } });
     expect(list.get('github.com').host).toBe('github.com');
     expect(() => list.get(HOST)).toThrow(HostNotAllowed);
     expect(() => list.get(HOST)).toThrow(
       `${HOST} is not an allowed host: add it under Git servers on the Modules page`
     );
-    expect(await list.add({ host: `https://${HOST}`, secret: 'git_example_token' })).toEqual({
-      servers: [{ host: HOST, api: 'gitea', secret: 'git_example_token' }],
-      secrets: ['git_example_token', 'other_token'],
+    expect(await list.add({ host: `https://${HOST}`, token: ' good-token-1 ' })).toEqual({
+      servers: [{ host: HOST, api: 'gitea', token: true }],
+      github: { token: false },
     });
     expect(gitea.calls).toEqual([`${HOST}/api/v1/version token good-token-1`]);
-    expect(JSON.stringify(store.read(SERVERS_DOC))).not.toContain('good-token-1');
+    // Marked secret as typed, and again as read; never in the report.
+    expect(remembered[0]).toBe('good-token-1');
+    expect(JSON.stringify(list.list())).not.toContain('good-token-1');
     expect(list.get('GIT.example.lan').host).toBe(HOST);
     expect(list.get(HOST)).toBe(list.get(HOST));
-    expect(list.secrets()).toEqual(['git_example_token']);
-    // A second server, public: no secret.
-    await list.add({ host: 'code.example.lan', secret: '' });
-    expect(list.servers().map((s) => [s.host, s.secret])).toEqual([
+    // A second server, public: no token.
+    await list.add({ host: 'code.example.lan', token: '' });
+    expect(list.servers().map((s) => [s.host, s.token])).toEqual([
       ['code.example.lan', undefined],
-      [HOST, 'git_example_token'],
+      [HOST, 'good-token-1'],
     ]);
-    // Kept: another list over the same store has them.
     expect(list.remove('code.example.lan').servers).toHaveLength(1);
     expect(() => list.remove('code.example.lan')).toThrow(
       'code.example.lan is not a Git server added'
     );
   });
 
-  it('refuses a secret not mounted, or not readable, and a token the server refuses', async () => {
-    const { list } = setup({ secrets: { git_example_token: 'bad-token-3', empty: '' } });
-    await expect(list.add({ host: HOST, secret: 'nope' })).rejects.toThrow(
-      'no Docker secret nope: pick one of those mounted under /run/secrets'
-    );
-    const unreadable = new GitHostList({
-      store: new Stores().open('core'),
-      github: new GitHub(),
-      read: () => undefined,
-      names: () => ['ghost'],
-    });
-    await expect(unreadable.add({ host: HOST, secret: 'ghost' })).rejects.toThrow(
-      'the secret ghost does not read'
-    );
-    await expect(list.add({ host: HOST, secret: 'git_example_token' })).rejects.toMatchObject({
-      message: `${HOST} refused the token in the secret git_example_token (401): check it, or replace it`,
+  it('refuses a token the server refuses, keeping nothing', async () => {
+    const { list } = setup();
+    await expect(list.add({ host: HOST, token: 'bad-token-3' })).rejects.toMatchObject({
+      message: `${HOST} refused its token (401): check it, or replace it on the Modules page`,
       status: 401,
     });
     expect(list.servers()).toEqual([]);
-    expect(unreadable.servers()).toEqual([]);
+  });
+
+  it('says a server’s token was a Docker secret, no longer read (D190), and takes it typed', async () => {
+    const { list, store, git } = setup();
+    store.write(SERVERS_DOC, {
+      servers: [{ host: HOST, api: 'gitea', secret: 'git_example_token' }],
+    });
+    expect(list.list().servers).toEqual([
+      { host: HOST, api: 'gitea', token: false, secret: 'git_example_token' },
+    ]);
+    await expect(git.lookup(`https://${HOST}/example/games`)).rejects.toThrow(
+      `${HOST}/example/games is not found, or is private: a private repository needs a token, under Git servers on the Modules page`
+    );
+    await list.add({ host: HOST, token: 'good-token-1' });
+    expect(list.list().servers).toEqual([{ host: HOST, api: 'gitea', token: true }]);
+  });
+
+  it('keeps GitHub’s token once GitHub takes it, and forgets it', async () => {
+    const { list, remembered } = setup();
+    await list.add({ host: HOST, token: 'good-token-1' });
+    await expect(list.setGithubToken('bad-gh-token')).rejects.toMatchObject({
+      message: 'GitHub refused the token (401): check it, or make another',
+      status: 400,
+    });
+    expect(list.githubToken()).toBeUndefined();
+    expect(await list.setGithubToken(' gh-token-4 ')).toEqual({
+      servers: [{ host: HOST, api: 'gitea', token: true }],
+      github: { token: true },
+    });
+    expect(list.githubToken()).toBe('gh-token-4');
+    expect(remembered).toContain('gh-token-4');
+    // A server added since keeps GitHub's token.
+    await list.add({ host: 'code.example.lan' });
+    expect(list.githubToken()).toBe('gh-token-4');
+    expect((await list.setGithubToken('')).github).toEqual({ token: false });
+    expect(list.servers()).toHaveLength(2);
   });
 });
 
 describe('modules from a self-hosted Git server', () => {
   it('are looked up, installed with their source, and checked for updates', async () => {
-    const { list, git, modules, gitea, read } = setup();
+    const { list, git, modules, gitea, remembered } = setup();
     // Not allowed yet: nothing fetched.
     await expect(git.lookup(`https://${HOST}/example/games`)).rejects.toMatchObject({
       status: 403,
     });
     expect(gitea.calls).toEqual([]);
-    await list.add({ host: HOST, secret: 'git_example_token' });
+    await list.add({ host: HOST, token: 'good-token-1' });
     const found = await git.lookup(`https://${HOST}/example/games`);
     expect(found.source).toEqual({
       kind: 'git',
@@ -171,7 +195,7 @@ describe('modules from a self-hosted Git server', () => {
     expect(found.modules.map((m) => [m.id, m.path, m.left])).toEqual([
       ['dice', 'modules/dice', ['modules/dice/src/p.test.ts']],
     ]);
-    expect(read).toContain('git_example_token');
+    expect(remembered).toContain('good-token-1');
     // Every request went to the host, with its token.
     expect(gitea.calls.every((c) => c.startsWith(HOST) && c.endsWith(' token good-token-1'))).toBe(
       true
@@ -245,7 +269,7 @@ describe('modules from a self-hosted Git server', () => {
 
   it('says a ref gone on the server, and installs from a ref’s head', async () => {
     const { list, git } = setup();
-    await list.add({ host: HOST, secret: 'git_example_token' });
+    await list.add({ host: HOST, token: 'good-token-1' });
     await expect(
       git.install({ host: HOST, repo: 'example/games', ref: 'gone', path: 'modules/dice' })
     ).rejects.toMatchObject({
@@ -261,7 +285,7 @@ describe('modules from a self-hosted Git server', () => {
     const { list, git, modules } = setup();
     const controls = moduleControls(modules, undefined, git, () => [], list);
     expect(controls.hosts?.list()).toMatchObject({ servers: [] });
-    await controls.hosts?.add({ host: HOST, secret: 'git_example_token' });
+    await controls.hosts?.add({ host: HOST, token: 'good-token-1' });
     expect(
       await controls.lookup?.(`https://${HOST}/example/games/src/branch/main/modules/dice`)
     ).toMatchObject({

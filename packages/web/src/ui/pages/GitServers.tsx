@@ -1,9 +1,11 @@
 /**
- * The self-hosted Git servers the shell may fetch modules from (bot-os.md D102, bot-os-api.md
- * §7.4), on the Modules page: each added, with the Docker secret its token is in (or none, for its
- * public repositories), and **Remove**; and a form to add one: its host, and its token's secret
- * picked from the secrets mounted, never a value typed. The shell adds it once it answers as a
- * Gitea-compatible API, and says why not otherwise (a certificate not trusted, a token refused).
+ * The self-hosted Git servers the shell may fetch modules from (bot-os.md D102, D190, bot-os-api.md
+ * §7.4), on the Modules page: each added, with whether it has a token (never the token), **Replace
+ * the token** and **Remove**; a form to add one, its host and its token typed unseen; and GitHub's
+ * token, optional, to raise its API's limit. The shell adds a server once it answers as a
+ * Gitea-compatible API, and keeps a GitHub token once GitHub takes it, and says why not otherwise (a
+ * certificate not trusted, a token refused). The tokens are kept sealed in the core's store, no
+ * Docker secret; a server whose token was a Docker secret before 0.1.91 says so, and asks for it.
  * GitHub is always allowed.
  */
 import type { FormEvent } from 'react';
@@ -21,26 +23,46 @@ export function GitServers({ loggedOut }: { loggedOut: (note?: string) => void }
     60_000
   );
   const [host, setHost] = useState('');
-  const [secret, setSecret] = useState('');
+  const [token, setToken] = useState('');
+  const [github, setGithub] = useState('');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string>();
 
   const add = (e: FormEvent): void => {
     e.preventDefault();
-    if (host.trim() === '') return;
+    const name = host.trim();
+    if (name === '') return;
     setBusy(true);
     setSaid(undefined);
     api<GitServersReport>('/modules/hosts', {
-      host: host.trim(),
-      ...(secret === '' ? {} : { secret }),
+      host: name,
+      ...(token.trim() === '' ? {} : { token: token.trim() }),
     })
       .then(
         () => {
-          setSaid(`${host.trim()} added: paste a link on it above`);
+          setSaid(`${name} added: paste a link on it above`);
           setHost('');
-          setSecret('');
+          setToken('');
         },
-        (err: unknown) => setSaid(`${host.trim()}: not added: ${message(err)}`)
+        (err: unknown) => setSaid(`${name}: not added: ${message(err)}`)
+      )
+      .finally(() => {
+        setBusy(false);
+        report.reload();
+      });
+  };
+
+  const keepGithub = (e: FormEvent | undefined, text: string): void => {
+    e?.preventDefault();
+    setBusy(true);
+    setSaid(undefined);
+    api<GitServersReport>('/modules/github-token', { token: text.trim() })
+      .then(
+        () => {
+          setSaid(text.trim() === '' ? 'GitHub’s token forgotten' : 'GitHub’s token kept');
+          setGithub('');
+        },
+        (err: unknown) => setSaid(`GitHub’s token: not kept: ${message(err)}`)
       )
       .finally(() => {
         setBusy(false);
@@ -61,13 +83,14 @@ export function GitServers({ loggedOut }: { loggedOut: (note?: string) => void }
 
   const r = report.data;
   return (
-    <details open={r !== undefined && r.servers.length > 0}>
+    <details open={r !== undefined && (r.servers.length > 0 || r.github.token)}>
       <summary>Git servers</summary>
       <p className="muted small">
         Besides GitHub, the shell fetches modules only from the self-hosted Git servers added here
-        (with a Gitea-compatible API). A private repository needs a token, kept as a Docker secret:
-        mount it under <code>/run/secrets</code>, then pick its name. A server whose certificate is
-        from a private CA needs that CA mounted and <code>NODE_EXTRA_CA_CERTS</code> set.
+        (with a Gitea-compatible API). A private repository needs a token that can read it: type it
+        with the server. It is kept sealed in the instance’s data, and never shown again. A server
+        whose certificate is from a private CA needs that CA mounted and{' '}
+        <code>NODE_EXTRA_CA_CERTS</code> set.
       </p>
       {report.error === undefined ? null : <p className="error small">{report.error}</p>}
       {said === undefined ? null : <p role="status">{said}</p>}
@@ -76,15 +99,27 @@ export function GitServers({ loggedOut }: { loggedOut: (note?: string) => void }
           {r.servers.map((s) => (
             <li key={s.host}>
               <strong>{s.host}</strong>{' '}
-              <span className="muted small">
-                {s.secret === undefined ? (
+              <span className={s.secret === undefined ? 'muted small' : 'error small'}>
+                {s.token ? (
+                  'with a token'
+                ) : s.secret === undefined ? (
                   'no token: public repositories only'
                 ) : (
                   <>
-                    token in the secret <code>{s.secret}</code>
+                    its token was the Docker secret <code>{s.secret}</code>, no longer read: add it
+                    again with the token
                   </>
                 )}
               </span>{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setHost(s.host);
+                  setToken('');
+                }}
+              >
+                Replace the token
+              </button>{' '}
               <button type="button" onClick={() => remove(s.host)}>
                 Remove
               </button>
@@ -100,21 +135,45 @@ export function GitServers({ loggedOut }: { loggedOut: (note?: string) => void }
           value={host}
           onChange={(e) => setHost(e.target.value)}
         />
-        <select
-          aria-label="token secret"
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-        >
-          <option value="">No token (public repositories only)</option>
-          {(r?.secrets ?? []).map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
+        <input
+          type="password"
+          aria-label="its token"
+          placeholder="token (none: public repositories only)"
+          autoComplete="off"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+        />
         <button type="submit" disabled={busy || host.trim() === ''}>
-          {busy ? 'Adding…' : 'Add server'}
+          {busy ? 'Checking…' : 'Add server'}
         </button>
+      </form>
+      <form onSubmit={(e) => keepGithub(e, github)} className="inline">
+        <span className="muted small">
+          GitHub: {r?.github.token === true ? 'with a token' : 'no token (60 requests an hour)'}
+        </span>{' '}
+        <input
+          type="password"
+          aria-label="GitHub token"
+          placeholder="a GitHub token, to raise its limit"
+          autoComplete="off"
+          value={github}
+          onChange={(e) => setGithub(e.target.value)}
+        />
+        <button type="submit" disabled={busy || github.trim() === ''}>
+          Keep the token
+        </button>
+        {r?.github.token === true ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm('Forget GitHub’s token? Its API allows 60 requests an hour then.'))
+                keepGithub(undefined, '');
+            }}
+          >
+            Forget it
+          </button>
+        ) : null}
       </form>
     </details>
   );

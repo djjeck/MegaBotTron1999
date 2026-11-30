@@ -117,9 +117,29 @@ describe('a GitHub link', () => {
     ).rejects.toThrow('example/empty has no commit on main');
   });
 
+  it('checks a token with its rate limit before it is kept (D190)', async () => {
+    const asked: string[] = [];
+    const answer = (status: number) =>
+      ((input: string, init?: RequestInit) => {
+        asked.push(`${String(input)} ${new Headers(init?.headers).get('authorization') ?? ''}`);
+        return Promise.resolve(new Response('{}', { status }));
+      }) as typeof fetch;
+    await new GitHub({ fetch: answer(200) }).verify('t0ken');
+    expect(asked).toEqual(['https://api.github.com/rate_limit Bearer t0ken']);
+    await expect(new GitHub({ fetch: answer(401) }).verify('t0ken')).rejects.toMatchObject({
+      message: 'GitHub refused the token (401): check it, or make another',
+      status: 400,
+    });
+    await expect(new GitHub({ fetch: answer(500) }).verify('t0ken')).rejects.toThrow(
+      'GitHub answered 500'
+    );
+    const down = (() => Promise.reject(new Error('offline'))) as typeof fetch;
+    await expect(new GitHub({ fetch: down }).verify('t0ken')).rejects.toThrow('github.com');
+  });
+
   it('sends a token when it has one', async () => {
     const gh = fakeGitHub(repos());
-    await new GitHub({ fetch: gh.fetch, token: 't0ken' }).commit('example/games', 'main');
+    await new GitHub({ fetch: gh.fetch, token: () => 't0ken' }).commit('example/games', 'main');
     expect(gh.calls).toEqual([
       'api.github.com/repos/example/games/commits?sha=main&per_page=1 Bearer t0ken',
     ]);
@@ -174,7 +194,7 @@ describe('a GitHub link', () => {
     expect(await github.commit('example/games', 'main')).toMatchObject({ commit: MAIN1 });
     // A Retry-After, as a secondary limit gives it.
     gh.fail = () => new Response('', { status: 429, headers: { 'retry-after': '60' } });
-    const withToken = new GitHub({ fetch: gh.fetch, now: () => now, token: 't' });
+    const withToken = new GitHub({ fetch: gh.fetch, now: () => now, token: () => 't' });
     await expect(withToken.commit('example/games', 'main')).rejects.toThrow(
       "GitHub's rate limit is reached until 12:31 UTC: try again then"
     );
@@ -228,7 +248,7 @@ describe('the newest tag', () => {
 });
 
 describe('modules from GitHub', () => {
-  const setup = (more: { token?: string } = {}) => {
+  const setup = (more: { token?: () => string } = {}) => {
     const gh = fakeGitHub(repos());
     let now = Date.parse('2026-11-12T12:00:00Z');
     const store = new ModuleStore(path.join(tempDir(), 'modules'), () => now);

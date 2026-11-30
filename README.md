@@ -94,10 +94,9 @@ with its own authentication, rather than publishing the port.
   sensitive, docs/bot-os.md D123, D124; without it, a Telegram login is kept in clear and its node
   says so; keep it, as a changed key makes them unreadable and each connector then needs a login
   again). No connector takes one: the IRC, Telegram and Claude API connectors log in from their
-  node, below (docs/bot-os.md D118, D188, D189). Optional, `github_token` (a GitHub token, to raise
-  the API's limit of 60 requests an hour for installing and updating modules from GitHub links;
-  `GITHUB_TOKEN` in the environment is read too, though the secret is the safer place), and a token
-  for each self-hosted Git server (below).
+  node, below (docs/bot-os.md D118, D188, D189). The Git servers' tokens, and GitHub's, are typed on
+  the Modules page, below (docs/bot-os.md D190): the `github_token` secret and `GITHUB_TOKEN` are
+  read no more.
 - **Telegram, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D116, D118): a
   `telegram-bot` or `telegram-user` node takes no Docker secret. Add it, **Apply**, and its card
   says `needs login`; open its panel, and under **Login**: for a bot, paste the token @BotFather
@@ -140,12 +139,15 @@ with its own authentication, rather than publishing the port.
   then remove the secret from your compose file.
 
 - **Self-hosted Git servers** (private module repositories, [docs/bot-os.md](docs/bot-os.md) D102):
-  the shell fetches modules only from GitHub and the servers you add. Put the server's token (one
-  that can read its repositories) in a Docker secret of any name, say `git_example_token`, mounted
-  under `/run/secrets`; on the Modules page open **Git servers**, type the host (`git.example.lan`,
-  with its port if it has one), pick `git_example_token` under **token secret** (or **No token** for
-  public repositories only) and click **Add server**: the shell checks that the server answers as a
-  Gitea-compatible API, with the token, before adding it. Then paste a repository's link on it
+  the shell fetches modules only from GitHub and the servers you add. On the Modules page open **Git
+  servers**, type the host (`git.example.lan`, with its port if it has one) and a token that can
+  read its repositories (none, for its public repositories only), and click **Add server**: the
+  shell checks that the server answers as a Gitea-compatible API, with the token, before adding it,
+  and keeps the token in `/data`, sealed under `bot_os_key` ([docs/bot-os.md](docs/bot-os.md) D190);
+  **Replace the token** types another. A GitHub token, optional, raises its API's limit of 60
+  requests an hour: type it under **GitHub** there, checked with GitHub before it is kept. A server
+  added before 0.1.91 with its token in a Docker secret says that secret is no longer read: add it
+  again with the token. Then paste a repository's link on it
   (`https://git.example.lan/<owner>/<repo>`, or a folder's `…/src/branch/<branch>/<path>`). The
   token is sent to that host only, and never shown or logged. A server is reached over HTTPS only;
   if its certificate comes from a private CA, mount the CA's certificate (PEM) in the container and

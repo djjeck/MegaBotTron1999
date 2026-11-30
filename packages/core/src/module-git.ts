@@ -444,10 +444,12 @@ export class GitModules {
 
 /** The self-hosted Git servers allowed, as the control API changes them (module-hosts.ts). */
 export interface HostControls {
-  /** The hosts allowed, and the Docker secrets' names a token may be picked from. */
+  /** The hosts allowed, each with whether it has a token (never the token), and GitHub's. */
   list(): unknown;
-  /** Allows a host (or changes its token's secret), once it answers as a Gitea-compatible API. */
-  add(entry: { host: string; secret?: string }): Promise<unknown>;
+  /** Allows a host (or replaces its token), once it answers as a Gitea-compatible API. */
+  add(entry: { host: string; token?: string }): Promise<unknown>;
+  /** Keeps GitHub's token, once GitHub takes it; an empty one forgets it (D190). */
+  setGithubToken(token: string): Promise<unknown>;
   /** Forgets a host. */
   remove(host: string): unknown;
 }

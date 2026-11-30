@@ -108,20 +108,20 @@ describe('a link on a Gitea-compatible server', () => {
     const fake = fakeGitea(HOST, repos(), { token: 'good-token-1' });
     const anonymous = new Gitea({ host: HOST, fetch: fake.fetch });
     await expect(anonymous.resolve(link('example/secret'))).rejects.toMatchObject({
-      message: `${HOST}/example/secret is not found, or is private: a private repository needs a token (its Docker secret, under Git servers on the Modules page)`,
+      message: `${HOST}/example/secret is not found, or is private: a private repository needs a token, under Git servers on the Modules page`,
       status: 404,
     });
     const withToken = (token: string) =>
-      new Gitea({ host: HOST, secret: 'git_example_token', token: () => token, fetch: fake.fetch });
+      new Gitea({ host: HOST, token: () => token, fetch: fake.fetch });
     expect(await withToken('good-token-1').resolve(link('example/secret'))).toMatchObject({
       commit: MAIN,
     });
     await expect(withToken('good-token-1').resolve(link('example/none'))).rejects.toThrow(
-      `${HOST}/example/none is not found, or the token in the secret git_example_token cannot read it`
+      `${HOST}/example/none is not found, or its token cannot read it`
     );
     const refused = withToken('bad-token-2').resolve(link('example/secret'));
     await expect(refused).rejects.toMatchObject({
-      message: `${HOST} refused the token in the secret git_example_token (401): check it, or replace it`,
+      message: `${HOST} refused its token (401): check it, or replace it on the Modules page`,
       status: 401,
     });
     await expect(refused).rejects.not.toThrow('bad-token-2');
@@ -132,14 +132,13 @@ describe('a link on a Gitea-compatible server', () => {
       (() => Promise.resolve(new Response('{}', { status }))) as typeof fetch;
     await expect(
       new Gitea({ host: HOST, fetch: answer(401) }).commit('a/b', 'main')
-    ).rejects.toThrow(`${HOST} asks for a token to read a/b: give the host a token`);
+    ).rejects.toThrow(
+      `${HOST} asks for a token to read a/b: give the server a token, under Git servers on the Modules page`
+    );
     await expect(
-      new Gitea({ host: HOST, secret: 's_token', token: () => 'x', fetch: answer(403) }).commit(
-        'a/b',
-        'main'
-      )
+      new Gitea({ host: HOST, token: () => 'x', fetch: answer(403) }).commit('a/b', 'main')
     ).rejects.toMatchObject({
-      message: `the token in the secret s_token may not read a/b on ${HOST} (403)`,
+      message: `its token may not read a/b on ${HOST} (403)`,
       status: 403,
     });
     await expect(new Gitea({ host: HOST, fetch: answer(403) }).tree('a/b', MAIN)).rejects.toThrow(
@@ -168,7 +167,6 @@ describe('a link on a Gitea-compatible server', () => {
     });
     const g = new Gitea({
       host: HOST,
-      secret: 's_token',
       token: () => 'good-token-1',
       fetch: fake.fetch,
     });

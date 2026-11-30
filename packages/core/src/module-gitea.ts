@@ -1,7 +1,7 @@
 /**
  * A self-hosted Git server with a Gitea-compatible API, as a host of modules' repositories
  * (module-git.ts; docs/bot-os-api.md §7.4, bot-os.md D102, #48). The owner allows the host first
- * (module-hosts.ts), with the Docker secret holding its token, or none for public repositories;
+ * (module-hosts.ts), with its token typed on the Modules page, or none for public repositories;
  * then pastes a repository's link on it: `https://git.example.lan/<owner>/<repo>` (its default
  * branch), or a folder's, `…/src/branch/<branch>/<path>`, `…/src/tag/<tag>/<path>` or
  * `…/src/commit/<sha>/<path>`, as the server's pages link them.
@@ -30,10 +30,8 @@ import {
 export interface GiteaOptions {
   /** The host, as its links name it, with its port if any: `git.example.lan`. */
   host: string;
-  /** The token, read when needed (a Docker secret's value); none for public repositories. */
+  /** The token, read when needed (kept sealed, D190); none for public repositories. */
   token?: () => string | undefined;
-  /** The name of the secret holding the token, for the messages; never its value. */
-  secret?: string;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -67,7 +65,6 @@ export class Gitea implements GitHost {
   readonly host: string;
   private readonly origin: string;
   private readonly token: () => string | undefined;
-  private readonly secret: string | undefined;
   private readonly fetch: typeof globalThis.fetch;
   private readonly trees = new Map<string, RepoTree>();
 
@@ -75,7 +72,6 @@ export class Gitea implements GitHost {
     this.host = o.host;
     this.origin = `https://${o.host}`;
     this.token = o.token ?? (() => undefined);
-    this.secret = o.secret;
     this.fetch = o.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -112,15 +108,15 @@ export class Gitea implements GitHost {
 
   /** Why the server refused the token, or asks for one. */
   private refused(status: number, what: string): GitError {
-    if (this.secret === undefined)
+    if (this.token() === undefined)
       return new GitError(
-        `${this.host} asks for a token to read ${what}: give the host a token (its Docker secret, under Git servers on the Modules page)`,
+        `${this.host} asks for a token to read ${what}: give the server a token, under Git servers on the Modules page`,
         status
       );
     return new GitError(
       status === 401
-        ? `${this.host} refused the token in the secret ${this.secret} (401): check it, or replace it`
-        : `the token in the secret ${this.secret} may not read ${what} on ${this.host} (403)`,
+        ? `${this.host} refused its token (401): check it, or replace it on the Modules page`
+        : `its token may not read ${what} on ${this.host} (403)`,
       status
     );
   }
@@ -169,9 +165,9 @@ export class Gitea implements GitHost {
   /** Not found: a repository missing, or private and not readable without the token. */
   private missing(repo: string): GitError {
     return new GitError(
-      this.secret === undefined
-        ? `${this.host}/${repo} is not found, or is private: a private repository needs a token (its Docker secret, under Git servers on the Modules page)`
-        : `${this.host}/${repo} is not found, or the token in the secret ${this.secret} cannot read it`,
+      this.token() === undefined
+        ? `${this.host}/${repo} is not found, or is private: a private repository needs a token, under Git servers on the Modules page`
+        : `${this.host}/${repo} is not found, or its token cannot read it`,
       404
     );
   }
