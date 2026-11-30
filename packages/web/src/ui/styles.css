@@ -4664,32 +4664,25 @@ button.sort {
   color: var(--accent);
 }
 
-/* The columns that hold a pinned node (D196, PinnedColumns): a faint band behind them, a pin at its
-   top with how many it holds pinned. */
-.pinned-column {
+/* A node pinned to its column (D196, PinBadge): a pushpin at its card's top middle, standing out of
+   the card as one in a board, in the UI's blue. */
+.pin-badge {
   position: absolute;
-  top: 0;
-  left: 0;
-  box-sizing: border-box;
-  border: 1.5px dashed color-mix(in srgb, var(--accent) 35%, transparent);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-}
-
-.pinned-column .pin-tag {
-  position: absolute;
-  top: 10px;
+  top: -20px;
   left: 50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 9px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
   background: var(--accent);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
   color: var(--accent-fg);
-  font-size: 13px;
-  font-weight: 750;
-  transform: translateX(-50%);
+  font-size: 18px;
+  transform: translateX(-50%) rotate(-14deg);
+  pointer-events: auto;
 }
 
 /* A reflow is seen (D196): the cards glide to their new places, and the edges, drawn at once where

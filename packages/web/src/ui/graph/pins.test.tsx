@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphLayout } from '#src/ui/api.ts';
 import { fakeCore } from '#test/fake-core.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
-import { ColumnGuides, PinnedColumns } from './ColumnGuides.tsx';
+import { ColumnGuides } from './ColumnGuides.tsx';
 import { GraphPage } from './GraphPage.tsx';
 
 let restore: () => void;
@@ -55,28 +55,6 @@ describe('the columns guides', () => {
     ]);
   });
 
-  it('marks the columns that hold a pinned node, and nothing with none', () => {
-    const { container } = render(
-      <ReactFlowProvider>
-        <div style={{ width: 800, height: 600 }}>
-          <ReactFlow nodes={[]} edges={[]}>
-            <PinnedColumns
-              columns={[{ column: 2, left: 400, right: 664, top: 0, bottom: 300, pinned: 3 }]}
-            />
-          </ReactFlow>
-        </div>
-      </ReactFlowProvider>
-    );
-    expect(container.querySelector('.pinned-column .pin-tag')?.textContent).toBe('3');
-    cleanup();
-    const none = render(
-      <ReactFlowProvider>
-        <PinnedColumns columns={[]} />
-      </ReactFlowProvider>
-    );
-    expect(none.container.querySelector('.pinned-column')).toBeNull();
-  });
-
   it('draws nothing with no column', () => {
     const { container } = render(
       <ReactFlowProvider>
@@ -104,10 +82,8 @@ describe('a node pinned by a drag', () => {
     await waitFor(() =>
       expect(screen.getByRole('img', { name: 'pinned to its column' })).toBeDefined()
     );
-    // Its column is marked on the map, with how many it holds pinned.
-    await waitFor(() =>
-      expect(document.querySelector('.pinned-column .pin-tag')?.textContent).toBe('1')
-    );
+    // The pin is the card's: a pushpin at its top.
+    expect(card.querySelector('.pin-badge')).not.toBeNull();
     // Dragged far to the left, past the leftmost column: unpinned, and the layout saved.
     const node = card.closest('.react-flow__node') as HTMLElement;
     fireEvent.mouseDown(node, { button: 0, clientX: 500, clientY: 300, view: window });

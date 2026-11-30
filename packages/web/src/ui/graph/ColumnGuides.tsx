@@ -5,10 +5,7 @@
  * - `ColumnGuides`, as a node is dragged: each column a band; the gap between two, and the area
  *   just past the leftmost and the rightmost, a `+` (a new column there); further out, an unpin
  *   area. Where the node would land is lit.
- * - `PinnedColumns`, the rest of the time: each column that holds a pinned node, a faint band with
- *   a pin at its top, so that what a reflow keeps in place is seen.
- *
- * Decoration: a pin is also said on each pinned card, and a drop's effect in the drawing.
+ * Decoration: what a drop does is seen in the drawing, and a pinned node carries its pin.
  */
 import { ViewportPortal } from '@xyflow/react';
 import type { DrawnColumn, Drop } from './columns.ts';
@@ -63,42 +60,6 @@ export function ColumnGuides(props: {
         })}
         {band('new-right', 'new', last.right, rightEdge, 'plus')}
         {band('unpin-right', 'unpin', rightEdge, rightEdge + UNPIN_REACH, 'unpin')}
-      </div>
-    </ViewportPortal>
-  );
-}
-
-/** A column that holds a pinned node: where it is drawn, and how many it holds pinned. */
-export interface PinnedColumn {
-  column: number;
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-  pinned: number;
-}
-
-export function PinnedColumns({ columns }: { columns: readonly PinnedColumn[] }) {
-  if (columns.length === 0) return null;
-  return (
-    <ViewportPortal>
-      <div className="column-guides" aria-hidden="true">
-        {columns.map((c) => (
-          <div
-            key={c.column}
-            className="pinned-column"
-            style={{
-              transform: `translate(${c.left - 12}px, ${c.top - MARGIN}px)`,
-              width: c.right - c.left + 24,
-              height: c.bottom - c.top + MARGIN + 24,
-            }}
-          >
-            <span className="pin-tag">
-              <Icon name="pin" stroke={2.4} />
-              {c.pinned}
-            </span>
-          </div>
-        ))}
       </div>
     </ViewportPortal>
   );

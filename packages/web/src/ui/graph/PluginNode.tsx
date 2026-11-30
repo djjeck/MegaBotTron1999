@@ -310,6 +310,21 @@ function Screen(props: {
   );
 }
 
+/**
+ * A node pinned to its column (D196): a pushpin at its card's top middle, standing out of it, as
+ * one in a board.
+ */
+export function PinBadge() {
+  return (
+    <span
+      className="pin-badge"
+      title="Pinned to its column: drag it past the outer columns to unpin it"
+    >
+      <Icon name="pin" label="pinned to its column" duo={0.35} stroke={2.2} />
+    </span>
+  );
+}
+
 export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
   const {
     view,
@@ -453,6 +468,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
         aria-label={`node ${title}`}
         aria-disabled={state.look === 'grey'}
       >
+        {data.pinned === true ? <PinBadge /> : null}
         {lead === undefined ? null : (
           <div className="emblem" aria-hidden="true">
             <Icon name={lead} duo={0.3} stroke={1.8} />
@@ -491,6 +507,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
       aria-label={`node ${title}`}
       aria-disabled={state.look === 'grey'}
     >
+      {data.pinned === true ? <PinBadge /> : null}
       {icon === undefined ? null : (
         <div className="art" aria-hidden="true">
           <Icon name={icon} duo={0.2} stroke={1.6} />
@@ -509,14 +526,6 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
             <Icon name={side} label={SIDE_HELP[side]} stroke={2.25} />
           </span>
         )}
-        {data.pinned === true ? (
-          <span
-            className="side"
-            title="Pinned to its column: drag it past the outer columns to unpin it"
-          >
-            <Icon name="pin" label="pinned to its column" stroke={2.25} />
-          </span>
-        ) : null}
         {view.model === true ? (
           <span
             className="model-cost"

@@ -304,6 +304,17 @@ describe('a subgraph on the map', () => {
     expect(within(deck).getByLabelText('actor-a.chat → chat.chat')).toBeDefined();
     // No Expand: a subgraph is never open on the map.
     expect(within(deck).queryByRole('button', { name: 'Expand Game' })).toBeNull();
+    // A double click on it drills in, but on one of its buttons.
+    const where = () => screen.queryByRole('navigation', { name: 'where you are' });
+    fireEvent.doubleClick(within(deck).getByRole('button', { name: 'Open Game' }));
+    expect(where()).toBeNull();
+    fireEvent.doubleClick(within(deck).getByText('1 running · 1 stopped'));
+    expect(await screen.findByRole('navigation', { name: 'where you are' })).toBeDefined();
+    // Drilled in, a double click in its box stays; one on the map outside it goes up.
+    fireEvent.doubleClick(await screen.findByRole('group', { name: 'subgraph Game' }));
+    expect(where()).not.toBeNull();
+    fireEvent.doubleClick(container.querySelector('.react-flow__pane') as Element);
+    await waitFor(() => expect(where()).toBeNull());
   });
 
   it('is drawn collapsed as this browser left it, and drilled into: its box, what it uses, stubs, the way back', async () => {

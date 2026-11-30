@@ -20,7 +20,7 @@ import { CardActionsContext } from './card-actions.ts';
 import type { Deck, DeckRow } from './deck.ts';
 import { DECK_HEAD, DECK_HEALTH, DECK_PORT_ROW, DECK_ROWS, healthLine } from './deck.ts';
 import { Icon, isIconName } from './Icon.tsx';
-import { ActButton } from './PluginNode.tsx';
+import { ActButton, PinBadge } from './PluginNode.tsx';
 import type { PortTone } from './ports.ts';
 import { toneColour } from './ports.ts';
 import { countdown } from './readout.ts';
@@ -190,6 +190,7 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
           </div>
         ) : null}
         {badge}
+        {data.pinned === true ? <PinBadge /> : null}
         {ports}
       </div>
     );
@@ -206,15 +207,7 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
         </span>
         <span className="names">
           <strong className="title">{deck.name}</strong>
-          <span className="size">
-            {size}
-            {data.pinned === true ? (
-              <span title="Pinned to its column: drag it past the outer columns to unpin it">
-                {' '}
-                <Icon name="pin" label="pinned to its column" stroke={2.25} />
-              </span>
-            ) : null}
-          </span>
+          <span className="size">{size}</span>
         </span>
         <button
           type="button"
@@ -227,6 +220,7 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
         </button>
       </div>
       {badge}
+      {data.pinned === true ? <PinBadge /> : null}
       <div className="deck-health">
         <HealthBar deck={deck} />
         <div className="line">{healthLine(deck.health)}</div>

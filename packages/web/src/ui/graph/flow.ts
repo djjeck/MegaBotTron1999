@@ -68,6 +68,11 @@ export interface FlowInput {
   nodes: FlowNode[];
   boxes: FlowBox[];
   edges: FlowEdge[];
+  /**
+   * The edges between two nodes of one column (D196): not given to ELK, which would put the two in
+   * separate layers, but routed around them once placed (`stackedRoute`).
+   */
+  stacked?: FlowEdge[];
 }
 
 export interface FlowResult {
@@ -229,7 +234,79 @@ let elk: ELK | undefined;
 /** The drawing laid out by ELK. */
 export async function flow(input: FlowInput): Promise<FlowResult> {
   elk ??= new Elk();
-  return readFlow(await elk.layout(flowGraph(input)));
+  return withStacked(input, readFlow(await elk.layout(flowGraph(input))));
+}
+
+/** A node as placed: its box in the drawing's coordinates. */
+interface Placed {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** How far a route goes around a column, and how far from a node it crosses it. */
+const AROUND = 20;
+
+/**
+ * An edge between two nodes stacked in one column (D196): out of its output on the right, along
+ * the column's right side to the gap next to its target (above it when the source is above, below
+ * it else), across the column, along its left side, and into its input.
+ */
+export function stackedRoute(
+  source: Placed,
+  sourceY: number,
+  target: Placed,
+  targetY: number
+): Point[] {
+  const right = Math.max(source.right, target.right) + AROUND;
+  const left = Math.min(source.left, target.left) - AROUND;
+  const across = source.top <= target.top ? target.top - AROUND : target.bottom + AROUND;
+  return [
+    { x: source.right, y: sourceY },
+    { x: right, y: sourceY },
+    { x: right, y: across },
+    { x: left, y: across },
+    { x: left, y: targetY },
+    { x: target.left, y: targetY },
+  ];
+}
+
+/** The result with each stacked edge's route, from where its two nodes were placed. */
+export function withStacked(input: FlowInput, result: FlowResult): FlowResult {
+  if (input.stacked === undefined || input.stacked.length === 0) return result;
+  const inBox = new Map<string, string>();
+  for (const b of input.boxes) for (const c of b.children) inBox.set(c, b.id);
+  const nodes = new Map(input.nodes.map((n) => [n.id, n]));
+  const placedOf = (id: string): Placed | undefined => {
+    const n = nodes.get(id);
+    const at = result.placed.get(id);
+    if (n === undefined || at === undefined) return undefined;
+    const box = inBox.get(id);
+    const o = box === undefined ? undefined : result.boxes.get(box);
+    const left = at.x + (o?.x ?? 0);
+    const top = at.y + (o?.y ?? 0);
+    return { left, right: left + n.width, top, bottom: top + n.height };
+  };
+  const portY = (
+    id: string,
+    side: 'ins' | 'outs',
+    port: string | undefined
+  ): number | undefined => {
+    const n = nodes.get(id);
+    const p = n?.[side].find((q) => q.id === port) ?? n?.[side][0];
+    return p?.y ?? (n === undefined ? undefined : n.height / 2);
+  };
+  const routes = new Map(result.routes);
+  for (const e of input.stacked) {
+    const s = placedOf(e.source);
+    const t = placedOf(e.target);
+    const sy = portY(e.source, 'outs', e.sourcePort);
+    const ty = portY(e.target, 'ins', e.targetPort);
+    if (s === undefined || t === undefined || sy === undefined || ty === undefined) continue;
+    routes.set(e.id, stackedRoute(s, s.top + sy, t, t.top + ty));
+  }
+  return { ...result, routes };
 }
 
 /**

@@ -86,8 +86,7 @@ import type { CardActions } from './card-actions.ts';
 import { CardActionsContext } from './card-actions.ts';
 import { cardsOf, cardTitle, isSplit, nodeOfCard, nodesOfCards, targetCard } from './cards.ts';
 import { FindNode, Legend, ZoomControls } from './Chrome.tsx';
-import type { PinnedColumn } from './ColumnGuides.tsx';
-import { ColumnGuides, PinnedColumns } from './ColumnGuides.tsx';
+import { ColumnGuides } from './ColumnGuides.tsx';
 import type { DragModel, DrawnColumn, Drop, Pins } from './columns.ts';
 import { assignColumns, drawnColumns, landing, layoutAfter } from './columns.ts';
 import { CostTable, ranking } from './Costs.tsx';
@@ -237,6 +236,10 @@ const CHECK_AFTER_MS = 300;
 export const SHEETS = ['text', 'costs'] as const;
 export type Sheet = (typeof SHEETS)[number];
 
+/** Whether a click is on a control of a card: a button, a link, a field. */
+const isControl = (t: EventTarget | null): boolean =>
+  t instanceof Element && t.closest('button, a, input, select, textarea, [role="switch"]') !== null;
+
 /**
  * A connection drawn to or from a subgraph's card's port that stands for one port (D193): to or from
  * that port, on its card.
@@ -346,8 +349,6 @@ export function GraphPage({
   }>();
   /** Bumped when a dragged card is put back where the layout has it. */
   const [snap, setSnap] = useState(0);
-  /** The columns that hold a pinned node, as last laid out (D196). */
-  const [pinnedColumns, setPinnedColumns] = useState<PinnedColumn[]>([]);
   /** How many times the drawing was laid out anew: its edges fade in each time. */
   const [reflows, setReflows] = useState(0);
   /** The legend's filter (D181, §9): kinds hidden, states shown alone; the legend open or not. */
@@ -859,6 +860,8 @@ export function GraphPage({
       ),
     ]);
     for (const n of flowNodes) n.column = columns.get(n.id);
+    const layered: FlowInput['edges'] = [];
+    const stacked: FlowInput['edges'] = [];
     const flowInput: FlowInput = {
       nodes: flowNodes,
       boxes: boxNames.map((g) => ({
@@ -866,14 +869,27 @@ export function GraphPage({
         children: ids.filter((id) => boxOf.get(id) === g),
         column: columns.get(subgraphId(g)),
       })),
-      edges: drawnEdges.map((e) => ({
+      edges: layered,
+      stacked,
+    };
+    // An edge between two nodes of one column (of one box, or both outside any) is no layer's
+    // edge: the two are stacked in their column, and it is routed around them (D196).
+    const inBox = (id: string): boolean => boxOf.has(id);
+    for (const e of drawnEdges) {
+      const edge = {
         id: e.key,
         source: e.source,
         sourcePort: e.sourceHandle,
         target: e.target,
         targetPort: e.targetHandle,
-      })),
-    };
+      };
+      const isStacked =
+        e.source !== e.target &&
+        inBox(e.source) === inBox(e.target) &&
+        columns.get(e.source) !== undefined &&
+        columns.get(e.source) === columns.get(e.target);
+      (isStacked ? stacked : layered).push(edge);
+    }
     const key = JSON.stringify(flowInput);
     if (laid?.key !== key) {
       // Laid out anew, once per drawing; its cards drawn when ELK answers.
@@ -922,27 +938,6 @@ export function GraphPage({
       extents,
       origin,
     };
-    // The columns that hold a pinned node, marked on the map (D196): what a reflow keeps in place.
-    const marked = viewColumns.flatMap((c): PinnedColumn[] => {
-      const held = members.filter((id) => (columns.get(id) ?? 0) === c.column);
-      const pinned = held.filter((id) => pins.has(id)).length;
-      if (pinned === 0) return [];
-      const boxes = held.flatMap((id) => {
-        const e = extents.get(id);
-        return e === undefined ? [] : [e];
-      });
-      return [
-        {
-          column: c.column,
-          left: c.left,
-          right: c.right,
-          top: Math.min(...boxes.map((b) => b.top)),
-          bottom: Math.max(...boxes.map((b) => b.bottom)),
-          pinned,
-        },
-      ];
-    });
-    setPinnedColumns((was) => (JSON.stringify(was) === JSON.stringify(marked) ? was : marked));
     // A layout new to the drawing: its edges fade in as the cards glide to their places.
     if (placedKey.current !== key) setReflows((n) => n + 1);
     const moved = placedKey.current === key;
@@ -994,7 +989,9 @@ export function GraphPage({
           id: c.id,
           type: 'plugin' as const,
           position,
-          ...(subgraph === undefined ? {} : { parentId: subgraph, extent: 'parent' as const }),
+          // Its subgraph's child, but free to be dragged out of its box: past its outer columns a
+          // drop makes a new column, or unpins (D196); it goes back into the box on the drop.
+          ...(subgraph === undefined ? {} : { parentId: subgraph }),
           selected: selectedHere,
           data: {
             ...(data.get(c.id) as PluginNodeData),
@@ -1249,6 +1246,22 @@ export function GraphPage({
       (e: unknown) =>
         setSaid(`The layout is not saved: ${e instanceof Error ? e.message : String(e)}`)
     );
+  };
+
+  /** A double click on a subgraph's deck drills into it, unless it is on one of its buttons. */
+  const nodeDoubleClick = (event: { target: EventTarget | null }, node: { id: string }): void => {
+    if (!node.id.startsWith(DECK) || isControl(event.target)) return;
+    setDrilled(node.id.slice(DECK.length));
+  };
+  /** Drilled in, a double click on the map, outside the box and every card, goes up to the map. */
+  const canvasDoubleClick = (event: { target: EventTarget | null }): void => {
+    const t = event.target;
+    if (folding.drill === undefined || !(t instanceof Element)) return;
+    if (
+      t.closest('.react-flow__node, .react-flow__panel, .react-flow__edge, .edge-handle') !== null
+    )
+      return;
+    if (t.closest('.react-flow__pane') !== null) setDrilled(undefined);
   };
 
   const selectionChanged = useCallback(
@@ -1786,7 +1799,7 @@ export function GraphPage({
         )}
       </div>
       <div className="graph-body">
-        <div className={`graph-canvas reflow-${reflows % 2}`}>
+        <div className={`graph-canvas reflow-${reflows % 2}`} onDoubleClick={canvasDoubleClick}>
           <CardActionsContext value={cardActions}>
             <ReactFlow
               // Drilled into a subgraph, or back: drawn afresh, fitted to what it shows.
@@ -1799,6 +1812,9 @@ export function GraphPage({
               onEdgesChange={onEdgesChange}
               onSelectionChange={selectionChanged}
               onNodeDrag={nodeDrag}
+              onNodeDoubleClick={nodeDoubleClick}
+              // Drilled in, a double click on the map outside the box goes up (`canvasDoubleClick`).
+              zoomOnDoubleClick={folding.drill === undefined}
               onNodeDragStop={nodeDragStop}
               onPaneClick={() =>
                 setSelected((was) =>
@@ -1944,11 +1960,7 @@ export function GraphPage({
                   setOpen={showLegend}
                 />
               </Panel>
-              {dragging === undefined ? (
-                <PinnedColumns columns={pinnedColumns} />
-              ) : (
-                <ColumnGuides {...dragging} />
-              )}
+              {dragging === undefined ? null : <ColumnGuides {...dragging} />}
               <Panel position="bottom-right">
                 <button
                   type="button"

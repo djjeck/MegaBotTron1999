@@ -5,7 +5,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { FlowInput, FlowNode, Point } from './flow.ts';
-import { BOX_HEAD, BOX_PAD, fallbackFlow, flow, flowGraph, readFlow } from './flow.ts';
+import {
+  BOX_HEAD,
+  BOX_PAD,
+  fallbackFlow,
+  flow,
+  flowGraph,
+  readFlow,
+  stackedRoute,
+  withStacked,
+} from './flow.ts';
 
 const card = (id: string, ins: string[], outs: string[]): FlowNode => ({
   id,
@@ -100,5 +109,67 @@ describe('the layout, by ELK', () => {
     ).toEqual(
       new Map([['empty', { x: 0, y: 0, width: 2 * BOX_PAD, height: BOX_HEAD - 40 + BOX_PAD }]])
     );
+  });
+});
+
+describe('two nodes of one column (D196)', () => {
+  it('stacks them, one above the other, the edge between them routed around', async () => {
+    const input: FlowInput = {
+      nodes: [
+        { ...card('top', [], ['o']), column: 0 },
+        { ...card('low', ['i'], []), column: 0 },
+      ],
+      boxes: [],
+      edges: [],
+      stacked: [{ id: 'top→low', source: 'top', sourcePort: 'o', target: 'low', targetPort: 'i' }],
+    };
+    const { placed, routes } = await flow(input);
+    const top = placed.get('top');
+    const low = placed.get('low');
+    // One column: the same x, one above the other.
+    expect(top?.x).toBe(low?.x);
+    expect(top?.y).not.toBe(low?.y);
+    const route = routes.get('top→low') ?? [];
+    expect(route).toHaveLength(6);
+    expect(orthogonal(route)).toBe(true);
+  });
+
+  it('goes out right, around the column, across next to its target, and in from the left', () => {
+    const a = { left: 0, right: 264, top: 0, bottom: 170 };
+    const b = { left: 0, right: 264, top: 210, bottom: 380 };
+    expect(stackedRoute(a, 115, b, 325)).toEqual([
+      { x: 264, y: 115 },
+      { x: 284, y: 115 },
+      { x: 284, y: 190 },
+      { x: -20, y: 190 },
+      { x: -20, y: 325 },
+      { x: 0, y: 325 },
+    ]);
+    // Upwards: across below the target.
+    expect(stackedRoute(b, 325, a, 115)[2]).toEqual({ x: 284, y: 190 });
+  });
+
+  it('routes a stacked edge in a box from the box’s corner, and skips one whose node is not placed', () => {
+    const input: FlowInput = {
+      nodes: [card('p', [], ['o']), card('q', ['i'], [])],
+      boxes: [{ id: 'box', children: ['p', 'q'] }],
+      edges: [],
+      stacked: [
+        { id: 'p→q', source: 'p', sourcePort: 'o', target: 'q', targetPort: 'i' },
+        { id: 'p→gone', source: 'p', target: 'gone' },
+      ],
+    };
+    const result = withStacked(input, {
+      placed: new Map([
+        ['p', { x: 24, y: 48 }],
+        ['q', { x: 24, y: 258 }],
+      ]),
+      boxes: new Map([['box', { x: 100, y: 10, width: 312, height: 500 }]]),
+      routes: new Map(),
+    });
+    expect(result.routes.get('p→q')?.[0]).toEqual({ x: 124 + 264, y: 58 + 115 });
+    expect(result.routes.has('p→gone')).toBe(false);
+    const none = { placed: new Map(), boxes: new Map(), routes: new Map() };
+    expect(withStacked({ ...input, stacked: [] }, none)).toBe(none);
   });
 });

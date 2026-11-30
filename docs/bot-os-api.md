@@ -2621,27 +2621,30 @@ an edge backwards holds). As a node is dragged, the view's columns are drawn (`C
 the gap between two holds a `+`, a new column there on release, and so does the area just past the
 leftmost column or the rightmost, a new outer column; further out, an unpin icon, the node unpinned.
 A card and a subgraph's deck are dragged alike. Only the column is pinned: the order within it stays
-ELK's, and a column left empty is not drawn. A pinned card or deck says so with a pin, and each
-column holding a pinned node is marked on the map (`PinnedColumns`: a faint band, a pin and how
-many); a new layout's cards glide to their places and its edges fade in, but for those who ask for
-less motion. The pins are saved on the drop (`PUT /graph/layout`), and a card dropped goes back
-where the layout puts it. Drilled in, the box's cards are pinned in the subgraph's columns; the
-nodes outside it stay free. A draft whose nodes name groups draws each group as a subgraph
-(bot-os.md D193): on the map, one card, its deck (`deck.ts`, `DeckNode.tsx`, D181), flowed like any
-node; a connector that names a group is in its subgraph, its in and out cards both (one for a game
-alone), and one that names none is on the map (one several games share), as any ungrouped node. A
-deck carries its nodes' ports: each port with an edge outside the subgraph, or with none, named, its
-node on hover; those on one side, of one type and colour, whose edges go to the same place are
-merged, with how many; one wired inside alone is not on it. One that stands for a single port takes
-a new edge as that port (`portsOfDeck`, `portOfHandle`). A subgraph is drilled into from its deck
-(D181): its cards in a box (`SubgraphNode.tsx`), a React Flow group node whose children they are,
-kept inside it. A node's panel sets its **Group**: none, one of the draft's, or **new group…**,
-named and set; a change of the draft, applied with Apply, its panel staying open as its card folds
-into its deck. A subgraph's label zooms to fit it; resting on a node dims what it does not reach,
-and resting on a subgraph's label dims everything outside it but the edges its cards are at and the
-cards outside every subgraph those reach. A subgraph's colour is the one of a fixed palette its name
-hashes to, or the next free one when a subgraph before it has it, so that no two subgraphs share one
-while the palette's eight last. A draft with no group is drawn with no subgraph.
+ELK's, and a column left empty is not drawn. Nodes of one column are stacked, one above the other,
+an edge between two of them left out of ELK's input and routed around them (`stackedRoute`: out on
+the right, along the column's right side, across the gap next to its target, in from the left). A
+pinned card or deck carries a pushpin at its top middle (`PinBadge`); a new layout's cards glide to
+their places and its edges fade in, but for those who ask for less motion. The pins are saved on the
+drop (`PUT /graph/layout`), and a card dropped goes back where the layout puts it. Drilled in, the
+box's cards are pinned in the subgraph's columns, and may be dragged out of the box to its outer
+areas; the nodes outside it stay free. A double click on a deck, but on its buttons, drills into it,
+and one on the map outside the box goes up. A draft whose nodes name groups draws each group as a
+subgraph (bot-os.md D193): on the map, one card, its deck (`deck.ts`, `DeckNode.tsx`, D181), flowed
+like any node; a connector that names a group is in its subgraph, its in and out cards both (one for
+a game alone), and one that names none is on the map (one several games share), as any ungrouped
+node. A deck carries its nodes' ports: each port with an edge outside the subgraph, or with none,
+named, its node on hover; those on one side, of one type and colour, whose edges go to the same
+place are merged, with how many; one wired inside alone is not on it. One that stands for a single
+port takes a new edge as that port (`portsOfDeck`, `portOfHandle`). A subgraph is drilled into from
+its deck (D181): its cards in a box (`SubgraphNode.tsx`), a React Flow group node whose children
+they are, kept inside it. A node's panel sets its **Group**: none, one of the draft's, or **new
+group…**, named and set; a change of the draft, applied with Apply, its panel staying open as its
+card folds into its deck. A subgraph's label zooms to fit it; resting on a node dims what it does
+not reach, and resting on a subgraph's label dims everything outside it but the edges its cards are
+at and the cards outside every subgraph those reach. A subgraph's colour is the one of a fixed
+palette its name hashes to, or the next free one when a subgraph before it has it, so that no two
+subgraphs share one while the palette's eight last. A draft with no group is drawn with no subgraph.
 
 ### 4.13 The standard services
 
