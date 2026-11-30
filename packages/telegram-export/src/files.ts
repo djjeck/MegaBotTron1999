@@ -2,13 +2,15 @@
  * Node adapter of the readers: lists the entries of input folders on disk and reads their HTML
  * pages, their JSON exports and the text files they link to; which entries are pages or JSON
  * exports, which files a page links to, and the warnings, are decided by listing.ts. Folders and
- * `.json` files only: zip input is not supported.
+ * `.json` files only: zip input is not supported. The paths given are in the platform's form, and
+ * taken into POSIX form first (posixPath: on Windows, `\` is `/`).
  *
  * Directory walks are depth-first, take the entries of every folder sorted by name (code point
  * order) and do not follow symlinked folders. A folder comes before its subfolders, which are
  * visited in name order: the same order as comparePaths.
  */
 import * as fs from 'node:fs';
+import { sep } from 'node:path';
 import { jsonTextFiles, readJsonExport } from './json.ts';
 import {
   decodeText,
@@ -28,7 +30,7 @@ import {
   summaryLine,
 } from './merge.ts';
 import { type Page } from './messages.ts';
-import { normalizePath, pathParent, pathSuffix } from './paths.ts';
+import { normalizePath, pathParent, pathSuffix, posixPath } from './paths.ts';
 import { compareCodePoints } from './text.ts';
 
 export type Log = (line: string) => void;
@@ -76,7 +78,8 @@ function readText(p: string): string {
 }
 
 /** One JSON export on disk, with the attached text files it links to that the export holds. */
-export function readJsonFile(file: string): ExportRecord {
+export function readJsonFile(path: string): ExportRecord {
+  const file = posixPath(path, sep);
   const json = JSON.parse(readText(file)) as unknown;
   const files = new Map<string, string>();
   for (const link of jsonTextFiles(json)) {
@@ -102,7 +105,7 @@ export interface InputExports {
  * JSON exports; a `.json` file is a JSON export. Anything else is warned of and skipped.
  */
 export function listInput(path: string, log: Log): InputExports {
-  const p = normalizePath(path);
+  const p = normalizePath(posixPath(path, sep));
   if (isDir(p)) {
     const { pages, json, warnings } = listExport([...walkEntries(p)]);
     for (const w of warnings) log(w);

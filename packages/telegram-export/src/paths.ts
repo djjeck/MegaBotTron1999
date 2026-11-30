@@ -16,6 +16,16 @@ function splitPosix(p: string): [root: string, parts: string[]] {
   return [root, parts];
 }
 
+/**
+ * A path in the platform's own form (`sep`, `node:path`'s), in POSIX form: on Windows, `\` turned
+ * into `/` (`C:\exports\result.json` is `C:/exports/result.json`, which Node opens as well); on
+ * POSIX, unchanged, `\` being a character a file name may hold. For the Node adapter (files.ts),
+ * on every path given to it, before the functions here split it.
+ */
+export function posixPath(p: string, sep: string): string {
+  return sep === '\\' ? p.replaceAll('\\', '/') : p;
+}
+
 /** Normalised form: collapses `//` and `.` components, drops trailing slashes; `""` is `"."`. */
 export function normalizePath(p: string): string {
   const [root, parts] = splitPosix(p);

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { comparePaths, normalizePath, pathName, pathParent, pathSuffix } from './paths.ts';
+import {
+  comparePaths,
+  normalizePath,
+  pathName,
+  pathParent,
+  pathSuffix,
+  posixPath,
+} from './paths.ts';
 
 describe('paths', () => {
   it('path normalisation and ordering', () => {
@@ -28,6 +35,16 @@ describe('paths', () => {
       'a',
     ]);
     expect(['', '/', '//srv/x/', 'a/b/'].map(pathName)).toStrictEqual(['', '', 'x', 'b']);
+  });
+
+  it('a native path in POSIX form: a Windows one split on its backslashes, a POSIX one kept', () => {
+    const win = posixPath('C:\\exports\\chat\\result.json', '\\');
+    expect(win).toBe('C:/exports/chat/result.json');
+    expect(pathParent(win)).toBe('C:/exports/chat');
+    expect(posixPath('\\\\srv\\share\\a.json', '\\')).toBe('//srv/share/a.json');
+    // On POSIX a backslash is part of a name, not a separator.
+    expect(posixPath('/exports/a\\b.json', '/')).toBe('/exports/a\\b.json');
+    expect(pathName(posixPath('/exports/a\\b.json', '/'))).toBe('a\\b.json');
   });
 
   it('pathSuffix is the extension of the last component only', () => {

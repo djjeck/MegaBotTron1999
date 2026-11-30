@@ -30,7 +30,8 @@ nothing of the shell, so that the wiki could import them in place of its copy.
   entries), `linkedTextFiles`, `withTextFiles`, `decodeText`; `src/browser-files.ts`, the same from
   a browser's folder picker.
 - `src/files.ts` (Node): `readExportPaths(paths, log, { timeZone? })` reads folders and `.json`
-  files and merges them; `listInput`, `iterPages`, `readJsonFile`.
+  files and merges them; `listInput`, `iterPages`, `readJsonFile`. They take paths in the platform's
+  form (a Windows path's `\` as `/`, `posixPath` in `src/paths.ts`).
 - `src/inbound.ts`: `toInbounds(messages, mapping, { playback? })`, with a `ReplayMapping`: the
   `account`, the `owner` (`username`, and their display `names` or `ids`: their messages are the
   account's own), the `chats` (by title or chat id: the name the connector's config lists, whether
