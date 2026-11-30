@@ -4147,8 +4147,21 @@ button.sort {
  * A subgraph collapsed into a deck (D181, §8, DeckNode.tsx): one card in the subgraph's colour (--subgraph,
  * r g b), an offset card behind it; its header, health bar, boundary ports, systems and lists.
  */
-.react-flow__node.react-flow__node-deck,
 .react-flow__node.react-flow__node-stub {
+  cursor: default;
+}
+
+/* A deck is dragged to a column as a card (D196): grabbed by its head, its health and its ports;
+   its lists, which start no drag (`nodrag`), keep the arrow. */
+.react-flow__node.react-flow__node-deck {
+  cursor: grab;
+}
+
+.react-flow__node.react-flow__node-deck.dragging {
+  cursor: grabbing;
+}
+
+.react-flow__node.react-flow__node-deck .deck-body {
   cursor: default;
 }
 
