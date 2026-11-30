@@ -10,7 +10,7 @@
  * running one can be killed (D44). A node whose plugin did not load (D143) names each package or
  * module that failed, with its error, and for a module where to reinstall or roll it back. Its
  * forms stay editable whatever its state. Its group (D69),
- * the lane it is drawn in, is picked among the draft's, or named anew. Its outputs say what they
+ * the subgraph it is drawn in, is picked among the draft's, or named anew. Its outputs say what they
  * carry (D71): an events output its event types, an interface output its members. A node up that
  * keeps a state (D72) shows it, drawn from its schema; a running connector, its queue (D73); a node
  * of the instance, the files its plugin keeps (D149), an image shown. A running collection's
@@ -657,7 +657,7 @@ const NEW_GROUP = '\u0000new';
 
 /**
  * A node's group (D69): none, one of the draft's, or a new one named in a field and set with Set
- * (or Enter), trimmed. A connector is drawn outside the lanes whatever its group: it says so.
+ * (or Enter), trimmed. A connector is drawn outside the subgraphs whatever its group: it says so.
  */
 function GroupField(props: {
   group: string | undefined;
@@ -719,8 +719,8 @@ function GroupField(props: {
       ) : null}
       <small className="muted">
         {props.connector
-          ? 'A connector is drawn outside the lanes, its cards at the map’s left and right edges: its group is kept in the file, and ignored by the drawing.'
-          : 'The lane it is drawn in; it changes nothing that runs.'}{' '}
+          ? 'A connector is drawn outside the subgraphs, its cards at the map’s left and right edges: its group is kept in the file, and ignored by the drawing.'
+          : 'The subgraph it is drawn in; it changes nothing that runs.'}{' '}
         Applied with Apply.
       </small>
     </div>
@@ -750,7 +750,7 @@ export function NodeDetails(props: {
   heard?: Readonly<Record<string, EventTypeView[]>>;
   configErrors: Record<string, string[]>;
   settingErrors: Record<string, string[]>;
-  /** The draft's groups, in their lanes' order (D69). */
+  /** The draft's groups, in their subgraphs' order (D69). */
   groups: readonly string[];
   /**
    * The node changed; with a port renamed or removed (a script node's), its edges move or go with

@@ -26,7 +26,7 @@ describe('the canvas kept as drawn', () => {
     const swapped = keepSame<{ id: string; data: object }>(before, [b, a], ['data']);
     expect(swapped).not.toBe(before);
     expect(swapped[0]).toBe(b);
-    // A function, as a lane's hover, is not compared.
+    // A function, as a subgraph's hover, is not compared.
     const f = { id: 'a', data: { n: 1, hover: () => {} } };
     expect(
       keepSame<{ id: string; data: object }>([f], [{ ...f, data: { n: 1 } }], ['data'])[0]

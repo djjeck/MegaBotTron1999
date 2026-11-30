@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Lanes collapsed into decks and drilled into (docs/design/graph-editor.md §8, D181): what a deck
+// Subgraphs collapsed into decks and drilled into (docs/design/graph-editor.md §8, D181): what a deck
 // holds and its height, kept per browser; on the map, collapse, expand, drill in and back up.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ReactFlowProvider, useStoreApi } from '@xyflow/react';
@@ -21,8 +21,8 @@ import {
 } from './deck.ts';
 import { DeckNode } from './DeckNode.tsx';
 import { GraphPage } from './GraphPage.tsx';
-import { deckId, isFrameId, readCollapsed, stubId, writeCollapsed } from './lanes.ts';
 import { cardState } from './readout.ts';
+import { deckId, isFrameId, readCollapsed, stubId, writeCollapsed } from './subgraphs.ts';
 import type { TrayButton } from './tray.ts';
 
 let restore: () => void;
@@ -228,7 +228,7 @@ describe('a deck', () => {
   });
 });
 
-describe('the lanes collapsed, kept per browser', () => {
+describe('the subgraphs collapsed, kept per browser', () => {
   it('keeps the groups collapsed, and reads nothing it cannot', () => {
     expect([...readCollapsed()]).toEqual([]);
     writeCollapsed(new Set(['Quest', 'Ops']));
@@ -240,9 +240,9 @@ describe('the lanes collapsed, kept per browser', () => {
     expect([...readCollapsed()]).toEqual([]);
     expect(deckId('Ops')).toBe('::deck:Ops');
     expect(stubId('in', 'tg')).toBe('::stub:in:tg');
-    expect([deckId('Ops'), stubId('out', 'x'), '::lane', 'node', 'tg::out'].map(isFrameId)).toEqual(
-      [true, true, true, false, false]
-    );
+    expect(
+      [deckId('Ops'), stubId('out', 'x'), '::subgraph', 'node', 'tg::out'].map(isFrameId)
+    ).toEqual([true, true, true, false, false]);
   });
 
   it('collapses nothing where the browser keeps nothing', () => {
@@ -259,7 +259,7 @@ describe('the lanes collapsed, kept per browser', () => {
   });
 });
 
-/** The parser and the actor in one lane, Game; the chat outside it, both ways. */
+/** The parser and the actor in one subgraph, Game; the chat outside it, both ways. */
 const game = (): Graph => ({
   ...VIEW.graph,
   nodes: VIEW.graph.nodes.map((n) =>
@@ -267,14 +267,14 @@ const game = (): Graph => ({
   ),
 });
 
-describe('a lane on the map', () => {
+describe('a subgraph on the map', () => {
   it('collapses into a deck, its crossing edges on its ports, and opens again', async () => {
     fakeCore({ file: game(), status: status(true) });
     const { container } = render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const lane = await screen.findByRole('group', { name: 'lane Game' }, slow);
-    fireEvent.click(within(lane).getByRole('button', { name: 'Collapse Game' }));
+    const subgraph = await screen.findByRole('group', { name: 'subgraph Game' }, slow);
+    fireEvent.click(within(subgraph).getByRole('button', { name: 'Collapse Game' }));
     const deck = await screen.findByRole('group', {
-      name: 'lane Game, collapsed: 2 nodes',
+      name: 'subgraph Game, collapsed: 2 nodes',
     });
     expect(localStorage.getItem('mbt.graph.collapsed')).toBe('["Game"]');
     expect(screen.queryByLabelText('node parser')).toBeNull();
@@ -301,7 +301,7 @@ describe('a lane on the map', () => {
 
   it('is drawn collapsed as this browser left it, and drilled into: its box, what it uses, stubs, the way back', async () => {
     localStorage.setItem('mbt.graph.collapsed', '["Game"]');
-    // Another actor reads the parser's events: it uses the lane, the lane does not use it.
+    // Another actor reads the parser's events: it uses the subgraph, the subgraph does not use it.
     const file = game();
     fakeCore({
       file: {
@@ -314,11 +314,11 @@ describe('a lane on the map', () => {
       },
     });
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const deck = await screen.findByRole('group', { name: /^lane Game, collapsed/u }, slow);
+    const deck = await screen.findByRole('group', { name: /^subgraph Game, collapsed/u }, slow);
     fireEvent.click(within(deck).getByRole('button', { name: 'Open Game' }));
     // Its nodes in its box, which keeps its buttons (§8).
-    const lane = await screen.findByRole('group', { name: 'lane Game' });
-    expect(within(lane).getByRole('button', { name: 'Back to map from Game' })).toBeDefined();
+    const subgraph = await screen.findByRole('group', { name: 'subgraph Game' });
+    expect(within(subgraph).getByRole('button', { name: 'Back to map from Game' })).toBeDefined();
     expect(await screen.findByLabelText('node parser')).toBeDefined();
     // The connector it reads and sends through, as full cards; the node that only reads it, a stub.
     expect(screen.getByLabelText('node chat · in')).toBeDefined();
@@ -328,13 +328,13 @@ describe('a lane on the map', () => {
     expect(screen.getByText('to actor-b')).toBeDefined();
     const crumbs = screen.getByRole('navigation', { name: 'where you are' });
     expect(crumbs.textContent).toContain('Game2 nodes');
-    // The lane's own button goes up too.
-    fireEvent.click(within(lane).getByRole('button', { name: 'Back to map from Game' }));
+    // The subgraph's own button goes up too.
+    fireEvent.click(within(subgraph).getByRole('button', { name: 'Back to map from Game' }));
     await waitFor(() =>
       expect(screen.queryByRole('navigation', { name: 'where you are' })).toBeNull()
     );
     fireEvent.click(
-      within(await screen.findByRole('group', { name: /^lane Game, collapsed/u })).getByRole(
+      within(await screen.findByRole('group', { name: /^subgraph Game, collapsed/u })).getByRole(
         'button',
         { name: 'Open Game' }
       )
@@ -352,16 +352,16 @@ describe('a lane on the map', () => {
     field.remove();
     // From the deck again, and back with its button.
     fireEvent.click(
-      within(await screen.findByRole('group', { name: /^lane Game, collapsed/u })).getByRole(
+      within(await screen.findByRole('group', { name: /^subgraph Game, collapsed/u })).getByRole(
         'button',
         { name: 'Open Game' }
       )
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Back to map' }));
-    expect(await screen.findByRole('group', { name: /^lane Game, collapsed/u })).toBeDefined();
+    expect(await screen.findByRole('group', { name: /^subgraph Game, collapsed/u })).toBeDefined();
   });
 
-  it('drills in from an open lane, and cuts a long list at three rows, the rest a drill away', async () => {
+  it('drills in from an open subgraph, and cuts a long list at three rows, the rest a drill away', async () => {
     const many: Graph = {
       version: 2,
       nodes: ['a', 'b', 'c', 'd'].map((id) => ({ id, plugin: 'parser', group: 'Big' })),
@@ -373,12 +373,12 @@ describe('a lane on the map', () => {
       status: { off: false, plugins: [] },
     });
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const deck = await screen.findByRole('group', { name: /^lane Big, collapsed/u }, slow);
+    const deck = await screen.findByRole('group', { name: /^subgraph Big, collapsed/u }, slow);
     // None runs yet: each is added, a change the next Apply makes, as its health says.
     expect(within(deck).getByText('4 pending')).toBeDefined();
     fireEvent.click(within(deck).getByRole('button', { name: 'Expand Big' }));
-    const lane = await screen.findByRole('group', { name: 'lane Big' });
-    fireEvent.click(within(lane).getByRole('button', { name: 'Open Big' }));
+    const subgraph = await screen.findByRole('group', { name: 'subgraph Big' });
+    fireEvent.click(within(subgraph).getByRole('button', { name: 'Open Big' }));
     expect(await screen.findByRole('navigation', { name: 'where you are' })).toBeDefined();
   });
 });
@@ -393,21 +393,21 @@ function Zoom() {
 
 describe('a deck drawn', () => {
   const draw = (deck: ReturnType<typeof deckOf>, zoom = 1) => {
-    const lane = vi.fn();
+    const subgraph = vi.fn();
     const props = {
       id: deckId(deck.name),
       data: { deck, colour: '1 2 3', height: deckHeight(deck) },
     } as unknown as Parameters<typeof DeckNode>[0];
     render(
       <ReactFlowProvider>
-        <CardActionsContext value={{ run: vi.fn(), lane }}>
+        <CardActionsContext value={{ run: vi.fn(), subgraph }}>
           <Zoom />
           <DeckNode {...props} />
         </CardActionsContext>
       </ReactFlowProvider>
     );
     act(() => zoomTo(zoom));
-    return { lane, deck: screen.getByRole('group', { name: /^lane / }) };
+    return { subgraph, deck: screen.getByRole('group', { name: /^subgraph / }) };
   };
 
   it('cuts a list at three rows, the rest a drill away, and counts down what comes next', () => {
@@ -417,11 +417,11 @@ describe('a deck drawn', () => {
       [],
       [{ side: 'in', type: 'events', tone: 'events' }]
     );
-    const { lane, deck } = draw(d);
+    const { subgraph, deck } = draw(d);
     const needs = within(deck).getByRole('region', { name: 'Needs you' });
     expect(within(needs).getAllByRole('listitem')).toHaveLength(3);
     fireEvent.click(within(needs).getByRole('button', { name: '+1 more' }));
-    expect(lane).toHaveBeenCalledWith('Big', 'drill');
+    expect(subgraph).toHaveBeenCalledWith('Big', 'drill');
     expect(within(deck).getByRole('img', { name: 'something needs you' })).toBeDefined();
     const next = within(deck).getByRole('region', { name: 'Up next' });
     expect(within(next).getAllByText(/^in 1:0[0-9]$/u)).toHaveLength(3);

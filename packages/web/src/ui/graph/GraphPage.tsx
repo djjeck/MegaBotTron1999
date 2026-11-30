@@ -51,11 +51,11 @@
  * the left, whose chat-in output feeds the readers, and its out card at the right, whose chat-out
  * input takes the senders' edges. Either card selects the node; removing it removes both.
  *
- * A draft whose nodes name groups is drawn in swimlanes (D69, `layout.ts`, `lanes.ts`): each group
+ * A draft whose nodes name groups is drawn in swimlanes (D69, `layout.ts`, `subgraphs.ts`): each group
  * a band, a React Flow group node holding its cards, the connectors' cards outside every band, and
  * an ungrouped source of the bands alone (a card with no input port, such as a person's
  * `attention`, D136) under the in cards. A
- * lane's label zooms to it; resting on a node or a lane's label dims what it does not reach.
+ * subgraph's label zooms to it; resting on a node or a subgraph's label dims what it does not reach.
  */
 import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react';
 import { Background, Panel, ReactFlow, useEdgesState, useNodesState } from '@xyflow/react';
@@ -126,25 +126,6 @@ import { TextView } from './GraphText.tsx';
 import { Icon } from './Icon.tsx';
 import type { CardKind } from './kinds.ts';
 import { KIND_INFO, kindOf } from './kinds.ts';
-import type { LaneNodeType } from './LaneNode.tsx';
-import { LaneNode } from './LaneNode.tsx';
-import type { Hover } from './lanes.ts';
-import {
-  DECK,
-  deckId,
-  groupsOf,
-  isFrameId,
-  laneColours,
-  laneId,
-  lit,
-  readCollapsed,
-  STUB,
-  STUB_HEIGHT,
-  stubId,
-  UNGROUPED_COLOUR,
-  usedBy,
-  writeCollapsed,
-} from './lanes.ts';
 import type { Placed } from './layout.ts';
 import { CARD_WIDTH, layout, swimlanes } from './layout.ts';
 import { NodeDetails } from './NodeDetails.tsx';
@@ -160,6 +141,25 @@ import { inputTone, outputTone, toneColour } from './ports.ts';
 import { cardState } from './readout.ts';
 import { Review } from './Review.tsx';
 import { keepSame } from './stable.ts';
+import type { SubgraphNodeType } from './SubgraphNode.tsx';
+import { SubgraphNode } from './SubgraphNode.tsx';
+import type { Hover } from './subgraphs.ts';
+import {
+  DECK,
+  deckId,
+  groupsOf,
+  isFrameId,
+  lit,
+  readCollapsed,
+  STUB,
+  STUB_HEIGHT,
+  stubId,
+  subgraphColours,
+  subgraphId,
+  UNGROUPED_COLOUR,
+  usedBy,
+  writeCollapsed,
+} from './subgraphs.ts';
 import type { TrayDo } from './tray.ts';
 import { ZoomScale } from './ZoomScale.tsx';
 import '@xyflow/react/dist/style.css';
@@ -167,7 +167,7 @@ import '@xyflow/react/dist/style.css';
 /** Where this browser keeps the legend open or closed. */
 const LEGEND_KEY = 'mbt.graph.legend';
 
-const NODE_TYPES = { plugin: PluginNode, lane: LaneNode, deck: DeckNode, stub: StubNode };
+const NODE_TYPES = { plugin: PluginNode, subgraph: SubgraphNode, deck: DeckNode, stub: StubNode };
 
 /** What a node or an edge of the canvas draws, compared to keep the one drawn (`stable.ts`). */
 const NODE_KEYS = [
@@ -192,8 +192,8 @@ const EDGE_KEYS = [
   'selected',
 ] as const;
 
-/** What the canvas draws: the cards, and the lanes that hold them (D69). */
-type CanvasNode = PluginNodeType | LaneNodeType | DeckNodeType | StubNodeType;
+/** What the canvas draws: the cards, and the subgraphs that hold them (D69). */
+type CanvasNode = PluginNodeType | SubgraphNodeType | DeckNodeType | StubNodeType;
 const EDGE_TYPES = { port: PortEdge };
 
 /** What an events output carries, a line per event type and its payload (#3); else undefined. */
@@ -279,7 +279,7 @@ export function GraphPage({
   });
   const [said, setSaid] = useState<string>();
   const runCardRef = useRef<CardActions['run']>(() => undefined);
-  /** The lanes collapsed into decks, kept per browser, and the lane drilled into (D181, §8). */
+  /** The subgraphs collapsed into decks, kept per browser, and the subgraph drilled into (D181, §8). */
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
   const [drilled, setDrilled] = useState<string>();
   /** The legend's filter (D181, §9): kinds hidden, states shown alone; the legend open or not. */
@@ -299,29 +299,32 @@ export function GraphPage({
       // Kept for this visit only.
     }
   }, []);
-  const laneAction = useCallback((name: string, what: 'collapse' | 'expand' | 'drill' | 'up') => {
-    if (what === 'drill' || what === 'up') {
-      setDrilled(what === 'drill' ? name : undefined);
-      return;
-    }
-    // A lane collapsed from within goes up to the map, where its deck is.
-    if (what === 'collapse') setDrilled(undefined);
-    setCollapsed((was) => {
-      const next = new Set(was);
-      if (what === 'collapse') next.add(name);
-      else next.delete(name);
-      writeCollapsed(next);
-      return next;
-    });
-  }, []);
+  const subgraphAction = useCallback(
+    (name: string, what: 'collapse' | 'expand' | 'drill' | 'up') => {
+      if (what === 'drill' || what === 'up') {
+        setDrilled(what === 'drill' ? name : undefined);
+        return;
+      }
+      // A subgraph collapsed from within goes up to the map, where its deck is.
+      if (what === 'collapse') setDrilled(undefined);
+      setCollapsed((was) => {
+        const next = new Set(was);
+        if (what === 'collapse') next.add(name);
+        else next.delete(name);
+        writeCollapsed(next);
+        return next;
+      });
+    },
+    []
+  );
   const cardActions = useMemo<CardActions>(
     () => ({
       run: (node, what, label) => runCardRef.current(node, what, label),
-      lane: laneAction,
+      subgraph: subgraphAction,
     }),
-    [laneAction]
+    [subgraphAction]
   );
-  // Esc goes up from a lane drilled into, unless a field has the keys.
+  // Esc goes up from a subgraph drilled into, unless a field has the keys.
   useEffect(() => {
     if (drilled === undefined) return;
     const up = (e: KeyboardEvent): void => {
@@ -336,10 +339,10 @@ export function GraphPage({
     window.addEventListener('keydown', up);
     return () => window.removeEventListener('keydown', up);
   }, [drilled]);
-  /** What the pointer rests on, a node or a lane's label: the rest is dimmed (D69). */
+  /** What the pointer rests on, a node or a subgraph's label: the rest is dimmed (D69). */
   const [hover, setHover] = useState<Hover>();
-  const hoverLane = useCallback(
-    (lane: string | undefined) => setHover(lane === undefined ? undefined : { lane }),
+  const hoverSubgraph = useCallback(
+    (subgraph: string | undefined) => setHover(subgraph === undefined ? undefined : { subgraph }),
     []
   );
 
@@ -466,14 +469,14 @@ export function GraphPage({
   // The plugins' ports make the cards (and their heights): placed once they are known, or known not
   // to come, so that a first placement made without them does not stay.
   const pluginsKnown = available.data !== undefined || available.error !== undefined;
-  // Where each card is drawn (D181, §8): on the map; folded into its collapsed lane's deck; or, while
-  // a lane is drilled into, its own, in its box, and the nodes outside it that it uses, transitively,
+  // Where each card is drawn (D181, §8): on the map; folded into its collapsed subgraph's deck; or, while
+  // a subgraph is drilled into, its own, in its box, and the nodes outside it that it uses, transitively,
   // as full cards (`usedBy`); the rest hidden, the edges to them ending in stubs.
   const folding = useMemo(() => {
     const draftNodes = new Map((draft?.nodes ?? []).map((n) => [n.id, n]));
     const groups = groupsOf(draft?.nodes ?? []);
-    // A connector's in and out cards are drawn outside the lanes, whatever its group.
-    const laneOf = (c: (typeof cards)[number]): string | undefined =>
+    // A connector's in and out cards are drawn outside the subgraphs, whatever its group.
+    const subgraphOf = (c: (typeof cards)[number]): string | undefined =>
       c.side === undefined ? draftNodes.get(c.node)?.group : undefined;
     const drill = drilled !== undefined && groups.includes(drilled) ? drilled : undefined;
     const folded = new Map<string, string>();
@@ -490,15 +493,15 @@ export function GraphPage({
       for (const c of cards) if (!own.has(c.node) && !used.has(c.node)) hidden.add(c.id);
     } else
       for (const c of cards) {
-        const g = laneOf(c);
+        const g = subgraphOf(c);
         if (g !== undefined && collapsed.has(g)) folded.set(c.id, g);
       }
     return { drill, folded, hidden };
   }, [draft, cards, collapsed, drilled, viewsById]);
 
   /**
-   * An edge's ends as drawn: its cards'; a collapsed lane's deck's boundary port for an end inside
-   * it; a stub for an end outside a lane drilled into; none for an edge within one deck, or between
+   * An edge's ends as drawn: its cards'; a collapsed subgraph's deck's boundary port for an end inside
+   * it; a stub for an end outside a subgraph drilled into; none for an edge within one deck, or between
    * two hidden cards.
    */
   const endsOf = useCallback(
@@ -577,7 +580,7 @@ export function GraphPage({
     const savedNodes = new Map((saved?.nodes ?? []).map((n) => [n.id, n]));
     const chosen = new Set(selectedNodes.split('\n'));
     const { drill, folded, hidden } = folding;
-    // Each card's data, as it draws it, and as its lane's deck lists it.
+    // Each card's data, as it draws it, and as its subgraph's deck lists it.
     const dataOf = (c: (typeof cards)[number]): PluginNodeData => {
       const portProblems: Record<string, string[]> = {};
       for (const [key, texts] of placed.ports)
@@ -628,7 +631,7 @@ export function GraphPage({
       const ends = endsOf(e);
       return ends === undefined ? [] : [ends];
     });
-    // Each collapsed lane's deck (§8), from its cards in the graph's order.
+    // Each collapsed subgraph's deck (§8), from its cards in the graph's order.
     const decks = new Map<string, { deck: Deck; height: number }>();
     for (const name of new Set(folded.values())) {
       const members = cards.filter((c) => folded.get(c.id) === name);
@@ -646,7 +649,7 @@ export function GraphPage({
       );
       decks.set(name, { deck, height: deckHeight(deck) });
     }
-    // The stubs of a lane drilled into: one per card outside it at the other end of an edge.
+    // The stubs of a subgraph drilled into: one per card outside it at the other end of an edge.
     const stubs = new Map<string, StubNodeData>();
     for (const e of drawnEdges) {
       if (e.source.startsWith(STUB))
@@ -663,7 +666,7 @@ export function GraphPage({
         });
     }
     const shownCards = cards.filter((c) => !hidden.has(c.id) && !folded.has(c.id));
-    // In the graph's order, a deck where its lane's first card is, so that lanes keep their order.
+    // In the graph's order, a deck where its subgraph's first card is, so that subgraphs keep their order.
     const ids = [
       ...[...stubs].filter(([, s]) => s.side === 'in').map(([id]) => id),
       ...[
@@ -688,11 +691,11 @@ export function GraphPage({
       ...[...stubs].filter(([, s]) => s.side === 'out').map(([id]) => id),
     ]);
     // A graph with groups is drawn in swimlanes (D69), its connectors' cards outside them; one
-    // without in columns alone. A lane drilled into keeps its box, the nodes it uses outside it in
+    // without in columns alone. A subgraph drilled into keeps its box, the nodes it uses outside it in
     // a band of their own, with no name, and the stubs at the frame's edges.
     const groups = groupsOf(draft.nodes);
-    let start: Map<string, Placed & { lane?: number }>;
-    let lanes: (LaneNodeType | undefined)[] = [];
+    let start: Map<string, Placed & { subgraph?: number }>;
+    let subgraphs: (SubgraphNodeType | undefined)[] = [];
     if (groups.length === 0) start = layout(ids, links, height, last);
     else {
       const groupOf = (id: string): string | undefined => {
@@ -715,21 +718,21 @@ export function GraphPage({
             : Object.keys(byId.get(id)?.view.inputs ?? {}).length > 0,
         widths: (id) => (id.startsWith(DECK) ? DECK_WIDTH : CARD_WIDTH),
       });
-      // Coloured in the order of the lanes drawn: a group only connectors name draws none.
-      const colours = laneColours(
-        plan.lanes.flatMap((l) => (l.name === undefined ? [] : [l.name]))
+      // Coloured in the order of the subgraphs drawn: a group only connectors name draws none.
+      const colours = subgraphColours(
+        plan.subgraphs.flatMap((l) => (l.name === undefined ? [] : [l.name]))
       );
       start = new Map(plan.placed);
-      // A collapsed lane is its deck alone, where its band would start: no band is drawn around it.
-      lanes = plan.lanes.map((l) => {
+      // A collapsed subgraph is its deck alone, where its band would start: no band is drawn around it.
+      subgraphs = plan.subgraphs.map((l) => {
         if (l.name !== undefined && decks.has(l.name)) {
           const at = plan.placed.get(deckId(l.name));
           start.set(deckId(l.name), { x: l.x + (at?.x ?? 0), y: l.y });
           return undefined;
         }
         return {
-          id: laneId(l.name),
-          type: 'lane' as const,
+          id: subgraphId(l.name),
+          type: 'subgraph' as const,
           position: { x: l.x, y: l.y },
           width: l.width,
           height: l.height,
@@ -742,13 +745,13 @@ export function GraphPage({
             name: l.name,
             colour:
               l.name === undefined ? UNGROUPED_COLOUR : (colours.get(l.name) ?? UNGROUPED_COLOUR),
-            hover: hoverLane,
+            hover: hoverSubgraph,
             ...(l.name !== undefined && l.name === drill ? { drilled: true } : {}),
           },
         };
       });
     }
-    const colourOf = laneColours(groups);
+    const colourOf = subgraphColours(groups);
     const fixed = {
       selectable: false,
       draggable: false,
@@ -760,21 +763,21 @@ export function GraphPage({
       const was = new Map(before.map((n) => [n.id, n]));
       const cardNodes = shownCards.map((c): PluginNodeType => {
         const at = start.get(c.id);
-        const lane = at?.lane === undefined ? undefined : lanes[at.lane]?.id;
+        const subgraph = at?.subgraph === undefined ? undefined : subgraphs[at.subgraph]?.id;
         const kept = was.get(c.id);
         // A card new to the drawing is selected when its node is (a node just added); a connector,
         // by its in card.
         const selectedHere = kept?.selected ?? (chosen.has(c.node) && c.side !== 'out');
-        // Kept where it was moved, while it stays in the same lane (its position is the lane's).
+        // Kept where it was moved, while it stays in the same subgraph (its position is the subgraph's).
         const position =
-          kept !== undefined && kept.parentId === lane
+          kept !== undefined && kept.parentId === subgraph
             ? kept.position
             : { x: at?.x ?? 0, y: at?.y ?? 0 };
         return {
           id: c.id,
           type: 'plugin' as const,
           position,
-          ...(lane === undefined ? {} : { parentId: lane, extent: 'parent' as const }),
+          ...(subgraph === undefined ? {} : { parentId: subgraph, extent: 'parent' as const }),
           selected: selectedHere,
           data: {
             ...(data.get(c.id) as PluginNodeData),
@@ -796,11 +799,11 @@ export function GraphPage({
         ...fixed,
         data: s,
       }));
-      // The lanes before their cards, as React Flow asks of parents; each one that draws as before
+      // The subgraphs before their cards, as React Flow asks of parents; each one that draws as before
       // kept, so that a keystroke in the panel draws nothing again.
       return keepSame<CanvasNode>(
         before,
-        [...lanes.filter((l) => l !== undefined), ...cardNodes, ...deckNodes, ...stubNodes],
+        [...subgraphs.filter((l) => l !== undefined), ...cardNodes, ...deckNodes, ...stubNodes],
         NODE_KEYS
       );
     });
@@ -819,7 +822,7 @@ export function GraphPage({
     setNodes,
     selectedNodes,
     pluginsKnown,
-    hoverLane,
+    hoverSubgraph,
     folding,
     endsOf,
   ]);
@@ -985,7 +988,7 @@ export function GraphPage({
 
   const selectionChanged = useCallback(
     ({ nodes: n, edges: e }: { nodes: CanvasNode[]; edges: PortEdgeType[] }) => {
-      // A connector's two cards are one node; a lane is none.
+      // A connector's two cards are one node; a subgraph is none.
       const next = {
         nodes: nodesOfCards(n.filter((x) => !isFrameId(x.id)).map((x) => x.id)),
         edges: e.map((x) => x.id),
@@ -1202,7 +1205,7 @@ export function GraphPage({
 
   /**
    * Find (§9): selects a node, opening its panel, and says where it is drawn, for the map to pan
-   * to: its card, or its lane's deck; a node outside the lane drilled into goes up to the map first.
+   * to: its card, or its subgraph's deck; a node outside the subgraph drilled into goes up to the map first.
    */
   const findNode = (node: string): string | undefined => {
     selectNode(node);
@@ -1210,8 +1213,8 @@ export function GraphPage({
       setDrilled(undefined);
       return undefined;
     }
-    const lane = folding.folded.get(node);
-    return lane === undefined ? node : deckId(lane);
+    const subgraph = folding.folded.get(node);
+    return subgraph === undefined ? node : deckId(subgraph);
   };
 
   /**
@@ -1504,7 +1507,7 @@ export function GraphPage({
         <div className="graph-canvas">
           <CardActionsContext value={cardActions}>
             <ReactFlow
-              // Drilled into a lane, or back: drawn afresh, fitted to what it shows.
+              // Drilled into a subgraph, or back: drawn afresh, fitted to what it shows.
               key={folding.drill ?? '::map'}
               nodes={shown.nodes}
               edges={shown.edges}
@@ -1524,7 +1527,7 @@ export function GraphPage({
               selectionKeyCode="Shift"
               fitView
               // A graph of one node is not drawn at its largest: at most its own size.
-              // Drilled in, clear of the toolbar's two rows and the legend, so that the lane's box
+              // Drilled in, clear of the toolbar's two rows and the legend, so that the subgraph's box
               // shows its buttons (§8).
               fitViewOptions={
                 folding.drill === undefined

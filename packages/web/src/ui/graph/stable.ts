@@ -6,7 +6,7 @@
  * the canvas alone. Pure, tested apart from React.
  */
 
-/** What an item draws: the keys it is given, as JSON (a function, as a lane's hover, is left out). */
+/** What an item draws: the keys it is given, as JSON (a function, as a subgraph's hover, is left out). */
 const drawn = (item: object, keys: readonly string[]): string =>
   JSON.stringify(keys.map((k) => (item as Record<string, unknown>)[k]));
 

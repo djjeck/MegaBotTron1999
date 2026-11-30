@@ -1,6 +1,6 @@
 /**
- * A lane collapsed into one card, a deck (docs/design/graph-editor.md §8, bot-os.md D181; `deck.ts`
- * chooses what it holds): drawn in the lane's colour with an offset card behind it, its header (its
+ * A subgraph collapsed into one card, a deck (docs/design/graph-editor.md §8, bot-os.md D181; `deck.ts`
+ * chooses what it holds): drawn in the subgraph's colour with an offset card behind it, its header (its
  * name, its size, the worst it holds as a corner badge, Open to drill into it, Expand to draw its
  * nodes on the map again), its health bar and its line, its boundary ports (the edges that cross
  * it, one disc per port type and colour, with how many, inputs left and outputs right, so that chats
@@ -9,7 +9,7 @@
  * rows then "+n more". Zoomed out (§7), it is a tile: its icon, its name and size, its health bar,
  * its badge. Its buttons are carried out by the page, through `CardActionsContext`.
  *
- * A stub (`StubNode`) ends an edge that leaves a lane drilled into, at the frame's edge, labelled
+ * A stub (`StubNode`) ends an edge that leaves a subgraph drilled into, at the frame's edge, labelled
  * with the card at its other end.
  */
 import type { Node, NodeProps } from '@xyflow/react';
@@ -29,7 +29,7 @@ import { tierOf } from './zoom.ts';
 
 export interface DeckNodeData extends Record<string, unknown> {
   deck: Deck;
-  /** The lane's colour, `r g b`. */
+  /** The subgraph's colour, `r g b`. */
   colour: string;
   height: number;
 }
@@ -85,7 +85,7 @@ function Row({ row, now }: { row: DeckRow; now: number }) {
   );
 }
 
-/** A list: its heading, three rows, then "+n more", which drills into the lane. */
+/** A list: its heading, three rows, then "+n more", which drills into the subgraph. */
 function List(props: { title: string; rows: readonly DeckRow[]; name: string; now: number }) {
   const actions = useContext(CardActionsContext);
   const { rows } = props;
@@ -98,7 +98,7 @@ function List(props: { title: string; rows: readonly DeckRow[]; name: string; no
           <button
             type="button"
             className="link more-rows"
-            onClick={() => actions.lane(props.name, 'drill')}
+            onClick={() => actions.subgraph(props.name, 'drill')}
           >
             +{rows.length - DECK_ROWS} more
           </button>
@@ -167,14 +167,14 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
       ))}
     </>
   );
-  const style = { '--lane': colour, height } as CSSProperties;
+  const style = { '--subgraph': colour, height } as CSSProperties;
   if (tier !== 'full')
     return (
       <div
         className={`deck tile tier-${tier}`}
         style={style}
         role="group"
-        aria-label={`lane ${deck.name}, collapsed: ${size}`}
+        aria-label={`subgraph ${deck.name}, collapsed: ${size}`}
       >
         <div className="emblem" aria-hidden="true">
           <Icon name="layers" duo={0.3} stroke={1.8} />
@@ -195,7 +195,7 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
       className="deck"
       style={style}
       role="group"
-      aria-label={`lane ${deck.name}, collapsed: ${size}`}
+      aria-label={`subgraph ${deck.name}, collapsed: ${size}`}
     >
       <div className="deck-head">
         <span className="art" aria-hidden="true">
@@ -210,7 +210,7 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
           className="deck-btn nodrag"
           title={`Draw ${deck.name}'s nodes on the map`}
           aria-label={`Expand ${deck.name}`}
-          onClick={() => actions.lane(deck.name, 'expand')}
+          onClick={() => actions.subgraph(deck.name, 'expand')}
         >
           <Icon name="chev-d" stroke={2.4} />
         </button>
@@ -219,7 +219,7 @@ export function DeckNode({ data }: NodeProps<DeckNodeType>) {
           className="deck-btn nodrag"
           title={`Open ${deck.name}: its nodes alone, fitted to the screen`}
           aria-label={`Open ${deck.name}`}
-          onClick={() => actions.lane(deck.name, 'drill')}
+          onClick={() => actions.subgraph(deck.name, 'drill')}
         >
           <Icon name="expand" stroke={2.4} />
         </button>
@@ -271,7 +271,7 @@ export interface StubNodeData extends Record<string, unknown> {
 export type StubNodeType = Node<StubNodeData, 'stub'>;
 
 /**
- * An edge's end outside a lane drilled into (§8): a dashed label at the frame's edge, its edge
+ * An edge's end outside a subgraph drilled into (§8): a dashed label at the frame's edge, its edge
  * leaving from it (`from`) on the left, or reaching it (`to`) on the right.
  */
 export function StubNode({ data }: NodeProps<StubNodeType>) {

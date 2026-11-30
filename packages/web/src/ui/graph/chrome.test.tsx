@@ -118,10 +118,10 @@ describe('the toolbar', () => {
     expect(screen.queryByText('no node matches')).toBeNull();
   });
 
-  it('finds a node folded into a deck, and one outside the lane drilled into', async () => {
+  it('finds a node folded into a deck, and one outside the subgraph drilled into', async () => {
     const game: Graph = {
       ...VIEW.graph,
-      // A node the lane does not use: hidden while it is drilled into.
+      // A node the subgraph does not use: hidden while it is drilled into.
       nodes: [...VIEW.graph.nodes, { id: 'loner', plugin: 'parser' }].map((n) =>
         n.id === 'parser' || n.id === 'actor-a' ? { ...n, group: 'Game' } : n
       ),
@@ -129,7 +129,7 @@ describe('the toolbar', () => {
     localStorage.setItem('mbt.graph.collapsed', '["Game"]');
     fakeCore({ file: game });
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const deck = await screen.findByRole('group', { name: /^lane Game, collapsed/u }, slow);
+    const deck = await screen.findByRole('group', { name: /^subgraph Game, collapsed/u }, slow);
     const find = screen.getByRole('combobox', { name: 'Find a node' });
     fireEvent.change(find, { target: { value: 'parser' } });
     fireEvent.keyDown(find, { key: 'Enter' });

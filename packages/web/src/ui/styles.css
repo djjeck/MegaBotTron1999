@@ -3178,37 +3178,37 @@ svg.chat-kind {
   text-align: left;
 }
 
-/* Swimlanes (D69): each group a tinted band in its colour (`--lane`, r g b), its label a button at
+/* Swimlanes (D69): each group a tinted band in its colour (`--subgraph`, r g b), its label a button at
    its top left, which zooms to it; the ungrouped nodes' band, unlabelled. */
-.react-flow__node.react-flow__node-lane {
+.react-flow__node.react-flow__node-subgraph {
   /* The band itself takes no pointer, so that the map pans across it; its label does. */
   pointer-events: none;
 }
 
-.lane {
+.subgraph {
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  border: 1px solid rgb(var(--lane) / 55%);
+  border: 1px solid rgb(var(--subgraph) / 55%);
   border-radius: 12px;
-  background: rgb(var(--lane) / 9%);
+  background: rgb(var(--subgraph) / 9%);
 }
 
-.lane.ungrouped {
+.subgraph.ungrouped {
   border-style: dashed;
-  background: rgb(var(--lane) / 5%);
+  background: rgb(var(--subgraph) / 5%);
 }
 
-.lane-label {
+.subgraph-label {
   pointer-events: all;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   margin: 8px 0 0 12px;
   padding: 0.15rem 0.6rem;
-  border: 1px solid rgb(var(--lane) / 55%);
+  border: 1px solid rgb(var(--subgraph) / 55%);
   border-radius: 999px;
-  background: color-mix(in srgb, rgb(var(--lane)) 16%, var(--bg));
+  background: color-mix(in srgb, rgb(var(--subgraph)) 16%, var(--bg));
   color: var(--fg);
   font: inherit;
   font-size: 0.85rem;
@@ -3216,16 +3216,16 @@ svg.chat-kind {
   cursor: zoom-in;
 }
 
-.lane-label:hover,
-.lane-label:focus-visible {
-  background: color-mix(in srgb, rgb(var(--lane)) 28%, var(--bg));
+.subgraph-label:hover,
+.subgraph-label:focus-visible {
+  background: color-mix(in srgb, rgb(var(--subgraph)) 28%, var(--bg));
 }
 
-.lane-dot {
+.subgraph-dot {
   width: 0.6rem;
   height: 0.6rem;
   border-radius: 50%;
-  background: rgb(var(--lane));
+  background: rgb(var(--subgraph));
 }
 
 /* A hover dims what it does not reach (D69). */
@@ -4144,7 +4144,7 @@ button.sort {
 }
 
 /*
- * A lane collapsed into a deck (D181, §8, DeckNode.tsx): one card in the lane's colour (--lane,
+ * A subgraph collapsed into a deck (D181, §8, DeckNode.tsx): one card in the subgraph's colour (--subgraph,
  * r g b), an offset card behind it; its header, health bar, boundary ports, systems and lists.
  */
 .react-flow__node.react-flow__node-deck,
@@ -4155,10 +4155,10 @@ button.sort {
 .deck {
   display: flex;
   flex-direction: column;
-  --d-band: color-mix(in srgb, rgb(var(--lane)) 80%, #000000);
-  --d-edge: color-mix(in srgb, rgb(var(--lane)) 55%, #000000);
-  --d-body: color-mix(in srgb, rgb(var(--lane)) 14%, var(--bg));
-  --d-scr: color-mix(in srgb, rgb(var(--lane)) 5%, var(--bg));
+  --d-band: color-mix(in srgb, rgb(var(--subgraph)) 80%, #000000);
+  --d-edge: color-mix(in srgb, rgb(var(--subgraph)) 55%, #000000);
+  --d-body: color-mix(in srgb, rgb(var(--subgraph)) 14%, var(--bg));
+  --d-scr: color-mix(in srgb, rgb(var(--subgraph)) 5%, var(--bg));
   position: relative;
   width: 420px;
   box-sizing: border-box;
@@ -4477,7 +4477,7 @@ button.sort {
   height: 28px;
 }
 
-/* Zoomed out (§7): a tile in the lane's colour, its icon, its name and size, its health. */
+/* Zoomed out (§7): a tile in the subgraph's colour, its icon, its name and size, its health. */
 .deck.tile {
   container-type: size;
   background: radial-gradient(
@@ -4537,7 +4537,7 @@ button.sort {
   font-size: calc(15px / var(--zoom, 1));
 }
 
-/* A stub (§8): an edge's end outside a lane drilled into, dashed, at the frame's edge. */
+/* A stub (§8): an edge's end outside a subgraph drilled into, dashed, at the frame's edge. */
 .stub {
   display: inline-flex;
   align-items: center;
@@ -4559,8 +4559,8 @@ button.sort {
   background: var(--port);
 }
 
-/* An open lane's buttons, at its top right: Open (drill in) and Collapse. */
-.lane-buttons {
+/* An open subgraph's buttons, at its top right: Open (drill in) and Collapse. */
+.subgraph-buttons {
   position: absolute;
   top: 6px;
   right: 8px;
@@ -4568,17 +4568,17 @@ button.sort {
   gap: 6px;
 }
 
-.lane-buttons .deck-btn {
+.subgraph-buttons .deck-btn {
   width: 26px;
   height: 26px;
-  border-color: rgb(var(--lane) / 70%);
-  background: color-mix(in srgb, rgb(var(--lane)) 14%, var(--bg));
-  color: color-mix(in srgb, rgb(var(--lane)) 70%, var(--fg));
+  border-color: rgb(var(--subgraph) / 70%);
+  background: color-mix(in srgb, rgb(var(--subgraph)) 14%, var(--bg));
+  color: color-mix(in srgb, rgb(var(--subgraph)) 70%, var(--fg));
   font-size: 15px;
 }
 
-/* The lane drilled into keeps its box (§8): Open becomes Back to map, in words. */
-.lane-buttons .deck-btn.up {
+/* The subgraph drilled into keeps its box (§8): Open becomes Back to map, in words. */
+.subgraph-buttons .deck-btn.up {
   gap: 4px;
   width: auto;
   padding: 0 8px;
@@ -4586,7 +4586,7 @@ button.sort {
   font-weight: 750;
 }
 
-/* Drilled into a lane: where it is, on the map's bar. */
+/* Drilled into a subgraph: where it is, on the map's bar. */
 .map-bar .crumbs {
   display: flex;
   flex-basis: 100%;

@@ -106,7 +106,7 @@ export const graphSchema = z.strictObject({
       /** Disabled by the owner (bot-os.md D64): checked, never started; absent, enabled. */
       disabled: z.boolean().optional(),
       /**
-       * The group it is drawn in, a swimlane of the editor (bot-os.md D69): any name, not empty and
+       * The group it is drawn in, a subgraph of the editor (bot-os.md D69, D191): any name, not empty and
        * without spaces at its ends. Only the drawing reads it; absent, no group.
        */
       group: z

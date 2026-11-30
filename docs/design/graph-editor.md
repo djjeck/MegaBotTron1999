@@ -1,11 +1,11 @@
 # The graph editor's design (D181)
 
 **Status: built, in its six phases (§12): the tokens and the card, the ports and wires, the actions
-on the card, the zoom, the lanes, the chrome; what the code made of it is D181's.** This document,
-its tokens and its pictures are the target the graph editor (`packages/web/src/ui/graph/`) is to
-reach. It amends D60, D64, D69, D112, D133, D179 and D180 where it says so (§13). Where a picture
-and this text disagree, the text wins; where the text and [`tokens.json`](tokens.json) disagree on a
-value, the tokens win.
+on the card, the zoom, the subgraphs, the chrome; what the code made of it is D181's.** This
+document, its tokens and its pictures are the target the graph editor (`packages/web/src/ui/graph/`)
+is to reach. It amends D60, D64, D69, D112, D133, D179 and D180 where it says so (§13). Where a
+picture and this text disagree, the text wins; where the text and [`tokens.json`](tokens.json)
+disagree on a value, the tokens win.
 
 The editor's purpose stays D111's: _spot the architecture at a glance_. What changes is the look and
 what a card offers. A node is drawn as a game piece: a card in its kind's colour, with its kind's
@@ -21,7 +21,7 @@ stays an operations tool: calm on the whole, loud only where something needs the
 5. Buttons
 6. Ports and wires
 7. Zoom
-8. Lanes
+8. Subgraphs
 9. The map's chrome
 10. Accessibility
 11. The files
@@ -31,15 +31,15 @@ stays an operations tool: calm on the whole, loud only where something needs the
 
 The pictures, light and dark (`img/`):
 
-| Picture                                                                       | Shows                                         |
-| ----------------------------------------------------------------------------- | --------------------------------------------- |
-| [map-light](img/map-light.png), [map-dark](img/map-dark.png)                  | the map at 100 %, a lane open, a lane closed  |
-| [map-zoomed-light](img/map-zoomed-light.png), [dark](img/map-zoomed-dark.png) | the map at 50 %: the icon is the card         |
-| [anatomy-light](img/anatomy-light.png)                                        | the card's parts, the zoom tiers, the buttons |
-| [kinds-light](img/kinds-light.png), [kinds-dark](img/kinds-dark.png)          | one card per plugin that ships, the palette   |
-| [states-light](img/states-light.png), [states-dark](img/states-dark.png)      | every state, check and draft                  |
-| [lanes-light](img/lanes-light.png), [lanes-dark](img/lanes-dark.png)          | a lane collapsed, at scale, drilled into      |
-| [chrome-light](img/chrome-light.png), [chrome-dark](img/chrome-dark.png)      | the toolbar's variants, the legend and filter |
+| Picture                                                                       | Shows                                                |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------- |
+| [map-light](img/map-light.png), [map-dark](img/map-dark.png)                  | the map at 100 %, a subgraph open, a subgraph closed |
+| [map-zoomed-light](img/map-zoomed-light.png), [dark](img/map-zoomed-dark.png) | the map at 50 %: the icon is the card                |
+| [anatomy-light](img/anatomy-light.png)                                        | the card's parts, the zoom tiers, the buttons        |
+| [kinds-light](img/kinds-light.png), [kinds-dark](img/kinds-dark.png)          | one card per plugin that ships, the palette          |
+| [states-light](img/states-light.png), [states-dark](img/states-dark.png)      | every state, check and draft                         |
+| [lanes-light](img/lanes-light.png), [lanes-dark](img/lanes-dark.png)          | a subgraph collapsed, at scale, drilled into         |
+| [chrome-light](img/chrome-light.png), [chrome-dark](img/chrome-dark.png)      | the toolbar's variants, the legend and filter        |
 
 ## 1. Principles
 
@@ -167,8 +167,9 @@ The states are D64's and D180's; only their drawing changes.
 | off        | grey family, flat                                                                            | not available now              |
 | the switch | 36 × 22; on: `band` track; off: grey; pending: a dashed `ink` track                          | enabled, a change of the draft |
 
-Height 32 (30 in lanes), radius 10, 750 13 px. A button takes **its card's family**; in a lane's
-lists, the family of the node it acts on; in the toolbar, the UI's (the primary blue, attention's).
+Height 32 (30 in subgraphs), radius 10, 750 13 px. A button takes **its card's family**; in a
+subgraph's lists, the family of the node it acts on; in the toolbar, the UI's (the primary blue,
+attention's).
 
 ## 6. Ports and wires
 
@@ -206,38 +207,39 @@ ring: amber for a warning or a login, red for a stop or a failure, grey for off,
 pending change. Rings keep their meaning at every tier. Ports stay on the edges, as discs sized to
 their rows.
 
-## 8. Lanes
+## 8. Subgraphs
 
-A lane is a group (D69). It can be **open** (as today, restyled) or **collapsed** into one node;
+A subgraph is a group (D69). It can be **open** (as today, restyled) or **collapsed** into one node;
 which is the editor's view, kept per browser, not in the graph file (as a connector's two cards are,
 D60).
 
-- **Open:** the band of D69, its body the lane family's `body` at 60 %, a 2.5 px `band` border; its
-  label a chip in `band` with a white layers icon; a collapse button at its top right.
+- **Open:** the band of D69, its body the subgraph family's `body` at 60 %, a 2.5 px `band` border;
+  its label a chip in `band` with a white layers icon; a collapse button at its top right.
 - **Collapsed:** a card, 400–450 wide, its height capped at 640, drawn as a deck (an offset card
-  behind it), in the lane's family:
+  behind it), in the subgraph's family:
   - a header (58) in `band`: name, "n nodes · n systems", a corner badge for the worst it holds, an
     Open button; the layers icon as art;
-  - a **health bar**: a segment per state, sized by count; running in the lane's `band`, warnings
-    amber, stops red, off dashed; and its line, "31 running · 2 need you · 1 stopped · 4 off";
-  - **its boundary ports**: the edges that cross the lane, one disc per (port type, colour) with a
-    "×n" count, inputs left, outputs right, so chats still flow left to right through it;
+  - a **health bar**: a segment per state, sized by count; running in the subgraph's `band`,
+    warnings amber, stops red, off dashed; and its line, "31 running · 2 need you · 1 stopped · 4
+    off";
+  - **its boundary ports**: the edges that cross the subgraph, one disc per (port type, colour) with
+    a "×n" count, inputs left, outputs right, so chats still flow left to right through it;
   - **Systems** (when there are two or more): chips, with a dot when one needs the owner;
   - **Needs you**: needs login, stopped, failed, inactive, the check's problems; each row the node's
     mini emblem, its name and why, and **the same action its card offers**, in its family;
   - **Up next**: the nodes whose readout is a countdown, soonest first;
   - **Pinned**: quick actions the owner pins (from the node's More), kept with the editor's view;
   - each list shows three rows, then "+n more".
-- **Zoomed out**, a collapsed lane is a tile in its colour: the layers icon, its name and size, its
-  health bar, the badge.
-- **Drill in:** Open fits the lane to the screen with its nodes, still in its box, whose Open
+- **Zoomed out**, a collapsed subgraph is a tile in its colour: the layers icon, its name and size,
+  its health bar, the badge.
+- **Drill in:** Open fits the subgraph to the screen with its nodes, still in its box, whose Open
   becomes **Back to map** (Collapse goes up to its deck); its systems drawn as collapsed decks of
   their own. The nodes outside it that it uses, transitively (what feeds its inputs, the connectors
   it sends through, then theirs), are drawn as full cards beside it, in a band with no name; the
-  edges to a node that only uses the lane end in labelled stubs at the frame's edge (`to page`). The
-  breadcrumb joins the toolbar (§9); Esc or either Back to map goes up.
-- **A system** is a connected part of the lane's graph, its interface edges included; the owner can
-  name sub-groups later (§14).
+  edges to a node that only uses the subgraph end in labelled stubs at the frame's edge (`to page`).
+  The breadcrumb joins the toolbar (§9); Esc or either Back to map goes up.
+- **A system** is a connected part of the subgraph's graph, its interface edges included; the owner
+  can name sub-groups later (§14).
 
 ## 9. The map's chrome
 
@@ -257,8 +259,8 @@ D60).
   - **Ports and wires**: the rules of §6 in samples;
   - hidden, it is one button that says how many filters are on.
 - **A filter never moves a node:** what it hides fades to 25 % and takes no clicks, its edges with
-  it. Hidden nodes still count in the lanes' health bars.
-- **No minimap** (the owner's call): Fit the map and the lanes' labels take you anywhere.
+  it. Hidden nodes still count in the subgraphs' health bars.
+- **No minimap** (the owner's call): Fit the map and the subgraphs' labels take you anywhere.
 - Zoom controls bottom left, with the zoom in percent; Add a node bottom right, in the primary blue.
 - **Add a node** opens the list of plugins, in the panel beside the map (#97): a filter field first
   (by id, kind or description; Enter adds the one left, Escape closes), then the plugins by the
@@ -318,8 +320,8 @@ on the design first.
    (§3, §5). _Done when_ Wake now on an attention node calls its `sitNow` action, and the switch
    shows pending until Apply.
 4. **Zoom.** The compact and icon tiers (§7), on React Flow's zoom, with the badge and the chip.
-5. **Lanes.** Collapse and open, the collapsed card, the zoomed-out tile, drill-in with stubs and
-   the breadcrumb (§8).
+5. **Subgraphs.** Collapse and open, the collapsed card, the zoomed-out tile, drill-in with stubs
+   and the breadcrumb (§8).
 6. **Chrome.** The toolbar's groups, Find, the legend as the filter, the fading, the minimap gone
    (§9).
 
@@ -327,7 +329,7 @@ on the design first.
 
 - **D60:** a connector's in and out cards keep their icons, in the band, white.
 - **D64:** the states' drawing (§4): a red band for a stop or a failure, dashed rings for the draft.
-- **D69:** lanes can be collapsed and drilled into (§8); collapsing is the editor's view.
+- **D69:** subgraphs can be collapsed and drilled into (§8); collapsing is the editor's view.
 - **D112:** the widget's line becomes the card's readout, and every card has its room, so a card is
   no longer a line taller for a widget.
 - **D133, D180:** ports are discs coloured by kind (§6), not shapes coloured by type.

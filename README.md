@@ -345,9 +345,9 @@ http://127.0.0.1:8082/, or from another machine or a phone one of the network ad
 lists, and log in with **`megabottron-dev`**: the dev instance's password, the same on every
 machine. It is public, so log no real account into a dev instance on a network you do not trust, or
 keep it to this machine with `WEB_HOST=127.0.0.1`. Its first run seeds the graph from
-`scripts/dev-graph.json`: a synthetic one, a node of most of the image's plugins in two lanes, its
-connectors on made-up accounts that need a login. `npm run dev -- --reset` seeds it again. After a
-change to the web UI, `npm run build` and a reload show it; a change to the rest needs a restart.
+`scripts/dev-graph.json`: a synthetic one, a node of most of the image's plugins in two subgraphs,
+its connectors on made-up accounts that need a login. `npm run dev -- --reset` seeds it again. After
+a change to the web UI, `npm run build` and a reload show it; a change to the rest needs a restart.
 
 The type-stripping check (`npm run check:strip`) has Node parse every source the image can run,
 stripped as the image strips it, without running any: Vitest's esbuild accepts syntax Node refuses.

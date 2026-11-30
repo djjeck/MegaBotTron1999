@@ -10,7 +10,7 @@
  * global columns, each group a horizontal band holding its cards in their columns, and the
  * connectors' cards outside every band, their in cards in a column of their own at the left and
  * their out cards in the one at the right. An ungrouped source that feeds the bands alone (a card
- * with no input port, such as a person's `attention` shared by the players of several lanes, D136)
+ * with no input port, such as a person's `attention` shared by the players of several subgraphs, D136)
  * is drawn in that left column too, under the in cards.
  */
 
@@ -19,10 +19,10 @@ export const COLUMN_GAP = 320;
 export const ROW_GAP = 40;
 /** A card's width (`.plugin-node` in styles.css). */
 export const CARD_WIDTH = 264;
-/** A lane's room for its label above its cards, its padding around them, and the gap between two. */
-export const LANE_HEAD = 40;
-export const LANE_PAD = 20;
-export const LANE_GAP = 24;
+/** A subgraph's room for its label above its cards, its padding around them, and the gap between two. */
+export const SUBGRAPH_HEAD = 40;
+export const SUBGRAPH_PAD = 20;
+export const SUBGRAPH_GAP = 24;
 
 export interface Placed {
   x: number;
@@ -93,7 +93,7 @@ export function layout(
 }
 
 /** A swimlane: its group's name (none for the ungrouped nodes'), its box, and its cards. */
-export interface Lane {
+export interface Subgraph {
   name: string | undefined;
   x: number;
   y: number;
@@ -102,15 +102,15 @@ export interface Lane {
   cards: string[];
 }
 
-/** A swimlane layout: each card's position (relative to its lane's box, when in one), and lanes. */
-export interface LaneLayout {
-  placed: Map<string, Placed & { lane?: number }>;
-  lanes: Lane[];
+/** A swimlane layout: each card's position (relative to its subgraph's box, when in one), and subgraphs. */
+export interface SubgraphLayout {
+  placed: Map<string, Placed & { subgraph?: number }>;
+  subgraphs: Subgraph[];
 }
 
 /**
  * The cards in swimlanes (bot-os.md D69). Columns are global, computed as `layout`'s across the
- * whole graph, so that a stage lines up across lanes, but for the connectors' cards: their in cards
+ * whole graph, so that a stage lines up across subgraphs, but for the connectors' cards: their in cards
  * (`first`) take column 0 and every other card starts at column 1 at least, their out cards
  * (`last`) the column past every other. Each group (`groupOf`, none for a connector's cards) is a
  * band across the inner columns, in the order of its first card, the ungrouped cards' band (no
@@ -123,7 +123,7 @@ export interface LaneLayout {
  * stacked under them, its consumers in their bands to its right. A card with an input stays in its
  * band even while that input is unwired, since its port is on its left.
  *
- * A node wider than a card (`widths`: a collapsed lane's deck, D181) widens its column, the columns
+ * A node wider than a card (`widths`: a collapsed subgraph's deck, D181) widens its column, the columns
  * after it moving right; with cards alone, a column is `COLUMN_GAP` wide.
  */
 export function swimlanes(
@@ -137,7 +137,7 @@ export function swimlanes(
     hasInputs: (id: string) => boolean;
     widths?: (id: string) => number;
   }
-): LaneLayout {
+): SubgraphLayout {
   const widthOf = o.widths ?? (() => CARD_WIDTH);
   const links = edges
     .map((e) => [e.from.split('.')[0] ?? '', e.to.split('.')[0] ?? ''] as const)
@@ -177,7 +177,7 @@ export function swimlanes(
   for (let c = 1; c <= final; c++)
     starts[c] = (starts[c - 1] ?? 0) + (wide[c - 1] ?? CARD_WIDTH) + COLUMN_GAP - CARD_WIDTH;
   const xOf = (c: number): number => starts[c] ?? c * COLUMN_GAP;
-  const placed = new Map<string, Placed & { lane?: number }>();
+  const placed = new Map<string, Placed & { subgraph?: number }>();
   // The connectors' cards, stacked from the top in their columns, the sources aside under the in
   // cards.
   for (const [column, c] of [
@@ -197,9 +197,9 @@ export function swimlanes(
     if (g !== undefined && !names.includes(g)) names.push(g);
   }
   if (inner.some((id) => o.groupOf(id) === undefined)) names.push(undefined);
-  const x = xOf(lo) - LANE_PAD;
-  const width = xOf(hi) - xOf(lo) + (wide[hi] ?? CARD_WIDTH) + 2 * LANE_PAD;
-  const lanes: Lane[] = [];
+  const x = xOf(lo) - SUBGRAPH_PAD;
+  const width = xOf(hi) - xOf(lo) + (wide[hi] ?? CARD_WIDTH) + 2 * SUBGRAPH_PAD;
+  const subgraphs: Subgraph[] = [];
   let top = 0;
   for (const name of names) {
     const cards = inner.filter((id) => o.groupOf(id) === name);
@@ -209,15 +209,15 @@ export function swimlanes(
       const y = tops[c] ?? 0;
       placed.set(id, {
         x: xOf(c) - x,
-        y: LANE_HEAD + y,
-        lane: lanes.length,
+        y: SUBGRAPH_HEAD + y,
+        subgraph: subgraphs.length,
       });
       tops[c] = y + heights(id) + ROW_GAP;
     }
     const deepest = Math.max(...tops.filter((t) => t !== undefined));
-    const height = LANE_HEAD + deepest - ROW_GAP + LANE_PAD;
-    lanes.push({ name, x, y: top, width, height, cards });
-    top += height + LANE_GAP;
+    const height = SUBGRAPH_HEAD + deepest - ROW_GAP + SUBGRAPH_PAD;
+    subgraphs.push({ name, x, y: top, width, height, cards });
+    top += height + SUBGRAPH_GAP;
   }
-  return { placed, lanes };
+  return { placed, subgraphs };
 }

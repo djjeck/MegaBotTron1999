@@ -890,10 +890,10 @@ of `nodes` here.)
 Here `quest-player` plays in `alice`'s sittings as a dry run, logged and not sent, until the owner
 switches its edge to send for real, each command when `quest-ready`, the readiness state on the
 parser's events, says it is ready (bot-os.md D141); a node `"disabled": true` would not start at all
-(§2.1, Node states). The Quest nodes are drawn in the editor's Quest lane (`group`, bot-os.md D69);
-the connector, whatever its group, outside every lane. A `group` is an addition to version 2, which
-a release before it refuses (its nodes are strict): roll the image back past it only with the groups
-taken out.
+(§2.1, Node states). The Quest nodes are drawn in the editor's Quest subgraph (`group`, bot-os.md
+D69); the connector, whatever its group, outside every subgraph. A `group` is an addition to version
+2, which a release before it refuses (its nodes are strict): roll the image back past it only with
+the groups taken out.
 
 **Another version** of the file (version 1, with one `chat` edge for both the reads and the sends,
 bot-os.md D60) is refused as any graph the check refuses (below), with why
@@ -2597,24 +2597,25 @@ shows and downloads the node as a module's plugin, `<id>.ts` (`script/export.ts`
 of the node's id, its manifest built from its ports and own events, its `create` the script as typed
 on the script API given from the context, typed as the editor typed it) and a `module.json` for it.
 
-**Swimlanes** (bot-os.md D69): a draft whose nodes name groups is drawn in lanes (`layout.ts`'s
-`swimlanes`, `lanes.ts`, `LaneNode.tsx`). The columns stay global, as above, so a stage lines up
-across lanes; each group is a horizontal band across them, a tinted rounded box with its name at its
-top left, ordered by its first node in the graph's order, and the ungrouped nodes have an unlabelled
-band last. The connectors (the nodes drawn as two cards) stay outside every band, their in cards
-stacked in the leftmost column and their out cards in the rightmost; a connector's group is kept and
-ignored, as its panel says. An ungrouped node with no input port (as its card draws them, those a
-`when` gates while on, wired or not), that no edge feeds and whose every edge (one at least) reaches
-a node in a lane, such as a person's `attention` shared by the players of several lanes (bot-os.md
-D136), is no band's either: it is stacked under the in cards, in the leftmost column. A band is a
-React Flow group node and its cards its children, kept inside it: a card cannot be dragged into
-another lane. A node's panel sets its **Group**: none, one of the draft's, or **new group…**, named
-and set; a change of the draft, applied with Apply. A lane's label zooms to fit it; resting on a
-node dims what it does not reach, and resting on a lane's label dims everything outside it but the
-edges its cards are at and the connectors those reach. A lane collapses into one card, a deck, and
-is drilled into (bot-os.md D181). A lane's colour is the one of a fixed palette its name hashes to,
-or the next free one when a lane before it has it, so that no two lanes share one while the
-palette's eight last. A draft with no group is drawn with no lane.
+**Swimlanes** (bot-os.md D69): a draft whose nodes name groups is drawn in subgraphs (`layout.ts`'s
+`swimlanes`, `subgraphs.ts`, `SubgraphNode.tsx`). The columns stay global, as above, so a stage
+lines up across subgraphs; each group is a horizontal band across them, a tinted rounded box with
+its name at its top left, ordered by its first node in the graph's order, and the ungrouped nodes
+have an unlabelled band last. The connectors (the nodes drawn as two cards) stay outside every band,
+their in cards stacked in the leftmost column and their out cards in the rightmost; a connector's
+group is kept and ignored, as its panel says. An ungrouped node with no input port (as its card
+draws them, those a `when` gates while on, wired or not), that no edge feeds and whose every edge
+(one at least) reaches a node in a subgraph, such as a person's `attention` shared by the players of
+several subgraphs (bot-os.md D136), is no band's either: it is stacked under the in cards, in the
+leftmost column. A band is a React Flow group node and its cards its children, kept inside it: a
+card cannot be dragged into another subgraph. A node's panel sets its **Group**: none, one of the
+draft's, or **new group…**, named and set; a change of the draft, applied with Apply. A subgraph's
+label zooms to fit it; resting on a node dims what it does not reach, and resting on a subgraph's
+label dims everything outside it but the edges its cards are at and the connectors those reach. A
+subgraph collapses into one card, a deck, and is drilled into (bot-os.md D181). A subgraph's colour
+is the one of a fixed palette its name hashes to, or the next free one when a subgraph before it has
+it, so that no two subgraphs share one while the palette's eight last. A draft with no group is
+drawn with no subgraph.
 
 ### 4.13 The standard services
 

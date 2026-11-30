@@ -9,7 +9,7 @@
  * each start, so that nobody has to be told it. The Claude API's node logs in from its panel
  * (docs/bot-os.md D185, D188), and runs needing a login until then. On its
  * first run it seeds `.dev/data/graph.json` from `scripts/dev-graph.json`: a synthetic graph, a node of most
- * of the image's plugins in two lanes, its connectors on made-up accounts that need a login. `--reset`
+ * of the image's plugins in two subgraphs, its connectors on made-up accounts that need a login. `--reset`
  * clears the volume first, for the seed graph again. The web UI is built when it has not been: after
  * a change to it, `npm run build` and a reload show it; a change to the rest needs a restart.
  */

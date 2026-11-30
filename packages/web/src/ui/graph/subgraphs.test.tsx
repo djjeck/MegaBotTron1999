@@ -6,16 +6,24 @@ import { fakeCore } from '#test/fake-core.ts';
 import { AVAILABLE, VIEW } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { GraphPage } from './GraphPage.tsx';
-import { groupsOf, hashName, isLaneId, LANE_PALETTE, laneColours, laneId, lit } from './lanes.ts';
 import {
   CARD_WIDTH,
   COLUMN_GAP,
-  LANE_GAP,
-  LANE_HEAD,
-  LANE_PAD,
   ROW_GAP,
+  SUBGRAPH_GAP,
+  SUBGRAPH_HEAD,
+  SUBGRAPH_PAD,
   swimlanes,
 } from './layout.ts';
+import {
+  groupsOf,
+  hashName,
+  isSubgraphId,
+  lit,
+  SUBGRAPH_PALETTE,
+  subgraphColours,
+  subgraphId,
+} from './subgraphs.ts';
 
 let restore: () => void;
 beforeEach(() => {
@@ -30,7 +38,7 @@ afterEach(() => {
 const slow = { timeout: 5000 };
 
 describe('swimlanes', () => {
-  it('names each lane by its group, in the order of its first node, the ungrouped one last', () => {
+  it('names each subgraph by its group, in the order of its first node, the ungrouped one last', () => {
     expect(
       groupsOf([
         { id: 'a', plugin: 'p', group: 'Beta' },
@@ -39,9 +47,9 @@ describe('swimlanes', () => {
         { id: 'd', plugin: 'p', group: 'Beta' },
       ])
     ).toEqual(['Beta', 'Alpha']);
-    expect(laneId('Beta')).toBe('::lane:Beta');
-    expect(laneId(undefined)).toBe('::lane');
-    expect([laneId('x'), laneId(undefined), 'node', 'x::out'].map(isLaneId)).toEqual([
+    expect(subgraphId('Beta')).toBe('::subgraph:Beta');
+    expect(subgraphId(undefined)).toBe('::subgraph');
+    expect([subgraphId('x'), subgraphId(undefined), 'node', 'x::out'].map(isSubgraphId)).toEqual([
       true,
       true,
       false,
@@ -49,36 +57,36 @@ describe('swimlanes', () => {
     ]);
   });
 
-  it('colours each lane by its name’s hash, the next free colour when an earlier lane has it', () => {
+  it('colours each subgraph by its name’s hash, the next free colour when an earlier subgraph has it', () => {
     expect(hashName('Quest')).toBe(hashName('Quest'));
     expect(hashName('Quest')).not.toBe(hashName('Loot'));
-    const n = LANE_PALETTE.length;
+    const n = SUBGRAPH_PALETTE.length;
     // Two names that hash to the same colour: the second takes the next one.
     const names = Array.from({ length: 200 }, (_, i) => `g${i}`);
     const first = names[0] as string;
     const twin = names.find((x) => x !== first && hashName(x) % n === hashName(first) % n);
     expect(twin).toBeDefined();
-    const two = laneColours([first, twin as string]);
-    expect(two.get(first)).toBe(LANE_PALETTE[hashName(first) % n]);
-    expect(two.get(twin as string)).toBe(LANE_PALETTE[(hashName(first) + 1) % n]);
-    // A lane's colour is its own whatever the lanes after it.
-    expect(laneColours([first, 'other']).get(first)).toBe(two.get(first));
-    // As many lanes as colours: all different; past them, never the colour of the lane above.
+    const two = subgraphColours([first, twin as string]);
+    expect(two.get(first)).toBe(SUBGRAPH_PALETTE[hashName(first) % n]);
+    expect(two.get(twin as string)).toBe(SUBGRAPH_PALETTE[(hashName(first) + 1) % n]);
+    // A subgraph's colour is its own whatever the subgraphs after it.
+    expect(subgraphColours([first, 'other']).get(first)).toBe(two.get(first));
+    // As many subgraphs as colours: all different; past them, never the colour of the subgraph above.
     const many = names.slice(0, n + 6);
-    const colours = many.map((g) => laneColours(many).get(g));
+    const colours = many.map((g) => subgraphColours(many).get(g));
     expect(new Set(colours.slice(0, n)).size).toBe(n);
     for (let i = 1; i < colours.length; i++) expect(colours[i]).not.toBe(colours[i - 1]);
   });
 
-  it('lights what a hover reaches: a node’s neighbours and lanes, or a lane and its connectors', () => {
+  it('lights what a hover reaches: a node’s neighbours and subgraphs, or a subgraph and its connectors', () => {
     const drawn = [
-      { id: '::lane:A' },
-      { id: '::lane:B' },
+      { id: '::subgraph:A' },
+      { id: '::subgraph:B' },
       { id: 'tg', node: 'tg' },
       { id: 'tg::out', node: 'tg' },
-      { id: 'a1', node: 'a1', parentId: '::lane:A' },
-      { id: 'a2', node: 'a2', parentId: '::lane:A' },
-      { id: 'b1', node: 'b1', parentId: '::lane:B' },
+      { id: 'a1', node: 'a1', parentId: '::subgraph:A' },
+      { id: 'a2', node: 'a2', parentId: '::subgraph:A' },
+      { id: 'b1', node: 'b1', parentId: '::subgraph:B' },
     ];
     const edges = [
       { id: 'e1', source: 'tg', target: 'a1' },
@@ -90,24 +98,24 @@ describe('swimlanes', () => {
     expect(lit(undefined, drawn, edges)).toBeUndefined();
     const node = lit({ node: 'b1' }, drawn, edges);
     expect([...(node?.nodes ?? [])].sort()).toEqual(
-      ['::lane:A', '::lane:B', 'a1', 'b1', 'tg::out'].sort()
+      ['::subgraph:A', '::subgraph:B', 'a1', 'b1', 'tg::out'].sort()
     );
     expect([...(node?.edges ?? [])].sort()).toEqual(['e3', 'e4']);
     // A connector hovered: both its cards.
     expect([...(lit({ node: 'tg' }, drawn, edges)?.nodes ?? [])].sort()).toEqual(
-      ['::lane:A', '::lane:B', 'a1', 'b1', 'tg', 'tg::out'].sort()
+      ['::subgraph:A', '::subgraph:B', 'a1', 'b1', 'tg', 'tg::out'].sort()
     );
-    const lane = lit({ lane: '::lane:A' }, drawn, edges);
-    // The lane, its cards and the connectors it touches; not the card of another lane.
-    expect([...(lane?.nodes ?? [])].sort()).toEqual(
-      ['::lane:A', 'a1', 'a2', 'tg', 'tg::out'].sort()
+    const subgraph = lit({ subgraph: '::subgraph:A' }, drawn, edges);
+    // The subgraph, its cards and the connectors it touches; not the card of another subgraph.
+    expect([...(subgraph?.nodes ?? [])].sort()).toEqual(
+      ['::subgraph:A', 'a1', 'a2', 'tg', 'tg::out'].sort()
     );
-    expect([...(lane?.edges ?? [])].sort()).toEqual(['e1', 'e2', 'e3', 'e5']);
+    expect([...(subgraph?.edges ?? [])].sort()).toEqual(['e1', 'e2', 'e3', 'e5']);
   });
 
-  it('lays the lanes out: global columns, each group a band, connectors outside at both ends', () => {
+  it('lays the subgraphs out: global columns, each group a band, connectors outside at both ends', () => {
     const groups: Record<string, string> = { p: 'Game', a: 'Game', s: 'Stats', x: 'Game' };
-    const { placed, lanes } = swimlanes(
+    const { placed, subgraphs } = swimlanes(
       ['tg', 'p', 'a', 's', 'loose', 'x', 'tg::out'],
       [
         { from: 'tg.chat', to: 'p.chat' },
@@ -123,17 +131,17 @@ describe('swimlanes', () => {
         hasInputs: () => true,
       }
     );
-    const x0 = COLUMN_GAP - LANE_PAD;
-    const width = COLUMN_GAP + CARD_WIDTH + 2 * LANE_PAD;
-    const game = LANE_HEAD + 2 * 100 + ROW_GAP + LANE_PAD;
-    const stats = LANE_HEAD + 100 + LANE_PAD;
-    expect(lanes).toEqual([
+    const x0 = COLUMN_GAP - SUBGRAPH_PAD;
+    const width = COLUMN_GAP + CARD_WIDTH + 2 * SUBGRAPH_PAD;
+    const game = SUBGRAPH_HEAD + 2 * 100 + ROW_GAP + SUBGRAPH_PAD;
+    const stats = SUBGRAPH_HEAD + 100 + SUBGRAPH_PAD;
+    expect(subgraphs).toEqual([
       { name: 'Game', x: x0, y: 0, width, height: game, cards: ['p', 'a', 'x'] },
-      { name: 'Stats', x: x0, y: game + LANE_GAP, width, height: stats, cards: ['s'] },
+      { name: 'Stats', x: x0, y: game + SUBGRAPH_GAP, width, height: stats, cards: ['s'] },
       {
         name: undefined,
         x: x0,
-        y: game + stats + 2 * LANE_GAP,
+        y: game + stats + 2 * SUBGRAPH_GAP,
         width,
         height: stats,
         cards: ['loose'],
@@ -143,25 +151,25 @@ describe('swimlanes', () => {
       // The connector's cards: column 0, and the one past every other.
       tg: { x: 0, y: 0 },
       'tg::out': { x: 3 * COLUMN_GAP, y: 0 },
-      // Each card in its global column, relative to its lane; a card fed by nothing at column 1.
-      p: { x: LANE_PAD, y: LANE_HEAD, lane: 0 },
-      x: { x: LANE_PAD, y: LANE_HEAD + 100 + ROW_GAP, lane: 0 },
-      a: { x: LANE_PAD + COLUMN_GAP, y: LANE_HEAD, lane: 0 },
-      s: { x: LANE_PAD + COLUMN_GAP, y: LANE_HEAD, lane: 1 },
-      loose: { x: LANE_PAD, y: LANE_HEAD, lane: 2 },
+      // Each card in its global column, relative to its subgraph; a card fed by nothing at column 1.
+      p: { x: SUBGRAPH_PAD, y: SUBGRAPH_HEAD, subgraph: 0 },
+      x: { x: SUBGRAPH_PAD, y: SUBGRAPH_HEAD + 100 + ROW_GAP, subgraph: 0 },
+      a: { x: SUBGRAPH_PAD + COLUMN_GAP, y: SUBGRAPH_HEAD, subgraph: 0 },
+      s: { x: SUBGRAPH_PAD + COLUMN_GAP, y: SUBGRAPH_HEAD, subgraph: 1 },
+      loose: { x: SUBGRAPH_PAD, y: SUBGRAPH_HEAD, subgraph: 2 },
     });
-    // No connector: the lanes start at column 0.
+    // No connector: the subgraphs start at column 0.
     const bare = swimlanes(['p'], [], () => 100, {
       first: new Set(),
       last: new Set(),
       groupOf: () => 'Game',
       hasInputs: () => true,
     });
-    expect(bare.lanes[0]?.x).toBe(-LANE_PAD);
-    expect(bare.placed.get('p')).toEqual({ x: LANE_PAD, y: LANE_HEAD, lane: 0 });
+    expect(bare.subgraphs[0]?.x).toBe(-SUBGRAPH_PAD);
+    expect(bare.placed.get('p')).toEqual({ x: SUBGRAPH_PAD, y: SUBGRAPH_HEAD, subgraph: 0 });
   });
 
-  it('draws an ungrouped source that feeds the lanes alone beside the in cards (D136)', () => {
+  it('draws an ungrouped source that feeds the subgraphs alone beside the in cards (D136)', () => {
     const groups: Record<string, string> = {
       'quest-parser': 'Quest',
       'quest-player': 'Quest',
@@ -169,7 +177,7 @@ describe('swimlanes', () => {
       'dice-player': 'Dice',
       'carol-player': 'Dice',
     };
-    const { placed, lanes } = swimlanes(
+    const { placed, subgraphs } = swimlanes(
       [
         'alice',
         'tg',
@@ -193,7 +201,7 @@ describe('swimlanes', () => {
         { from: 'dice-parser.interface', to: 'dice-player.parser' },
         { from: 'quest-player.chat', to: 'tg::out' },
         { from: 'dice-player.chat', to: 'tg::out' },
-        // A source that feeds one lane is beside the in cards too.
+        // A source that feeds one subgraph is beside the in cards too.
         { from: 'carol.attention', to: 'carol-player.attention' },
         // One that feeds an ungrouped card stays in the ungrouped band, with it.
         { from: 'clock.events', to: 'stats.events' },
@@ -209,7 +217,7 @@ describe('swimlanes', () => {
         hasInputs: (id) => !['alice', 'carol', 'clock'].includes(id),
       }
     );
-    expect(lanes.map((l) => [l.name, l.cards])).toEqual([
+    expect(subgraphs.map((l) => [l.name, l.cards])).toEqual([
       ['Quest', ['quest-parser', 'quest-player']],
       ['Dice', ['dice-parser', 'dice-player', 'carol-player']],
       [undefined, ['clock', 'stats', 'dave']],
@@ -218,21 +226,21 @@ describe('swimlanes', () => {
     expect(placed.get('tg')).toEqual({ x: 0, y: 0 });
     expect(placed.get('alice')).toEqual({ x: 0, y: 100 + ROW_GAP });
     expect(placed.get('carol')).toEqual({ x: 0, y: 2 * (100 + ROW_GAP) });
-    // Their players in their lanes, to their right.
+    // Their players in their subgraphs, to their right.
     expect(placed.get('quest-player')).toEqual({
-      x: LANE_PAD + COLUMN_GAP,
-      y: LANE_HEAD,
-      lane: 0,
+      x: SUBGRAPH_PAD + COLUMN_GAP,
+      y: SUBGRAPH_HEAD,
+      subgraph: 0,
     });
-    expect(placed.get('carol-player')?.lane).toBe(1);
-    // A grouped person stays in its lane; with no connector, the source takes column 0 alone.
+    expect(placed.get('carol-player')?.subgraph).toBe(1);
+    // A grouped person stays in its subgraph; with no connector, the source takes column 0 alone.
     const own = swimlanes(
       ['bob', 'player'],
       [{ from: 'bob.attention', to: 'player.attention' }],
       () => 100,
       { first: new Set(), last: new Set(), groupOf: () => 'Quest', hasInputs: (id) => id !== 'bob' }
     );
-    expect(own.lanes.map((l) => l.cards)).toEqual([['bob', 'player']]);
+    expect(own.subgraphs.map((l) => l.cards)).toEqual([['bob', 'player']]);
     const bare = swimlanes(
       ['bob', 'player'],
       [{ from: 'bob.attention', to: 'player.attention' }],
@@ -245,8 +253,8 @@ describe('swimlanes', () => {
       }
     );
     expect(bare.placed.get('bob')).toEqual({ x: 0, y: 0 });
-    expect(bare.lanes).toEqual([
-      expect.objectContaining({ name: 'Quest', x: COLUMN_GAP - LANE_PAD, cards: ['player'] }),
+    expect(bare.subgraphs).toEqual([
+      expect.objectContaining({ name: 'Quest', x: COLUMN_GAP - SUBGRAPH_PAD, cards: ['player'] }),
     ]);
   });
 });
@@ -261,7 +269,7 @@ const grouped = (): Graph => ({
 
 /**
  * A person (D138): its listen chat-in there only while its switch is on (`when`), its chats the
- * config key `listen` (`configChats`), and its output feeding the lane's actor alone.
+ * config key `listen` (`configChats`), and its output feeding the subgraph's actor alone.
  */
 const PERSON: PluginView = {
   plugin: 'person',
@@ -276,7 +284,7 @@ const PERSON: PluginView = {
   configChats: [{ key: 'listen', input: 'listen' }],
 };
 
-/** The grouped graph with a person feeding the lane's actor, its switch on (and read) or off. */
+/** The grouped graph with a person feeding the subgraph's actor, its switch on (and read) or off. */
 const personGraph = (follows: boolean): Graph => ({
   ...grouped(),
   nodes: [
@@ -309,28 +317,28 @@ const personCore = (graph: Graph): ReturnType<typeof fakeCore> =>
 const nodeOf = (label: string): HTMLElement =>
   screen.getByLabelText(label).closest('.react-flow__node') as HTMLElement;
 
-describe('the graph editor’s lanes', () => {
-  it('draws each group as a lane holding its cards, the connector outside, and dims on hover', async () => {
+describe('the graph editor’s subgraphs', () => {
+  it('draws each group as a subgraph holding its cards, the connector outside, and dims on hover', async () => {
     fakeCore({ file: grouped() });
     const { container } = render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
-    const game = await screen.findByRole('group', { name: 'lane Game' }, slow);
-    expect(screen.getByRole('group', { name: 'lane of the ungrouped nodes' })).toBeDefined();
-    // The connector's group draws no lane.
-    expect(screen.queryByRole('group', { name: 'lane Ignored' })).toBeNull();
-    // The parser's card is placed relative to its lane: within it, at the lane's padding.
+    const game = await screen.findByRole('group', { name: 'subgraph Game' }, slow);
+    expect(screen.getByRole('group', { name: 'subgraph of the ungrouped nodes' })).toBeDefined();
+    // The connector's group draws no subgraph.
+    expect(screen.queryByRole('group', { name: 'subgraph Ignored' })).toBeNull();
+    // The parser's card is placed relative to its subgraph: within it, at the subgraph's padding.
     const at = (label: string): string => nodeOf(label).style.transform;
     expect(at('node parser')).toBe(
-      `translate(${LANE_PAD + COLUMN_GAP - LANE_PAD}px,${LANE_HEAD}px)`
+      `translate(${SUBGRAPH_PAD + COLUMN_GAP - SUBGRAPH_PAD}px,${SUBGRAPH_HEAD}px)`
     );
-    // The lane's label zooms to it, and resting on it dims what is outside it.
+    // The subgraph's label zooms to it, and resting on it dims what is outside it.
     const label = within(game).getByRole('button', { name: 'Game' });
     fireEvent.click(label);
     fireEvent.mouseEnter(label);
     await waitFor(() => expect(nodeOf('node actor-a').className).toContain('dimmed'));
     expect(nodeOf('node parser').className).not.toContain('dimmed');
-    // The connector is not dimmed only when the lane touches it: the parser does not.
+    // The connector is not dimmed only when the subgraph touches it: the parser does not.
     expect(nodeOf('node chat · in').className).toContain('dimmed');
-    // The edges the lane's cards are at stay lit, their rhombi too.
+    // The edges the subgraph's cards are at stay lit, their rhombi too.
     await waitFor(() =>
       expect(
         container
@@ -381,14 +389,16 @@ describe('the graph editor’s lanes', () => {
     await waitFor(() =>
       expect(core.checked.at(-1)?.nodes.find((n) => n.id === 'actor-a')?.group).toBe('Players')
     );
-    expect(await screen.findByRole('group', { name: 'lane Players' }, slow)).toBeDefined();
+    expect(await screen.findByRole('group', { name: 'subgraph Players' }, slow)).toBeDefined();
     expect(screen.getByRole('button', { name: /^Apply \d+ changes?$/u })).toBeDefined();
     // Moved into the draft's other group, then the new group's Set button, then none.
     fireEvent.change(group, { target: { value: 'Game' } });
     await waitFor(() =>
       expect(core.checked.at(-1)?.nodes.find((n) => n.id === 'actor-a')?.group).toBe('Game')
     );
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'lane Players' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'subgraph Players' })).toBeNull()
+    );
     fireEvent.change(group, { target: { value: group.options[group.options.length - 1]?.value } });
     fireEvent.change(within(details).getByLabelText('new group'), { target: { value: 'Solo' } });
     fireEvent.click(within(details).getByRole('button', { name: 'Set' }));
@@ -405,7 +415,7 @@ describe('the graph editor’s lanes', () => {
     fireEvent.click(screen.getByLabelText('node chat · in'));
     const chat = await screen.findByLabelText('details of chat');
     expect((within(chat).getByLabelText('group') as HTMLSelectElement).value).toBe('Ignored');
-    expect(within(chat).getByText(/A connector is drawn outside the lanes/u)).toBeDefined();
+    expect(within(chat).getByText(/A connector is drawn outside the subgraphs/u)).toBeDefined();
   });
 
   it('keeps a node whose gated chat-in edge is removed, and its sender whose chat-out edge is', async () => {
@@ -413,8 +423,8 @@ describe('the graph editor’s lanes', () => {
     const core = personCore(graph);
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
     await screen.findByLabelText('node alice', {}, slow);
-    // Read by its edge, it is in the ungrouped lane.
-    expect(screen.getByRole('group', { name: 'lane of the ungrouped nodes' })).toBeDefined();
+    // Read by its edge, it is in the ungrouped subgraph.
+    expect(screen.getByRole('group', { name: 'subgraph of the ungrouped nodes' })).toBeDefined();
     const remove = async (edge: string): Promise<void> => {
       fireEvent.click(screen.getByRole('button', { name: `edge ${edge}` }));
       const panel = await screen.findByLabelText(`details of edge ${edge}`);
@@ -425,14 +435,14 @@ describe('the graph editor’s lanes', () => {
     };
     await remove('chat.chat → alice.listen');
     // The node stays, its config too (the switch on and its chats, for the check to say what
-    // they lack), and so does its place in the ungrouped lane: its listen input, unwired, is still
+    // they lack), and so does its place in the ungrouped subgraph: its listen input, unwired, is still
     // on its card's left, so it is no source to draw beside the in cards (D136).
     expect(core.checked.at(-1)?.nodes.find((n) => n.id === 'alice')).toEqual({
       id: 'alice',
       plugin: 'person',
       config: { follows: true, listen: ['#a'] },
     });
-    expect(screen.getByRole('group', { name: 'lane of the ungrouped nodes' })).toBeDefined();
+    expect(screen.getByRole('group', { name: 'subgraph of the ungrouped nodes' })).toBeDefined();
     expect(nodeOf('node alice').style.transform).not.toMatch(/^translate\(0px,/u);
     // A chat-out edge removed takes no node either.
     await remove('actor-a.chat → chat.chat');
@@ -450,16 +460,16 @@ describe('the graph editor’s lanes', () => {
     personCore(personGraph(false));
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
     await screen.findByLabelText('node alice', {}, slow);
-    // Its switch off, its card has no input: a source of the lane alone, in the left column, and
-    // the ungrouped lane, with no card, is not drawn.
+    // Its switch off, its card has no input: a source of the subgraph alone, in the left column, and
+    // the ungrouped subgraph, with no card, is not drawn.
     expect(nodeOf('node alice').style.transform).toMatch(/^translate\(0px,/u);
-    expect(screen.queryByRole('group', { name: 'lane of the ungrouped nodes' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'subgraph of the ungrouped nodes' })).toBeNull();
   }, 15000);
 
-  it('draws a graph without groups as before, with no lane', async () => {
+  it('draws a graph without groups as before, with no subgraph', async () => {
     fakeCore();
     render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
     await screen.findByLabelText('node actor-a', {}, slow);
-    expect(screen.queryByRole('group', { name: /^lane/u })).toBeNull();
+    expect(screen.queryByRole('group', { name: /^subgraph/u })).toBeNull();
   });
 });

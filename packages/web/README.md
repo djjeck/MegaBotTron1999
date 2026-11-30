@@ -58,7 +58,7 @@ the server that guards them.
   changes, which opens the review, greyed while a refusal blocks it, **Discard**, and the check's
   pill, _2 warnings_ or _1 refusal blocks Apply_, or _No changes_; **Find a node**, `/` to focus it,
   Enter selecting the first match by its id, plugin or kind and panning to it; **Kill selected**;
-  drilled into a lane, the breadcrumb); at the bottom left the zoom controls, with the zoom in
+  drilled into a subgraph, the breadcrumb); at the bottom left the zoom controls, with the zoom in
   percent, and the legend as the filter (`Chrome.tsx`, `filter.ts`): a chip per kind present with
   its count, a click hiding it, dashed and struck through while hidden; the states (Needs you,
   Stopped, Off, Pending), a click showing those alone; the ports and wires in samples; **Clear n
@@ -294,34 +294,34 @@ the server that guards them.
   and its forms stay editable. Nodes start in columns (`layout.ts`) and can be moved. **Swimlanes**
   (docs/bot-os.md D69): a node's panel sets its **Group** (none, one of the draft's, or **new
   group…**, named and set), a change of the draft like any other; a draft with groups is drawn in
-  lanes (`layout.ts`'s `swimlanes`, `lanes.ts`, `LaneNode.tsx`): the same global columns, each group
-  a tinted band with its name at its top left, in the order of its first node, the ungrouped nodes
-  in an unlabelled band last, and the connectors' in and out cards outside every band, at the left
-  and the right (a connector's group is ignored, which its panel says); an ungrouped node with no
-  input port on its card (wired or not), that nothing feeds and that feeds only nodes in lanes (a
-  person's `attention`, shared by the players of several lanes, D136) is drawn under the connectors'
-  in cards, at the left. A card is its lane's child in React Flow, and stays in its lane when
-  dragged. A lane's label zooms to fit it; resting on a node dims what it does not reach, and on a
-  lane's label everything outside the lane but its edges and the connectors they reach. Its colour
-  comes from a fixed palette, by a hash of its name, the next free one when an earlier lane has it.
-  A lane's **Collapse**, at its top right, folds it into one card, a deck (docs/bot-os.md D181,
-  `deck.ts`, `DeckNode.tsx`; kept in the browser's storage): its name and size, the worst it holds
-  as a corner badge, its health bar, the edges that cross it as one port per port type and colour
-  with how many, its systems (its connected parts), and three lists, what needs the owner, what
-  comes next and its nodes' quick actions, each row with the action its node's own card offers,
-  three rows then "+n more"; zoomed out, a tile. **Expand** draws its nodes again; **Open**, on a
-  lane or a deck, drills into it: its nodes in its box, whose own **Back to map** and Collapse stay
-  at its top right, the nodes outside it that it uses, transitively, as full cards beside it
-  (`usedBy`), the edges to a node that only uses it on stubs named by that card, and a breadcrumb on
-  the map's bar, **Back to map** or Esc going up. **Modules** (`#/modules`, `ModulesPage.tsx`,
-  docs/bot-os.md D67, D102) lists the modules installed, each with its version, its source (a folder
-  upload, a tarball, or a repository on GitHub or a self-hosted Git server, linked at its commit)
-  and when it was installed. It installs modules from a folder, chosen (**Choose folder**) or
-  dropped on the page, or from a repository's link: a public GitHub one
-  (`https://github.com/<owner>/<repo>` or `…/tree/<ref>/<path>`), or one on a Git server added under
-  **Git servers** (`GitServers.tsx`: each server with whether it has a token, added with its token
-  typed unseen, `POST /modules/hosts`, its token replaced the same way, removed with
-  `DELETE /modules/hosts/<host>`; and GitHub's token, kept or forgotten with
+  subgraphs (`layout.ts`'s `swimlanes`, `subgraphs.ts`, `SubgraphNode.tsx`): the same global
+  columns, each group a tinted band with its name at its top left, in the order of its first node,
+  the ungrouped nodes in an unlabelled band last, and the connectors' in and out cards outside every
+  band, at the left and the right (a connector's group is ignored, which its panel says); an
+  ungrouped node with no input port on its card (wired or not), that nothing feeds and that feeds
+  only nodes in subgraphs (a person's `attention`, shared by the players of several subgraphs, D136)
+  is drawn under the connectors' in cards, at the left. A card is its subgraph's child in React
+  Flow, and stays in its subgraph when dragged. A subgraph's label zooms to fit it; resting on a
+  node dims what it does not reach, and on a subgraph's label everything outside the subgraph but
+  its edges and the connectors they reach. Its colour comes from a fixed palette, by a hash of its
+  name, the next free one when an earlier subgraph has it. A subgraph's **Collapse**, at its top
+  right, folds it into one card, a deck (docs/bot-os.md D181, `deck.ts`, `DeckNode.tsx`; kept in the
+  browser's storage): its name and size, the worst it holds as a corner badge, its health bar, the
+  edges that cross it as one port per port type and colour with how many, its systems (its connected
+  parts), and three lists, what needs the owner, what comes next and its nodes' quick actions, each
+  row with the action its node's own card offers, three rows then "+n more"; zoomed out, a tile.
+  **Expand** draws its nodes again; **Open**, on a subgraph or a deck, drills into it: its nodes in
+  its box, whose own **Back to map** and Collapse stay at its top right, the nodes outside it that
+  it uses, transitively, as full cards beside it (`usedBy`), the edges to a node that only uses it
+  on stubs named by that card, and a breadcrumb on the map's bar, **Back to map** or Esc going up.
+  **Modules** (`#/modules`, `ModulesPage.tsx`, docs/bot-os.md D67, D102) lists the modules
+  installed, each with its version, its source (a folder upload, a tarball, or a repository on
+  GitHub or a self-hosted Git server, linked at its commit) and when it was installed. It installs
+  modules from a folder, chosen (**Choose folder**) or dropped on the page, or from a repository's
+  link: a public GitHub one (`https://github.com/<owner>/<repo>` or `…/tree/<ref>/<path>`), or one
+  on a Git server added under **Git servers** (`GitServers.tsx`: each server with whether it has a
+  token, added with its token typed unseen, `POST /modules/hosts`, its token replaced the same way,
+  removed with `DELETE /modules/hosts/<host>`; and GitHub's token, kept or forgotten with
   `POST /modules/github-token`, docs/bot-os.md D190), a module's own folder or a repository's that
   holds several. The folder's paths, its `module.json` files and its `.gitignore` files go to
   `POST /modules/plan` (`src/ui/module-folder.ts`), a link to `POST /modules/link`; the modules

@@ -1,5 +1,5 @@
 /**
- * A lane collapsed into one card, a deck (docs/design/graph-editor.md §8, bot-os.md D181), and what
+ * A subgraph collapsed into one card, a deck (docs/design/graph-editor.md §8, bot-os.md D181), and what
  * it holds: its nodes' health, the edges that cross it as boundary ports, its systems, what needs
  * the owner, what comes next and its nodes' quick actions, each a row with the action its node's own
  * card offers. This module chooses and sizes; `DeckNode.tsx` draws. A deck's height comes from what
@@ -28,7 +28,7 @@ export const DECK_PAD = 14;
 /** How many rows a list shows, then "+n more". */
 export const DECK_ROWS = 3;
 
-/** One node of a collapsed lane, as its card would draw it. */
+/** One node of a collapsed subgraph, as its card would draw it. */
 export interface DeckMember {
   id: string;
   /** Its card kind's class (`kind-attention`), for its row's emblem and its button's colour. */
@@ -45,7 +45,7 @@ export interface DeckMember {
   next?: number | undefined;
 }
 
-/** A node of a collapsed lane, from what its card would draw (`PluginNodeData`). */
+/** A node of a collapsed subgraph, from what its card would draw (`PluginNodeData`). */
 export function memberOf(view: NodeView, d: PluginNodeData): DeckMember {
   const state = cardState(d.live, d.disabled === true, d.cleared === true);
   const login = d.connection?.phase === 'needs login';
@@ -87,7 +87,7 @@ export interface DeckRow {
   at?: number;
 }
 
-/** A boundary port: the edges that cross the lane on one side, of one port type and one colour. */
+/** A boundary port: the edges that cross the subgraph on one side, of one port type and one colour. */
 export interface DeckPort {
   id: string;
   side: 'in' | 'out';
@@ -96,7 +96,7 @@ export interface DeckPort {
   count: number;
 }
 
-/** One connected part of the lane's graph: its nodes, and whether one needs the owner. */
+/** One connected part of the subgraph's graph: its nodes, and whether one needs the owner. */
 export interface DeckSystem {
   name: string;
   nodes: string[];
@@ -165,7 +165,7 @@ export function bucketOf(m: DeckMember): keyof Deck['health'] {
   return 'running';
 }
 
-/** The connected parts of the lane, by the edges between its nodes, each named by its first. */
+/** The connected parts of the subgraph, by the edges between its nodes, each named by its first. */
 export function systemsOf(
   ids: readonly string[],
   links: readonly { from: string; to: string }[]
@@ -187,7 +187,7 @@ export function systemsOf(
 }
 
 /**
- * A collapsed lane's deck, from its members (in the graph's order), the edges between them, and
+ * A collapsed subgraph's deck, from its members (in the graph's order), the edges between them, and
  * the edges that cross it (each with its side, port type and colour).
  */
 export function deckOf(

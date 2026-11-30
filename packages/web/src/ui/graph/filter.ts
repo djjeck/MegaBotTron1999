@@ -1,7 +1,7 @@
 /**
  * The legend as the filter (docs/design/graph-editor.md §9, bot-os.md D181): kinds hidden, and
  * states shown alone (Needs you, Stopped, Off, Pending). A filter never moves a node: what it hides
- * is faded and takes no clicks, its edges with it; a lane's deck still counts it.
+ * is faded and takes no clicks, its edges with it; a subgraph's deck still counts it.
  */
 import type { CardKind } from './kinds.ts';
 
