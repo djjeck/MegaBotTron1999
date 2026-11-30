@@ -21,7 +21,7 @@ export const PORT_TYPES: GraphViewData['portTypes'] = {
 };
 
 const none = { reads: [], actions: [], commands: [] };
-const declares = { secrets: [], configSecrets: [], events: [] };
+const declares = { events: [] };
 
 export const VIEW: GraphViewData = {
   portTypes: PORT_TYPES,
@@ -73,8 +73,6 @@ export const VIEW: GraphViewData = {
         chat: { type: 'chat-in', network: 'chat', label: 'chat-in of chat', optional: false },
       },
       interface: none,
-      secrets: ['chat_password'],
-      configSecrets: ['token'],
       events: [],
     },
     {

@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { secretsWith } from '#test/secrets.ts';
 import { VirtualClock } from './clock.ts';
-import { Core, StartError } from './core.ts';
+import { Core } from './core.ts';
 import { DevKit, FakeConnector } from './devkit.ts';
 import { type LogEntry, MemoryEventLog } from './event-log.ts';
-import { parseManifest } from './manifest.ts';
 import { definePlugin, type PluginContext } from './plugin.ts';
 
 const HOUR = 3_600_000;
@@ -168,16 +167,14 @@ describe('the context’s event log', () => {
 });
 
 describe('the context’s connector services', () => {
-  /** A connector of any number of nodes, each with the token its config names. */
+  /** A connector of any number of nodes. */
   function service(seen: PluginContext[]) {
     return definePlugin({
       manifest: {
         id: 'api',
         kinds: ['connector'],
-        description: 'an API, one token per node',
+        description: 'an API, one account per node',
         account: 'api:default',
-        config: z.object({ token: z.string().optional() }),
-        configSecrets: ['token'],
       },
       create: (ctx) => {
         seen.push(ctx);
@@ -186,89 +183,27 @@ describe('the context’s connector services', () => {
     });
   }
 
-  it('give each node its account, and the secret its config names', async () => {
+  it('give each node its account, and its sealed stores, but no Docker secret (D189)', async () => {
     const seen: PluginContext[] = [];
     const core = new Core({
       clock: new VirtualClock(T0),
-      secrets: secretsWith({ token_a: 'aaaa-1111', token_b: 'bbbb-2222' }),
+      secrets: secretsWith({ token_a: 'aaaa-1111' }),
       graph: {
         version: 2,
         nodes: [
-          { id: 'a', plugin: 'api', account: 'api:a', config: { token: 'token_a' } },
-          { id: 'b', plugin: 'api', account: 'api:b', config: { token: 'token_b' } },
-          { id: 'c', plugin: 'api', account: 'api:c' },
+          { id: 'a', plugin: 'api', account: 'api:a' },
+          { id: 'b', plugin: 'api', account: 'api:b' },
         ],
         edges: [],
       },
     });
     core.register(service(seen));
     await core.start();
-    const [a, b, c] = seen as [PluginContext, PluginContext, PluginContext];
-    expect([a.account, b.account, c.account]).toEqual(['api:a', 'api:b', 'api:c']);
-    expect(a.secrets?.get('token_a')).toBe('aaaa-1111');
-    expect(b.secrets?.get('token_b')).toBe('bbbb-2222');
-    expect(() => a.secrets?.get('token_b')).toThrow('a does not declare the secret token_b');
-    expect(() => c.secrets?.get('token_a')).toThrow('c does not declare the secret token_a');
+    const [a, b] = seen as [PluginContext, PluginContext];
+    expect([a.account, b.account]).toEqual(['api:a', 'api:b']);
+    expect(Object.keys(a.secrets ?? {}).sort()).toEqual(['remember', 'shared', 'store']);
     expect(core.status().every((s) => s.state === 'running')).toBe(true);
     await core.stop();
-  });
-
-  it('refuse a config that names no secret, or one not provided', () => {
-    const core = new Core({
-      clock: new VirtualClock(T0),
-      secrets: secretsWith({}),
-      graph: {
-        version: 2,
-        nodes: [
-          { id: 'a', plugin: 'api', account: 'api:a', config: { token: 'Not A Name' } },
-          { id: 'b', plugin: 'api', account: 'api:b', config: { token: 'missing' } },
-        ],
-        edges: [],
-      },
-    });
-    core.register(service([]));
-    expect(() => core.load()).toThrow(StartError);
-    const without = new Core({
-      clock: new VirtualClock(T0),
-      graph: {
-        version: 2,
-        nodes: [{ id: 'a', plugin: 'api', config: { token: 'missing' } }],
-        edges: [],
-      },
-    });
-    without.register(service([]));
-    expect(() => without.load()).toThrow(
-      'plugin a: the secret missing is not provided (no secrets/missing)'
-    );
-    const check = new Core({ clock: new VirtualClock(T0), secrets: secretsWith({}) });
-    check.register(service([]));
-    const r = check.check({
-      version: 2,
-      nodes: [
-        { id: 'a', plugin: 'api', account: 'api:a', config: { token: 'Not A Name' } },
-        { id: 'b', plugin: 'api', account: 'api:b', config: { token: 'missing' } },
-      ],
-      edges: [],
-    });
-    expect(r).toMatchObject({
-      ok: false,
-      problems: [
-        {
-          text: 'plugin a: config token: expected the name of a secret',
-          node: 'a',
-          config: 'token',
-        },
-        { node: 'b' },
-      ],
-    });
-    expect(() =>
-      parseManifest({
-        id: 'x',
-        kinds: ['stats'],
-        description: 'x',
-        configSecrets: ['token'],
-      })
-    ).toThrow('only a connector may hold secrets');
   });
 });
 

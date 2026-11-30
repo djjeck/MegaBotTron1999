@@ -161,21 +161,18 @@ the server that guards them.
   (`defaults.ts`) (`SchemaForm.tsx`, `NodeDetails.tsx`), an enum whose schema labels its values
   (`choices`, docs/bot-os.md D127) as radio buttons by those labels, a field shown only while a
   sibling has the value its `shownWhen` names, and taken away when a change makes it not apply, a
-  config key that names a secret a choice of the secrets' names, a sensitive one (docs/bot-os.md
-  D124) said set or not, replaced typed unseen or cleared, never shown (`SensitiveField.tsx`), a
-  connector's secrets listed under its config, each by name, whether it is provided (`GET /secrets`)
-  and where it comes from (a Docker secret), never its value, a list of strings or numbers as rows
-  of plain fields with add (+) and remove buttons, and a record of plain values (the reactor's
-  `when`) as rows of a key and a value, its type picked where several are allowed
-  (`ListFields.tsx`); JSON is typed only for what none of these draws; a list of objects (a
-  collection's `fields`) as a form per item, added, moved up or down and removed; a text whose
-  schema says `long` as a larger box; and a **media** (a property whose schema says `media`, the
-  core's `mediaSchema` or `mediaField(limits)`, docs/bot-os.md D155, found however the schema wraps
-  it: behind a `$ref` into the form's definitions, or in an `allOf`, `anyOf` or `oneOf` branch,
-  #74), in a config or an action's input alike, as a file's picker (`MediaField.tsx`): **Choose a
-  file**, its picture previewed, **Replace**, **Remove**, a file past its `maxBytes` or of a kind or
-  type it does not take refused with why before it is sent, its size in pixels read from the
-  picture; its value is the `Media` as JSON carries it,
+  sensitive one (docs/bot-os.md D124) said set or not, replaced typed unseen or cleared, never shown
+  (`SensitiveField.tsx`), a list of strings or numbers as rows of plain fields with add (+) and
+  remove buttons, and a record of plain values (the reactor's `when`) as rows of a key and a value,
+  its type picked where several are allowed (`ListFields.tsx`); JSON is typed only for what none of
+  these draws; a list of objects (a collection's `fields`) as a form per item, added, moved up or
+  down and removed; a text whose schema says `long` as a larger box; and a **media** (a property
+  whose schema says `media`, the core's `mediaSchema` or `mediaField(limits)`, docs/bot-os.md D155,
+  found however the schema wraps it: behind a `$ref` into the form's definitions, or in an `allOf`,
+  `anyOf` or `oneOf` branch, #74), in a config or an action's input alike, as a file's picker
+  (`MediaField.tsx`): **Choose a file**, its picture previewed, **Replace**, **Remove**, a file past
+  its `maxBytes` or of a kind or type it does not take refused with why before it is sent, its size
+  in pixels read from the picture; its value is the `Media` as JSON carries it,
   `{ data: { "$bytes": "<base64>" }, mime, width?, height? }`, sent within the control API's body
   limit (64 MiB of JSON, about 48 MiB of bytes), and an answer's bytes are said by their size. A
   running **collection** (docs/bot-os.md D155) lists its **Records** (`Collection.tsx`) first in its
@@ -243,71 +240,71 @@ the server that guards them.
   set at once with its **Set**, as `/set` does in chat, above the form of the settings a fresh
   instance starts with) and its reads and actions, each called with **Read** or **Run**, its input
   in a form made from its schema, its answer under it (`NodeControls.tsx`). **A connector's login**
-  (docs/bot-os.md D116): one that logs in from its node (a Telegram one) says `needs login` on its
-  card until it has credentials, and its panel, while it runs or is stopped (D125), shows its
-  **Login** as its connector says it (`ConnectorLogin.tsx`, `GET` and `POST /plugins/<id>/login`): a
-  step's title, how-to and link, a QR code drawn from its link (`qrcode-generator`, renewed as the
-  login asks again every 2 s while under way), its fields (a secret one typed unseen, cleared once
-  sent) and its buttons (a logout asking first); once its credentials changed, **Restart now**
-  restarts the instance as Apply does. Its Docker secrets show as its fallback, not required.
-  **Widgets** (docs/bot-os.md D112): a node whose plugin declares a widget shows it as its card's
-  readout while it runs (`readout.ts`, `widget-text.ts`, D181: a caption, a big value and a line: a
-  field and the next two, a count, a list's count and first items, a table's rows counted, an amount
-  out of its total with a bar, or a countdown to a time, moving with the clock, a word in place of
-  the time as it is: `follows your play`, D138), from `GET /status`'s `widget`; every card has its
-  screen, so none is taller for it. Its node's page is gone (docs/bot-os.md D178): an old
-  `#/node/<id>` link opens the node in the editor, and what a page showed is a view's (below). A
-  table, a widget's or a view's (docs/bot-os.md D157, `TableRow.tsx`) shows a picture column as
-  thumbnails (up to 14rem, whole and in proportion, large enough to judge a picture by), each
-  opening the picture whole (a file of the node's, `GET /api/plugins/<id>/files/<name>`, or a
-  media), and a button per row for each of its row actions: one whose input the row and constants
-  fill runs at once (asking first when it says `confirm`); one with fields left opens a small form
-  of them under the row, drawn by the shared form builder, those of its `current` preselected from
-  the row, and **Run** runs it. The button is busy while it runs, its answer or refusal is said
-  under it, and the page's reads are asked again. A **view** (docs/bot-os.md D170) is a page at
-  `/v/<path>/`, the same app under that address (`App.tsx`'s `viewPathOf`; the server serves the app
-  and the API under it, `web-server.ts`'s `VIEW_ROUTE`): `ViewPage.tsx` draws the sections of the
-  view node of that path, each from its bound node, with a choice (`?s=`) where it has a selector
-  and a link to each node it shows (`#/graph/<id>`, which selects the node in the editor). A view
-  node's panel sets its **Path** (none: its id) and has **Open its view**; any node's panel lists
-  the views that show it. Its layout (docs/bot-os.md D170, phase 2;
-  [docs/views.md](../../docs/views.md)) is drawn by `src/ui/view/`: tabs (`?tab=`), grids, cards and
-  each leaf a card (`ViewPage.tsx`), stat tiles and forms (`Leaves.tsx`), a table searched, sorted
-  and paged (`DataTable.tsx`), a gallery (`Gallery.tsx`), a row's drawer, the whole screen on a
-  phone, its row in the address (`Drawer.tsx`, `?row=`), values by their format (`cells.tsx`), and
-  charts and time series drawn by Observable Plot (`Chart.tsx`, docs/bot-os.md D174, a chunk of its
-  own loaded only on a view with a chart, its series in the `--view-chart-<n>` colours). **Its
-  look** (docs/bot-os.md D175): its `theme` is written as custom properties on its root
-  (`view/theme.ts`), which the `--view-<name>` tokens of `styles.css` take, light and dark, and
-  which every view component and the shell's own controls within its body (`.view-body`) draw from;
-  a module's stylesheet is linked from the instance (`api/views/<node>/style.css`), scoped to that
-  body. Each leaf says it is loading, says when it is empty, and says its read's error in its own
-  card; only the open tab's reads are asked, and after an action those of its node. **Live**
-  (docs/bot-os.md D173, `view/live.ts`): a view hears its bound nodes' changes on one stream
-  (`GET /api/changes`, closed while its tab is hidden) and asks again, in one batch
-  (`POST /api/reads`), only the reads of the nodes changed; all of them when the tab shows again and
-  every two minutes (`SAFETY_REFRESH_MS`). A field whose schema says `options` (a read of its node
-  gives its choices, `OptionsField.tsx`) is a choice of them in any form that knows its node: a row
-  action's, or an action called from the node's panel. The map's bar heads with the instance's
-  switches: `instance on` or `off`, **Turn off** (asking first) or **Turn on**, and **Kill all**
-  (every plugin's safety stop, asking first). Select one node or several (Shift, Ctrl or Cmd with a
-  click; Shift and drag for a box) and **Kill selected** kills each: its plugin's own safety stop,
-  then stopped, kept across restarts; a stopped node's panel has **Clear stop**, a change of the
-  draft that Review lists and Apply makes (`clear-stop`, then the restart), and its forms stay
-  editable. Nodes start in columns (`layout.ts`) and can be moved. **Swimlanes** (docs/bot-os.md
-  D69): a node's panel sets its **Group** (none, one of the draft's, or **new group…**, named and
-  set), a change of the draft like any other; a draft with groups is drawn in lanes (`layout.ts`'s
-  `swimlanes`, `lanes.ts`, `LaneNode.tsx`): the same global columns, each group a tinted band with
-  its name at its top left, in the order of its first node, the ungrouped nodes in an unlabelled
-  band last, and the connectors' in and out cards outside every band, at the left and the right (a
-  connector's group is ignored, which its panel says); an ungrouped node with no input port on its
-  card (wired or not), that nothing feeds and that feeds only nodes in lanes (a person's
-  `attention`, shared by the players of several lanes, D136) is drawn under the connectors' in
-  cards, at the left. A card is its lane's child in React Flow, and stays in its lane when dragged.
-  A lane's label zooms to fit it; resting on a node dims what it does not reach, and on a lane's
-  label everything outside the lane but its edges and the connectors they reach. Its colour comes
-  from a fixed palette, by a hash of its name, the next free one when an earlier lane has it. A
-  lane's **Collapse**, at its top right, folds it into one card, a deck (docs/bot-os.md D181,
+  (docs/bot-os.md D116): one that logs in from its node (a Telegram, IRC or Claude API one) says
+  `needs login` on its card until it has credentials, and its panel, while it runs or is stopped
+  (D125), shows its **Login** as its connector says it (`ConnectorLogin.tsx`, `GET` and
+  `POST /plugins/<id>/login`): a step's title, how-to and link, a QR code drawn from its link
+  (`qrcode-generator`, renewed as the login asks again every 2 s while under way), its fields (a
+  secret one typed unseen, cleared once sent) and its buttons (a logout asking first); once its
+  credentials changed, **Restart now** restarts the instance as Apply does. Its Docker secrets show
+  as its fallback, not required. **Widgets** (docs/bot-os.md D112): a node whose plugin declares a
+  widget shows it as its card's readout while it runs (`readout.ts`, `widget-text.ts`, D181: a
+  caption, a big value and a line: a field and the next two, a count, a list's count and first
+  items, a table's rows counted, an amount out of its total with a bar, or a countdown to a time,
+  moving with the clock, a word in place of the time as it is: `follows your play`, D138), from
+  `GET /status`'s `widget`; every card has its screen, so none is taller for it. Its node's page is
+  gone (docs/bot-os.md D178): an old `#/node/<id>` link opens the node in the editor, and what a
+  page showed is a view's (below). A table, a widget's or a view's (docs/bot-os.md D157,
+  `TableRow.tsx`) shows a picture column as thumbnails (up to 14rem, whole and in proportion, large
+  enough to judge a picture by), each opening the picture whole (a file of the node's,
+  `GET /api/plugins/<id>/files/<name>`, or a media), and a button per row for each of its row
+  actions: one whose input the row and constants fill runs at once (asking first when it says
+  `confirm`); one with fields left opens a small form of them under the row, drawn by the shared
+  form builder, those of its `current` preselected from the row, and **Run** runs it. The button is
+  busy while it runs, its answer or refusal is said under it, and the page's reads are asked again.
+  A **view** (docs/bot-os.md D170) is a page at `/v/<path>/`, the same app under that address
+  (`App.tsx`'s `viewPathOf`; the server serves the app and the API under it, `web-server.ts`'s
+  `VIEW_ROUTE`): `ViewPage.tsx` draws the sections of the view node of that path, each from its
+  bound node, with a choice (`?s=`) where it has a selector and a link to each node it shows
+  (`#/graph/<id>`, which selects the node in the editor). A view node's panel sets its **Path**
+  (none: its id) and has **Open its view**; any node's panel lists the views that show it. Its
+  layout (docs/bot-os.md D170, phase 2; [docs/views.md](../../docs/views.md)) is drawn by
+  `src/ui/view/`: tabs (`?tab=`), grids, cards and each leaf a card (`ViewPage.tsx`), stat tiles and
+  forms (`Leaves.tsx`), a table searched, sorted and paged (`DataTable.tsx`), a gallery
+  (`Gallery.tsx`), a row's drawer, the whole screen on a phone, its row in the address
+  (`Drawer.tsx`, `?row=`), values by their format (`cells.tsx`), and charts and time series drawn by
+  Observable Plot (`Chart.tsx`, docs/bot-os.md D174, a chunk of its own loaded only on a view with a
+  chart, its series in the `--view-chart-<n>` colours). **Its look** (docs/bot-os.md D175): its
+  `theme` is written as custom properties on its root (`view/theme.ts`), which the `--view-<name>`
+  tokens of `styles.css` take, light and dark, and which every view component and the shell's own
+  controls within its body (`.view-body`) draw from; a module's stylesheet is linked from the
+  instance (`api/views/<node>/style.css`), scoped to that body. Each leaf says it is loading, says
+  when it is empty, and says its read's error in its own card; only the open tab's reads are asked,
+  and after an action those of its node. **Live** (docs/bot-os.md D173, `view/live.ts`): a view
+  hears its bound nodes' changes on one stream (`GET /api/changes`, closed while its tab is hidden)
+  and asks again, in one batch (`POST /api/reads`), only the reads of the nodes changed; all of them
+  when the tab shows again and every two minutes (`SAFETY_REFRESH_MS`). A field whose schema says
+  `options` (a read of its node gives its choices, `OptionsField.tsx`) is a choice of them in any
+  form that knows its node: a row action's, or an action called from the node's panel. The map's bar
+  heads with the instance's switches: `instance on` or `off`, **Turn off** (asking first) or **Turn
+  on**, and **Kill all** (every plugin's safety stop, asking first). Select one node or several
+  (Shift, Ctrl or Cmd with a click; Shift and drag for a box) and **Kill selected** kills each: its
+  plugin's own safety stop, then stopped, kept across restarts; a stopped node's panel has **Clear
+  stop**, a change of the draft that Review lists and Apply makes (`clear-stop`, then the restart),
+  and its forms stay editable. Nodes start in columns (`layout.ts`) and can be moved. **Swimlanes**
+  (docs/bot-os.md D69): a node's panel sets its **Group** (none, one of the draft's, or **new
+  group…**, named and set), a change of the draft like any other; a draft with groups is drawn in
+  lanes (`layout.ts`'s `swimlanes`, `lanes.ts`, `LaneNode.tsx`): the same global columns, each group
+  a tinted band with its name at its top left, in the order of its first node, the ungrouped nodes
+  in an unlabelled band last, and the connectors' in and out cards outside every band, at the left
+  and the right (a connector's group is ignored, which its panel says); an ungrouped node with no
+  input port on its card (wired or not), that nothing feeds and that feeds only nodes in lanes (a
+  person's `attention`, shared by the players of several lanes, D136) is drawn under the connectors'
+  in cards, at the left. A card is its lane's child in React Flow, and stays in its lane when
+  dragged. A lane's label zooms to fit it; resting on a node dims what it does not reach, and on a
+  lane's label everything outside the lane but its edges and the connectors they reach. Its colour
+  comes from a fixed palette, by a hash of its name, the next free one when an earlier lane has it.
+  A lane's **Collapse**, at its top right, folds it into one card, a deck (docs/bot-os.md D181,
   `deck.ts`, `DeckNode.tsx`; kept in the browser's storage): its name and size, the worst it holds
   as a corner badge, its health bar, the edges that cross it as one port per port type and colour
   with how many, its systems (its connected parts), and three lists, what needs the owner, what

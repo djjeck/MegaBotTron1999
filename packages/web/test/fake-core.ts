@@ -1,7 +1,7 @@
 /**
  * A fake of the core's control API for the graph editor's tests (`test/fake-api.ts` underneath):
  * the saved graph file, a check that refuses what `refuse` says and warns of what `warn` says (and
- * prints the draft: its node ids, a line each), a save, the instances kept, the secrets' names, and a restart, after
+ * prints the draft: its node ids, a line each), a save, the instances kept, and a restart, after
  * which a new process answers, the session kept. Synthetic: made-up plugins (`test/graph-view.ts`).
  */
 import {
@@ -61,7 +61,6 @@ export function fakeCore(
     'GET /drift': [200, DRIFT],
     'GET /available': [200, o.available ?? AVAILABLE],
     'GET /instances': () => [200, instances],
-    'GET /secrets': [200, { names: ['chat_password', 'token_a', 'token_b'] }],
     'GET /graph/file': () => [
       200,
       core.file === undefined

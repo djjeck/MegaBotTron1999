@@ -7,11 +7,14 @@ import {
   VirtualClock,
 } from '@megabottron1999/core';
 import { secretsWith } from '@megabottron1999/core/test/secrets.ts';
+import fs from 'node:fs';
 import type http from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { type IrcClientOptions } from '#src/transport/irc-client.ts';
 import { type ChannelLine, type TransportEvents } from '#src/transport/transport.ts';
-import { IRC_CONFIG, IRC_OPTIONS, IRC_SECRETS } from '#test/irc.ts';
+import { IRC_CONFIG, IRC_OPTIONS, loggedIn, ZNC_PASSWORD } from '#test/irc.ts';
 import { readWarnings } from '#test/monitors.ts';
 import { transportOver } from '#test/transport.ts';
 import { healthServer, IrcConnector, ircPlugin } from './irc.ts';
@@ -158,7 +161,7 @@ describe('the irc plugin in the core', () => {
     const core = new Core({
       clock: new VirtualClock(),
       config: { irc: { ...IRC_CONFIG, unansweredAtBy: { '/inventory': 3 } } },
-      secrets: secretsWith(IRC_SECRETS),
+      dataDir: loggedIn(),
     });
     core.register(
       ircPlugin({
@@ -178,7 +181,7 @@ describe('the irc plugin in the core', () => {
     expect(calls).toEqual(['start']);
     expect(given[0]).toMatchObject({
       host: 'znc',
-      password: 'secret-znc-password',
+      password: ZNC_PASSWORD,
       channel: '#lobby',
     });
     expect(Object.keys(got as object).sort()).toEqual([
@@ -219,7 +222,7 @@ describe('the irc plugin in the core', () => {
     const core = new Core({
       clock: new VirtualClock(),
       config: { irc: { ...IRC_CONFIG, port: 0, channel: 'lobby' } },
-      secrets: secretsWith(IRC_SECRETS),
+      dataDir: loggedIn(),
     });
     core.register(ircPlugin({ nick: 'alice' }));
     await expect(core.start()).rejects.toThrow(
@@ -238,7 +241,7 @@ describe('the irc plugin in the core', () => {
   it('runs on its node’s account, from its config alone', async () => {
     const core = new Core({
       clock: new VirtualClock(),
-      secrets: secretsWith(IRC_SECRETS),
+      dataDir: loggedIn('net'),
       graph: {
         version: 2,
         nodes: [{ id: 'net', plugin: 'irc', account: 'irc:bob', config: IRC_CONFIG }],
@@ -258,7 +261,7 @@ describe('the irc plugin in the core', () => {
     const core = new Core({
       clock: new VirtualClock(),
       config: { irc: IRC_CONFIG },
-      secrets: secretsWith(IRC_SECRETS),
+      dataDir: loggedIn(),
     });
     core.register(ircPlugin({ nick: 'alice' }));
     core.load();
@@ -312,23 +315,52 @@ describe('transportOver', () => {
   });
 });
 
-describe('the irc plugin’s secret', () => {
-  it('fails the start when the ZNC password is not provided, naming it', async () => {
-    const core = new Core({
+describe('the irc plugin’s login (D189)', () => {
+  it('runs needing a login without a password, takes one checked with ZNC, and connects on it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'irc-'));
+    onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const checked: IrcClientOptions[] = [];
+    const given: IrcClientOptions[] = [];
+    const plugin = () =>
+      ircPlugin({
+        nick: 'alice',
+        client: (options) => (given.push(options), { start() {}, stop() {}, say: () => true }),
+        check: (options) => (checked.push(options), Promise.resolve()),
+      });
+    // A znc_password Docker secret of the releases before is not read.
+    const first = new Core({
       clock: new VirtualClock(),
       config: { irc: IRC_CONFIG },
-      secrets: secretsWith({}),
+      dataDir: dir,
+      secrets: secretsWith({ znc_password: 'an-old-docker-secret' }),
     });
-    core.register(ircPlugin({ nick: 'alice' }));
-    await expect(core.start()).rejects.toThrow(
-      /^plugin irc: the secret znc_password is not provided \(.*\/znc_password\)$/u
-    );
-    const none = new Core({ clock: new VirtualClock(), config: { irc: IRC_CONFIG } });
-    none.register(ircPlugin({ nick: 'alice' }));
-    expect(() => none.load()).toThrow('(no secrets/znc_password)');
+    first.register(plugin());
+    await first.start();
+    expect(first.connector('irc')?.status()).toMatchObject({ phase: 'needs login' });
+    expect(given).toEqual([]);
+    expect(first.controls.login('irc')).toMatchObject({
+      value: { status: 'needed', as: 'alice/ExampleNet' },
+    });
+    expect(
+      await first.controls.loginAct('irc', 'password', { password: ZNC_PASSWORD })
+    ).toMatchObject({ value: { status: 'done', restart: true } });
+    expect(checked[0]).toMatchObject({ host: 'znc', zncUser: 'alice', password: ZNC_PASSWORD });
+    await first.stop();
+    // Kept, it is what the next start connects with.
+    const second = new Core({
+      clock: new VirtualClock(),
+      config: { irc: IRC_CONFIG },
+      dataDir: dir,
+    });
+    second.register(plugin());
+    await second.start();
+    expect(given[0]).toMatchObject({ password: ZNC_PASSWORD, channel: '#lobby' });
+    expect(second.controls.login('irc')).toMatchObject({
+      value: { status: 'done', source: 'store' },
+    });
+    await second.stop();
   });
 });
-
 describe('healthServer', () => {
   let server: http.Server | undefined;
   afterEach(() => new Promise<void>((r) => (server ? server.close(() => r()) : r())));
@@ -356,7 +388,7 @@ describe('the irc plugin’s records and health', () => {
     const core = new Core({
       clock: new VirtualClock(),
       config: { irc: { ...IRC_CONFIG, healthPort: 0 } },
-      secrets: secretsWith(IRC_SECRETS),
+      dataDir: loggedIn(),
       record: (r) => records.push(r as BusEvent),
       print: (l) => lines.push(l),
       validateEvents: true,

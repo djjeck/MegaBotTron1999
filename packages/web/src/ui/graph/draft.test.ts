@@ -227,8 +227,6 @@ describe('the draft', () => {
         },
       },
       interface: { reads: [], actions: [], commands: [] },
-      secrets: [],
-      configSecrets: [],
       events: [],
     };
     expect(
@@ -261,8 +259,6 @@ describe('the draft', () => {
       inputs: {},
       outputs: {},
       interface: { reads: [], actions: [], commands: [] },
-      secrets: [],
-      configSecrets: [],
       events: [],
       ...more,
     });
@@ -573,8 +569,6 @@ describe('an edge dropped on a node whose inputs its config declares (D80)', () 
       events: { type: 'events', namespace: 'watch', label: 'events of watch', optional: false },
     },
     interface: { reads: [], actions: [], commands: [] },
-    secrets: [],
-    configSecrets: [],
     events: [],
     configInputs: { key: 'inputs', types: ['events', 'interface'] },
   };
@@ -840,8 +834,6 @@ describe('a node added, wired both ways (D135, D182)', () => {
     inputs,
     outputs,
     interface: { reads: [], actions: [], commands: [] },
-    secrets: [],
-    configSecrets: [],
     events: [],
   });
   const face = (plugin: string, members: string[]): PortView =>
@@ -1003,8 +995,6 @@ describe('a commands edge (D109)', () => {
       inputs: {},
       outputs: { commands: { type: 'commands', label: 'commands of telegram', optional: false } },
       interface: { reads: [], actions: [], commands: [] },
-      secrets: [],
-      configSecrets: [],
       events: [],
       configChats: [{ key: 'owner', kinds: ['private'], owner: true }],
     };

@@ -71,10 +71,10 @@ Address every error before marking a sub-task complete.
   React DOM, React Flow, Vite, Monaco, qrcode-generator) are `@megabottron1999/web`'s own
   `devDependencies`, so that the image's build stage installs them alone; the test and type tools
   stay at the root.
-- **Secrets** are Docker secrets (files under `/run/secrets`, `packages/core/src/secrets.ts`), never
-  environment variables, and go only to the connector plugin that declares them; a connector that
-  logs in from its node keeps its credentials in its own store instead, never in secrets, sealed at
-  rest under `bot_os_key` through `ctx.secrets.store` (bot-os.md D116, D118, D123).
+- **Secrets:** the shell's own are Docker secrets (files under `/run/secrets`,
+  `packages/core/src/secrets.ts`), never environment variables. No plugin receives one: a connector
+  logs in from its node and keeps its credentials in its own store, sealed at rest under
+  `bot_os_key` through `ctx.secrets.store` (bot-os.md D116, D118, D123, D189).
 - **People** are referred to as they/them.
 
 ## Conventions

@@ -1,8 +1,10 @@
 /**
  * The `irc` connector plugin (docs/bot-os-api.md §4.5): one IRC account through a ZNC bouncer,
- * on packages/connectors/src/transport/irc-client.ts. It holds the ZNC login (P9): other
- * plugins get a handle, which reads the channel and tells the status, and the sends go through the
- * account's outbox, which keeps to the account's limits.
+ * on packages/connectors/src/transport/irc-client.ts. It holds the ZNC login (P9), from its node's
+ * panel (`irc-login.ts`, bot-os.md D189: the ZNC user's password, checked with ZNC and kept in its
+ * sealed store; no Docker secret), and runs needing a login without it. Other plugins get a handle,
+ * which reads the channel and tells the status, and the sends go through the account's outbox, which
+ * keeps to the account's limits.
  *
  * It opens one connection per account, and a second `start` opens nothing: many networks
  * kill extra connections from one host (their clone limits), and ZNC already holds the account's own.
@@ -22,6 +24,7 @@ import {
   definePlugin,
   htmlToPlain,
   type Limits,
+  LoginNeeded,
   type Plugin,
   type Surface,
   type SurfaceQuery,
@@ -31,16 +34,15 @@ import {
 } from '@megabottron1999/core';
 import http from 'node:http';
 import { z } from 'zod';
-import { IrcClient, type IrcClientOptions } from '#src/transport/irc-client.ts';
+import { checkZncLogin, IrcClient, type IrcClientOptions } from '#src/transport/irc-client.ts';
 import {
   type Transport,
   type TransportEvents,
   type TransportStatus,
 } from '#src/transport/transport.ts';
+import { ZncLogin } from './irc-login.ts';
 
 export const IRC = 'irc';
-/** The Docker secret of the ZNC login's password. */
-export const ZNC_PASSWORD = 'znc_password';
 
 /** IRC's own steps, as the connector's states. */
 const STATES: Record<TransportStatus, ConnectorStatus['state']> = {
@@ -165,7 +167,10 @@ export const ircConfig = z.object({
   host: z.string().min(1).describe('The ZNC bouncer’s host name'),
   port: z.number().int().min(1).max(65_535).describe('The ZNC bouncer’s port'),
   tls: z.boolean().describe('Whether the connection to ZNC is over TLS'),
-  zncUser: z.string().min(1).describe('The ZNC user it logs in as (its password is a secret)'),
+  zncUser: z
+    .string()
+    .min(1)
+    .describe('The ZNC user it logs in as (its password is typed in its login, above)'),
   zncNetwork: z.string().min(1).describe('The network of that ZNC user to join'),
   nick: z.string().min(1).describe('Its nick on the network'),
   channel: z
@@ -193,13 +198,16 @@ export type IrcConfig = z.infer<typeof ircConfig>;
 
 /**
  * The `irc` plugin: it makes its connector at `create`, from its configuration alone, as the core
- * checked it, on its node's account (`irc:<nick>`; `irc:irc` until a node names one). `nick` only
- * names the manifest's placeholder account, and `client` makes the IRC client (tests pass a fake).
+ * checked it, on its node's account (`irc:<nick>`; `irc:irc` until a node names one), with the ZNC
+ * password its login kept; without one, as a connector that needs a login. `nick` only names the
+ * manifest's placeholder account, `client` makes the IRC client and `check` checks a password
+ * with ZNC (tests pass fakes).
  */
 export function ircPlugin(
   o: {
     nick?: string;
     client?: (options: IrcClientOptions, events: TransportEvents) => Transport;
+    check?: (options: IrcClientOptions) => Promise<void>;
   } = {}
 ): Plugin {
   return definePlugin({
@@ -211,8 +219,8 @@ export function ircPlugin(
       config: ircConfig,
       // Its one channel (D89).
       monitors: { config: 'channel' },
-      // The ZNC login's password (P9): the plugin alone receives it.
-      secrets: [ZNC_PASSWORD],
+      // Its ZNC password from its node's panel, kept in its sealed store (D189).
+      login: true,
       games: { registers: [IRC] },
       events: {
         [LINE_EVENT]: z.object({ nick: z.string(), text: z.string(), playback: z.boolean() }),
@@ -221,6 +229,9 @@ export function ircPlugin(
     },
     create: (ctx) => {
       const c = ctx.config as IrcConfig;
+      // Its password, sealed at rest under bot_os_key (D123, D189).
+      const kept = ctx.secrets?.store ?? ctx.store;
+      const password = ZncLogin.password(kept);
       const options: IrcClientOptions & { limits: Limits; account?: string } = {
         ...(ctx.account === undefined ? {} : { account: ctx.account }),
         host: c.host,
@@ -228,7 +239,7 @@ export function ircPlugin(
         tls: c.tls,
         zncUser: c.zncUser,
         zncNetwork: c.zncNetwork,
-        password: ctx.secrets?.get(ZNC_PASSWORD) ?? '',
+        password: password ?? '',
         nick: c.nick,
         channel: c.channel,
         limits: {
@@ -239,6 +250,18 @@ export function ircPlugin(
           ...(c.unansweredAtBy === undefined ? {} : { unansweredAtBy: c.unansweredAtBy }),
         },
       };
+      const check = o.check ?? checkZncLogin;
+      const login = new ZncLogin({
+        store: kept,
+        clock: ctx.clock,
+        as: `${c.zncUser}/${c.zncNetwork}`,
+        server: `${c.host}:${c.port}`,
+        check: (p) => check({ ...options, password: p }),
+        remember: (value) => ctx.secrets?.remember(value),
+        log: (line) => ctx.log.info(line),
+      });
+      if (password === undefined)
+        return { connector: new LoginNeeded(ctx.account ?? `irc:${c.nick}`, 'irc'), login };
       const make = o.client;
       const connector = new IrcConnector(
         options,
@@ -264,6 +287,7 @@ export function ircPlugin(
       let server: http.Server | undefined;
       return {
         connector,
+        login,
         start: () => {
           if (c.healthPort !== undefined)
             server = healthServer(() => ({ ...health })).listen(c.healthPort);

@@ -16,8 +16,7 @@
  * (`OptionsField.tsx`).
  *
  * Editable when given `onChange` (the editor's draft, D55): a field emptied (once left) is taken
- * away, so that its default holds; a key of `secretKeys` (a connector's `configSecrets`, bot-os-api.md §4.9) is a
- * choice of the secrets' names, never a value; `errors` are the check's, by key. Read-only without
+ * away, so that its default holds; `errors` are the check's, by key. Read-only without
  * it (an action's input). A key of `custom` is drawn by its own control (a chat, picked in the chat
  * picker, D96). Nothing here depends on the node's state, so a stopped node's form is as any other's
  * (D44).
@@ -93,8 +92,6 @@ function Choices(props: {
 /** What a form needs to be edited, passed down to its nested groups. */
 interface Editing {
   onChange: (value: Record<string, unknown>) => void;
-  secretKeys: readonly string[];
-  secretNames: readonly string[];
   errors: Record<string, string[]>;
   custom: Readonly<Record<string, CustomControl>>;
 }
@@ -347,24 +344,7 @@ function Field(props: {
     );
   else if (enumOf !== undefined && labels !== undefined)
     control = <Choices name={name} values={enumOf} labels={labels} value={value} set={set} />;
-  else if (editing?.secretKeys.includes(name) === true && set !== undefined) {
-    const names = [...editing.secretNames];
-    if (typeof props.value === 'string' && !names.includes(props.value)) names.push(props.value);
-    control = (
-      <select
-        aria-label={name}
-        value={typeof props.value === 'string' ? props.value : ''}
-        onChange={(e) => set(e.target.value === '' ? undefined : e.target.value)}
-      >
-        <option value="">(no secret)</option>
-        {names.map((n) => (
-          <option key={n} value={n}>
-            {n}
-          </option>
-        ))}
-      </select>
-    );
-  } else if (enumOf !== undefined)
+  else if (enumOf !== undefined)
     control = (
       <select
         aria-label={name}
@@ -462,8 +442,6 @@ export function SchemaForm(props: {
   schema: JsonSchema;
   value?: Record<string, unknown> | undefined;
   onChange?: (value: Record<string, unknown>) => void;
-  secretKeys?: readonly string[];
-  secretNames?: readonly string[];
   errors?: Record<string, string[]>;
   custom?: Readonly<Record<string, CustomControl>>;
   /** Keys drawn last, folded under "Tuning": fields a first setup leaves at their defaults. */
@@ -494,8 +472,6 @@ export function SchemaForm(props: {
       ? undefined
       : {
           onChange,
-          secretKeys: props.secretKeys ?? [],
-          secretNames: props.secretNames ?? [],
           errors: props.errors ?? {},
           custom: props.custom ?? {},
         };

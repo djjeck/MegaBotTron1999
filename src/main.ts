@@ -212,13 +212,6 @@ const controlApi = controlHandler({
   graph: () => secrets.redactDeep(core.hideSensitive(core.graph())),
   records: (from, to) => events.recordsSince(from, to),
   available: () => core.available(),
-  // The names of the Docker secrets a connector's config may name, never their values; the UI's
-  // password and the key of the stored secrets are the shell's own.
-  // A Git server's token, named on the Modules page, is not a connector's either.
-  secrets: () => {
-    const servers = new Set(gitHosts.secrets());
-    return secrets.names().filter((n) => !shellSecrets.has(n) && !servers.has(n));
-  },
   instances: () => core.instances(),
   graphFile: graphFileControls(graphFile, core, (v) => secrets.redactDeep(v)),
   restart: () => void end('restart'),

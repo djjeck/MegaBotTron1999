@@ -16,8 +16,6 @@ describe('parseManifest', () => {
       games: { registers: [] },
       events: {},
       answers: [],
-      secrets: [],
-      configSecrets: [],
       configSensitive: [],
       login: false,
       model: false,
@@ -151,7 +149,6 @@ describe('parseManifest', () => {
       ...base,
       kinds: ['connector', 'parser'],
       account: 'irc:alice',
-      secrets: ['znc_password'],
       requires: ['other'],
       games: { registers: ['dice'], consumes: ['dice'] },
       events: { 'dice.message': z.object({ text: z.string() }) },
@@ -403,17 +400,13 @@ describe('parseManifest', () => {
     ).toThrow('expected a regular expression');
   });
 
-  it('keeps secrets for connectors, and accounts too', () => {
-    expect(() => parseManifest({ ...base, secrets: ['token'] })).toThrow(
-      /secrets: only a connector may hold secrets/u
-    );
+  it('keeps accounts for connectors', () => {
     expect(() => parseManifest({ ...base, kinds: ['connector'] })).toThrow(
       /account: a connector names its account/u
     );
     expect(() => parseManifest({ ...base, account: 'irc:alice' })).toThrow(
       /account: only a connector has an account/u
     );
-    expect(() => parseManifest({ ...base, secrets: ['Bad-Name'] })).toThrow(/Docker secret name/u);
   });
 
   it('marks a model connector (D117), and only a connector', () => {

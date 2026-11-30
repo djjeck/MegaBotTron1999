@@ -1,6 +1,6 @@
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type ChannelLine, IrcClient, type IrcClientOptions } from './irc-client.ts';
+import { type ChannelLine, checkZncLogin, IrcClient, type IrcClientOptions } from './irc-client.ts';
 
 /** A fake ZNC on a local port: records what the client sends, and lets the test answer. */
 class FakeZnc {
@@ -186,5 +186,50 @@ describe('IrcClient', () => {
     client.start();
     await new Promise((r) => setTimeout(r, 50));
     expect(details.some((d) => d !== undefined)).toBe(true);
+  });
+});
+
+describe('checkZncLogin (D189)', () => {
+  it('resolves at ZNC’s welcome, having sent the password and joined nothing, then quits', async () => {
+    znc = new FakeZnc();
+    const port = await znc.listen();
+    const checked = checkZncLogin(options(port, Date.now));
+    await znc.sent(/^USER /u);
+    znc.send(':irc.znc.in 001 alice :Welcome to ZNC');
+    await checked;
+    await znc.sent(/^QUIT /u);
+    expect(znc.received).toEqual([
+      'PASS alice@bot/examplenet:secret',
+      'NICK alice',
+      'USER alice 0 * alice',
+      'QUIT checked',
+    ]);
+  });
+
+  it('rejects with ZNC’s word for a wrong password, or for an error', async () => {
+    znc = new FakeZnc();
+    const port = await znc.listen();
+    const wrong = checkZncLogin(options(port, Date.now));
+    await znc.sent(/^USER /u);
+    znc.send(':irc.znc.in 464 alice :Invalid Password');
+    await expect(wrong).rejects.toThrow('Invalid Password');
+    await znc.close();
+    znc = new FakeZnc();
+    const other = await znc.listen();
+    const closing = checkZncLogin(options(other, Date.now));
+    await znc.sent(/^USER /u);
+    znc.send('ERROR :Closing link');
+    await expect(closing).rejects.toThrow('Closing link');
+  });
+
+  it('rejects when ZNC closes first, or cannot be reached', async () => {
+    znc = new FakeZnc();
+    const port = await znc.listen();
+    const closed = checkZncLogin(options(port, Date.now));
+    await znc.sent(/^USER /u);
+    znc.socket?.end();
+    await expect(closed).rejects.toThrow('ZNC closed the connection');
+    await znc.close();
+    await expect(checkZncLogin(options(port, Date.now))).rejects.toThrow();
   });
 });

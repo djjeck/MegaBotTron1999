@@ -347,13 +347,10 @@ export interface PluginView {
   inputs: Record<string, PortView>;
   outputs: Record<string, PortView>;
   interface: { reads: MemberView[]; actions: MemberView[]; commands: MemberView[] };
-  /** The Docker secrets it declares, and the keys of its config that name one (§4.9). */
-  secrets: string[];
   /** It logs in from its node (D116, D118): its credentials in its store. */
   login?: boolean;
   /** A connector to a model, which bills by the call (D117): its node is marked with a coin. */
   model?: boolean;
-  configSecrets: string[];
   /** The keys of its config whose values are never shown back (D124): written, said set or not. */
   configSensitive?: string[];
   /** The event types it registers (§4.4). */
@@ -590,8 +587,6 @@ export function describePlugin(
         owner: c.owner,
       })),
     },
-    secrets: [...m.secrets],
-    configSecrets: [...m.configSecrets],
     ...(m.configSensitive.length === 0 ? {} : { configSensitive: [...m.configSensitive] }),
     ...(m.login ? { login: true } : {}),
     ...(m.model ? { model: true } : {}),

@@ -54,10 +54,8 @@ instance does not start.
 | `uses`            | Shorthand (§2.1): the other plugins' interfaces it calls, by id and member (`{ dice: ['state.game'] }`): reviewed with both (P6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `config`          | A zod object: what is set at deploy. The core validates it at load; a bad value names the plugin and the key. Every default is in the schema, per field (`.default()`, nested ones included), never merged in code after parsing, and each field says what it is (`.describe()`): the editor shows both. Two more keys, through `.meta()`, shape its form (bot-os.md D127): `choices: { value: 'label' }` on an enum draws it as radio buttons by those labels, and `shownWhen: { key: value }` on a field shows it only while a sibling key has that value (its default counted), the field taken away when a change makes it not apply                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `settings`        | A zod object: what the owner changes at runtime, each key with its default and its help (`.describe()`). Kept in the plugin's store, offered to every control surface (P11)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `secrets`         | The secrets it needs, by name (`znc_password`). Only a `connector` may declare any (P9); the manifest of any other kind that does is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `configSecrets`   | The keys of its `config` whose values name a secret (§4.9): a connector run as several nodes, each with a credential its node's config names. Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `configSensitive` | The keys of its `config` whose values are sensitive (§4.9, bot-os.md D124): sealed in the graph's file and its history under `bot_os_key`, opened for the running node only, never shown back by any view of the graph; the editor writes them and says whether they are set. Any kind of plugin                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `login`           | A connector that logs in from its node (§4.5, bot-os.md D116, D118): its instance offers a `login` and keeps the credentials in its store, never in Docker secrets; the secrets it declares, if any, are required as any connector's. Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `login`           | A connector that logs in from its node (§4.5, bot-os.md D116, D118): its instance offers a `login` and keeps the credentials in its store, never in Docker secrets, which no plugin receives (D189). Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `model`           | A connector to a model that bills by the call (§4.5, bot-os.md D117): the editor marks its node with a coin (bot-os.md D180), and it logs each call with its cost. Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `chat`            | Whether a connector's account has a chat (§2.1, bot-os.md D148): by default `true`, its node a chat-in output and a chat-out input, both `chat`; `false` for a service connector (an API's account, as `anthropic`), which has neither and offers its interface alone, and serves no chat commands and monitors no chat. Only a `connector` says `false`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `monitors`        | Optional, a connector's: which chats its node monitors, so that the check warns of a chat-in edge reading one it does not (§2.3, bot-os.md D89): `'all'`, every chat it hears; or `{ config: key }`, the key of its `config` holding the chat (a string) or the chats (a list), unset meaning every chat; chats compare without case. Undeclared: unknown, and nothing is warned of. `{ config: key, aliases: true }`: a chat may go by several names (an id, a `@username`, bot-os.md D90), which its running connector tells (`chatNames`, §4.5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -1201,13 +1199,12 @@ interface PluginContext<Config, Settings> {
 
 A plugin's safety stop is `ctx.stop(reason)`; how it sends, its outbox handle's `mode()` (§4.6).
 
-A connector's context also has `secrets.get(name)`, for the secrets it declared or its config names
-(§4.9), `secrets.has(name)`, whether one it declared is provided, `secrets.remember(value)`, a value
-it holds marked secret (bot-os.md D116), `secrets.store`, its store's documents sealed at rest for
-the credentials it keeps (§4.9, bot-os.md D123), `secrets.shared`, a store sealed the same way that
-every node of its plugin shares (§4.9, D185), `account`, its node's account (§4.5), on which it
-makes its connector, and `readers()`, what each chat-in edge leaving its node reads
-(`{ reads, senders? }`, §2.1), as the graph says, of the nodes that read now: about to start,
+A connector's context also has `secrets.remember(value)`, a value it holds marked secret (no Docker
+secret reaches it, §4.9, bot-os.md D189) (bot-os.md D116), `secrets.store`, its store's documents
+sealed at rest for the credentials it keeps (§4.9, bot-os.md D123), `secrets.shared`, a store sealed
+the same way that every node of its plugin shares (§4.9, D185), `account`, its node's account
+(§4.5), on which it makes its connector, and `readers()`, what each chat-in edge leaving its node
+reads (`{ reads, senders? }`, §2.1), as the graph says, of the nodes that read now: about to start,
 starting or running, not disabled, stopped, inactive or failed (bot-os.md D66). Asked again, it says
 what holds then: the chats a catch-up fetches (§4.5).
 
@@ -2133,28 +2130,25 @@ the core's (§4.11).
 
 ### 4.9 Secrets
 
-Secrets come in as Docker secrets, files under `/run/secrets` (P9), are given only to the connectors
-that declared them, and are redacted (`[redacted]`) from every log line, record and error that
-passes through the core.
+Docker secrets, files under `/run/secrets` (P9), are the shell's own: `bot_os_key`, which seals what
+is kept at rest, `web_ui_password` (§4.11), and `github_token` and the tokens of the self-hosted Git
+servers (§7.4). No plugin receives one (bot-os.md D189): a connector's credentials come from its
+login in its node's panel (§4.5), kept in its sealed store. Every secret value is redacted
+(`[redacted]`) from every log line, record and error that passes through the core.
 
 As built (`packages/core/src/secrets.ts`): `Secrets` reads each file once (its trailing newline
 dropped) and remembers every value read, for `redact` and `redactDeep` (values under 6 characters,
 or only digits, are not redacted, to spare ordinary text); the core passes what it prints, records
 and tells, and a failed plugin's reason, through them, and the entry point its `console` and its
-event log. A connector's `ctx.secrets.get(name)` gives only the secrets its manifest declares, and
-those its node's config names in a key of its manifest's `configSecrets` (a connector run as several
-nodes, each with its own credential: `{ "token": "bot_token_b" }`; `secrets.names()` lists the names
-provided, never their values, for the editor's choice); the editor's node panel lists a connector's
-secrets (those it declares and those its config names), each by name, whether it is provided (from
-those names), and where it comes from, a Docker secret, never its value; no other kind of plugin has
-`ctx.secrets`; a secret declared or named and not provided, or a value that is no secret's name,
-fails the load (and the graph's check), naming it and its file, a connector that logs in from its
-node (`login`, §4.5) included. `secrets.remember(value)` marks a value the connector holds as
-secret, to be redacted as the Docker secrets are: a credential it keeps in its store, a value typed
-in its login. `core.secretStore` keeps the core's own secrets (a login done later through the UI),
-each in `/data/core/secrets/<name>.json` of mode 600: AES-256-GCM with a random IV and the secret's
-name as additional data, under a key derived (HKDF-SHA256) from the `bot_os_key` Docker secret;
-without that secret it stores nothing.
+event log. A connector's `ctx.secrets` holds no Docker secret: `secrets.remember(value)` marks a
+value the connector holds as secret, to be redacted as the Docker secrets are (a credential it keeps
+in its store, a value typed in its login), and `secrets.store` and `secrets.shared` are its sealed
+stores, below; no other kind of plugin has `ctx.secrets`. A manifest no longer declares secrets, nor
+config keys that name one (the `secrets` and `configSecrets` of the releases before 0.1.91), and the
+editor lists none. `core.secretStore` keeps the core's own secrets (a login done later through the
+UI), each in `/data/core/secrets/<name>.json` of mode 600: AES-256-GCM with a random IV and the
+secret's name as additional data, under a key derived (HKDF-SHA256) from the `bot_os_key` Docker
+secret; without that secret it stores nothing.
 
 **Credentials sealed at rest** (bot-os.md D123, `Sealer`, `SealedStore`): a connector keeps what a
 login gives it through `ctx.secrets.store`, a view of its own store whose documents are written
@@ -2405,12 +2399,9 @@ now, 400 for a body that is no answer); `GET /instances` (§2.2); `GET /graph/fi
 `POST /graph/history/<id>/rollback`, `POST /graph/rollback` and `POST /restart` (§2.3);
 `GET /available`, `GET /modules`, `POST /modules`, `POST /modules/plan`, `POST /modules/link` (or
 `POST /modules/github`), `POST /modules/updates`, `GET /modules/hosts`, `POST /modules/hosts`,
-`DELETE /modules/hosts/<host>`, `POST /modules/<id>/rollback` and `DELETE /modules/<id>` (§7.4);
-`GET /secrets`, the names of the Docker secrets provided, never their values, for a connector's
-config to name (§4.9; the wiring leaves out `web_ui_password`, `bot_os_key` and `github_token`, the
-shell's own, and the secrets named for a self-hosted Git server's token, §7.4). Ids and names in a
-path may be URL-encoded. The control API is the owner's alone: no agent is ever given it (P11), so
-no agent installs a module (P1).
+`DELETE /modules/hosts/<host>`, `POST /modules/<id>/rollback` and `DELETE /modules/<id>` (§7.4); Ids
+and names in a path may be URL-encoded. The control API is the owner's alone: no agent is ever given
+it (P11), so no agent installs a module (P1).
 
 **The health endpoint** (`packages/core/src/health.ts`), for a container's healthcheck, apart from
 the control API: on `HEALTH_PORT` (every interface; off unless set, and the image sets 8080; an irc
@@ -2495,37 +2486,36 @@ changes nothing. A field's description is its help. A connector's fields that ev
 (`commandIntervalS`, `unansweredAt`, `unansweredAtBy`, `liveGraceS`) are drawn last, folded under
 **Tuning** (bot-os.md D122); a connector that logs in says, above its config while it is not logged
 in, to log in first, its chats being picked from those it sees once connected. A node selected shows
-its forms, editable, a key of `configSecrets` as a choice of `GET /secrets`, a list of strings or
-numbers as rows of plain fields (add, remove; an empty row written nowhere), a record of plain
-values as rows of a key and a value (its type picked where the schema allows several), **a player's
-commands as a checklist** (bot-os.md D137, D141, `configPlays`, `PlaysField.tsx`): a row per command
-of the readiness state its `state` edge binds (its `botCommands`, in its order), with a box (played
-or not; by default every command but an interactive one, and the config left unset while they stay
-so), a sentence saying what the player will do with it, composed from its mechanics and its policy
-(`plays.ts`: "a turn: played whenever the bot's rest is over", "played if /play is cooling down;
-ends its cool-down", "activated by “A chest appears!”, for 30 minutes: played while active", "played
-whenever ready, then cooling down for 24 hours", "needs you to answer: not played by default"), and,
-when played, its policy to pick: whenever ready, or if another command is cooling down; and its
-forms (bot-os.md D139, D140), one row per command whatever its aliases: each of its names (its own,
-then its `aliases`) bare (`/play`, which every bot in the group that declares it takes), then, where
-its edge sends to a group, each of them addressed to its bot in the same order (`/play@QuestBot`,
-its state's `botUsername`), each with its tick, all ticked by default (the entry's `forms` unset),
-the last one ticked kept, an unticked one never sent; a single form is not listed, and in its bot's
-private chat no addressed form is (but one its entry allows already). The sentence says how the form
-is chosen ("sent as the form that plays the most ready turns at once"; "sent as /play@QuestBot,
-which only @QuestBot takes"; "sent as /play, which every bot in the group that declares it takes"),
-with a note of what bare means in a group. Without a state edge, or a state that declares none, the
-list is typed as JSON, as it can be under **Edit as JSON**; and its chat-out edge follows it: each
-change of the draft sets that edge's `commands` to the forms it may send, in order, which its panel
-shows rather than a list of its own. JSON only for what these do not draw, and what each of its
-outputs carries, not its type, which the graph draws (bot-os.md D71): an events output, the event
-types its plugin registers in that namespace (`types` of its port in `GET /available`), each with
-its schema's description (§4.4) and its payload's JSON Schema (`schema`); a chat-out output that
-declares its commands, each with its spacing (bot-os.md D74); an interface output, its members'
-names, folded, opening on each one's signature (from its schemas:
-`actions.sent({ chat: string, id?: string, t: number })`, `state.bot() → string`) and help; another
-output, its port in words. An events edge, and the events input of the node it enters, show what it
-carries (#3): each event type with its payload's fields by dotted path and type
+its forms, editable, a list of strings or numbers as rows of plain fields (add, remove; an empty row
+written nowhere), a record of plain values as rows of a key and a value (its type picked where the
+schema allows several), **a player's commands as a checklist** (bot-os.md D137, D141, `configPlays`,
+`PlaysField.tsx`): a row per command of the readiness state its `state` edge binds (its
+`botCommands`, in its order), with a box (played or not; by default every command but an interactive
+one, and the config left unset while they stay so), a sentence saying what the player will do with
+it, composed from its mechanics and its policy (`plays.ts`: "a turn: played whenever the bot's rest
+is over", "played if /play is cooling down; ends its cool-down", "activated by “A chest appears!”,
+for 30 minutes: played while active", "played whenever ready, then cooling down for 24 hours",
+"needs you to answer: not played by default"), and, when played, its policy to pick: whenever ready,
+or if another command is cooling down; and its forms (bot-os.md D139, D140), one row per command
+whatever its aliases: each of its names (its own, then its `aliases`) bare (`/play`, which every bot
+in the group that declares it takes), then, where its edge sends to a group, each of them addressed
+to its bot in the same order (`/play@QuestBot`, its state's `botUsername`), each with its tick, all
+ticked by default (the entry's `forms` unset), the last one ticked kept, an unticked one never sent;
+a single form is not listed, and in its bot's private chat no addressed form is (but one its entry
+allows already). The sentence says how the form is chosen ("sent as the form that plays the most
+ready turns at once"; "sent as /play@QuestBot, which only @QuestBot takes"; "sent as /play, which
+every bot in the group that declares it takes"), with a note of what bare means in a group. Without
+a state edge, or a state that declares none, the list is typed as JSON, as it can be under **Edit as
+JSON**; and its chat-out edge follows it: each change of the draft sets that edge's `commands` to
+the forms it may send, in order, which its panel shows rather than a list of its own. JSON only for
+what these do not draw, and what each of its outputs carries, not its type, which the graph draws
+(bot-os.md D71): an events output, the event types its plugin registers in that namespace (`types`
+of its port in `GET /available`), each with its schema's description (§4.4) and its payload's JSON
+Schema (`schema`); a chat-out output that declares its commands, each with its spacing (bot-os.md
+D74); an interface output, its members' names, folded, opening on each one's signature (from its
+schemas: `actions.sent({ chat: string, id?: string, t: number })`, `state.bot() → string`) and help;
+another output, its port in words. An events edge, and the events input of the node it enters, show
+what it carries (#3): each event type with its payload's fields by dotted path and type
 (`outcome.item?: string`), from its schema (`types[].schema`), so that a reaction's `when` and
 `send` paths are written against it, narrowed in the node's panel to the type its config names (the
 reactor's `on`); the edge's rhombus says it in its title, a line per type. An edge selected, what it
@@ -2759,7 +2749,7 @@ alone (§4) finds each in its context, its config or an edge:
 | a drawing function                                     | `ctx.render.svgToPng`, or `ctx.render.chart` for a chart (§4.13)                                                        |
 | another plugin's object (a game, a ledger, a registry) | that plugin's declared interface (`state`, `actions`), through an interface input an edge binds: `ctx.use(port)` (§2.1) |
 | a callback on a setting                                | its instance's `settingsChanged`, or the other plugin's action                                                          |
-| a credential                                           | only a connector: a secret its manifest declares, or one its config names (`configSecrets`, §4.9)                       |
+| a credential                                           | only a connector: what its login keeps in its sealed store (`ctx.secrets.store`, §4.9, D189)                            |
 
 ### 4.15 Reactions
 
@@ -3052,12 +3042,15 @@ its bytes is for later.
   the ZNC login (`host`, `port`, `tls`, `zncUser`, `zncNetwork`), the `nick`, the `channel` and the
   rate limiter (`minIntervalS`, `maxPerHour`), its queue's default interval between two sends of a
   command (`commandIntervalS`, D73) and its watchdog's threshold (`unansweredAt`, `unansweredAtBy`,
-  §4.6, D93); its password is the `znc_password` secret. It opens one connection however often it is
-  started (networks' clone limits). It logs each line of the channel, played back or live, as
-  `irc.line`, and each step of the connection as `irc.status`. It formats nothing: a Markdown text
-  goes as written, an HTML one as the text it shows (`htmlToPlain`, D164). With `healthPort` it
-  serves `GET /health`: 200 while it is in the channel, 503 when not; kept for the configs that set
-  it, though the shell's own health endpoint (§4.11) covers every connector.
+  §4.6, D93). Its password comes from its login in its node's panel (`irc-login.ts`, bot-os.md
+  D189): typed there, checked by logging in to ZNC (its welcome, `001`, or its refusal, `464`), and
+  kept in its sealed store, which its next start connects with; without one it runs needing a login.
+  No Docker secret: the `znc_password` of the releases before 0.1.91 is not read. It opens one
+  connection however often it is started (networks' clone limits). It logs each line of the channel,
+  played back or live, as `irc.line`, and each step of the connection as `irc.status`. It formats
+  nothing: a Markdown text goes as written, an HTML one as the text it shows (`htmlToPlain`, D164).
+  With `healthPort` it serves `GET /health`: 200 while it is in the channel, 503 when not; kept for
+  the configs that set it, though the shell's own health endpoint (§4.11) covers every connector.
 - **`telegram-bot`** (`packages/connectors/src/plugins/telegram-bot.ts`, on grammY in
   `packages/connectors/src/transport/telegram-bot.ts`): a bot, made at `create` (with auto-retry)
   from the token pasted in its node's panel (§4.5, D116: `bot-login.ts`, checked with `getMe`, kept
@@ -4071,10 +4064,9 @@ restarts on its own (bot-os.md D67, D102). `ModuleStore` (`<data>/modules`):
   nothing is fetched from it. **The token** of a server is the Docker secret the owner picked (any
   name; `git_example_token` in the examples), read from `/run/secrets` when a request needs it,
   redacted from everything logged, and sent as `Authorization: token …` only to that server's own
-  origin: redirects are followed by hand, and one to another origin is followed without it. A secret
-  named for a server is no longer offered to a connector's config (`GET /secrets`). A server's
-  public repositories need no token. **Links:** `https://<host>/<owner>/<repo>` (its default
-  branch), or a folder's as the server's pages give it: `…/src/branch/<branch>/<path>`,
+  origin: redirects are followed by hand, and one to another origin is followed without it. A
+  server's public repositories need no token. **Links:** `https://<host>/<owner>/<repo>` (its
+  default branch), or a folder's as the server's pages give it: `…/src/branch/<branch>/<path>`,
   `…/src/tag/<tag>/<path>`, `…/src/commit/<sha>/<path>`. The shell resolves them through the
   server's API (`GET /api/v1/repos/<repo>`, its default branch;
   `…/commits?sha=<ref>&limit=1&stat=false&verification=false&files=false`, the commit and its date),
@@ -4144,8 +4136,8 @@ restarts on its own (bot-os.md D67, D102). `ModuleStore` (`<data>/modules`):
   not read, its `source` and the version `loaded`. `GET /available` lists the plugins the instance
   offers, each as the editor adds a node of it (`describePlugin`, `PluginView`): its id, its module
   (none for the image's own), version, description and kinds, its account, its input and output
-  ports, its interface, the JSON Schemas of its config and settings, the secrets it declares, the
-  keys of its config that name one (`configSecrets`), and the event types it registers.
+  ports, its interface, the JSON Schemas of its config and settings, and the event types it
+  registers.
 
 From the host, through the loopback: `docker cp dice/ megabottron1999:/tmp/dice`, then
 `docker exec megabottron1999 wget -qO- --header 'content-type: application/json' --post-data '{"dir":"/tmp/dice"}' http://127.0.0.1:8081/modules`,

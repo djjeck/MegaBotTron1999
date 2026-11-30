@@ -41,14 +41,11 @@ export interface PluginContext {
   /** Its own documents, under `<data>/plugins/<id>/` (§4.2). */
   readonly store: Store;
   /**
-   * A connector's secrets (§4.9, P9): those its manifest declares, from the Docker secrets. Other
-   * kinds of plugin receive none. `has` says whether one is provided; `remember` marks a value as secret, to be redacted
-   * from the logs, the records and the errors like the Docker secrets (a credential it keeps in its
-   * store, an answer to its login).
+   * A connector's credentials (§4.9, P9): those its login keeps, never a Docker secret (D189).
+   * Other kinds of plugin receive none. `remember` marks a value as secret, to be redacted from the
+   * logs, the records and the errors (a credential it keeps in its store, an answer to its login).
    */
   readonly secrets?: {
-    get(name: string): string;
-    has(name: string): boolean;
     remember(value: string): void;
     /**
      * Its store's documents that hold credentials, sealed at rest (D123): the same documents as

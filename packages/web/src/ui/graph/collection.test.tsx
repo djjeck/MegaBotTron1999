@@ -313,8 +313,6 @@ describe('a collection node’s panel (#76)', () => {
       inputs: {},
       outputs: {},
       interface: { reads: [], actions: ACTIONS, commands: [] },
-      secrets: [],
-      configSecrets: [],
       events: [],
     };
     return render(
@@ -334,7 +332,6 @@ describe('a collection node’s panel (#76)', () => {
         problems={[]}
         configErrors={{}}
         settingErrors={{}}
-        secretNames={[]}
         groups={[]}
         change={() => {}}
         remove={() => {}}

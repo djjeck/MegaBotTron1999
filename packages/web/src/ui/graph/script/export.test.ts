@@ -40,8 +40,6 @@ const GAME: PluginView = {
     actions: [],
     commands: [],
   },
-  secrets: [],
-  configSecrets: [],
   events: ['quest.gain'],
 };
 

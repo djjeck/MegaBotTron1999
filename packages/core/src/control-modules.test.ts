@@ -41,8 +41,6 @@ describe('the plugins available', () => {
         // What the editor draws and forms a node of it with.
         inputs: {},
         outputs: { interface: { type: 'interface', optional: false } },
-        secrets: [],
-        configSecrets: [],
         events: [],
       },
       {
@@ -73,7 +71,6 @@ describe('the control API’s modules', () => {
       controls: core.controls,
       settings: core.settings,
       available: () => core.available(),
-      secrets: () => ['api_key'],
       modules: moduleControls(store, undefined),
     });
     await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
@@ -99,7 +96,6 @@ describe('the control API’s modules', () => {
         }),
       ],
     ]);
-    expect(await call('/secrets')).toEqual([200, { names: ['api_key'] }]);
     const dir = writeModule(tempDir(), 'dice', manifestOf('dice'));
     expect(await call('/modules', JSON.stringify({ dir }))).toEqual([
       200,

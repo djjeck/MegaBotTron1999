@@ -85,7 +85,7 @@ import {
 } from './graph-view.ts';
 import { holdUnloaded, type Unloaded } from './held.ts';
 import { type InstanceInfo, InstanceRegistry } from './instance-registry.ts';
-import { type Manifest, parseManifest, SECRET_NAME } from './manifest.ts';
+import { type Manifest, parseManifest } from './manifest.ts';
 import { type Media } from './media.ts';
 import { levelOf, type Notice, Notices } from './notices.ts';
 import {
@@ -221,8 +221,9 @@ export interface CoreOptions {
    */
   settings?: z.ZodObject;
   /**
-   * The Docker secrets (§4.9): given to the connectors that declare them, and redacted from all the
-   * core prints, records and tells.
+   * The Docker secrets (§4.9): the shell's own (`bot_os_key`, which seals the connectors' kept
+   * credentials), never a plugin's (D189), and what is redacted from all the core prints, records
+   * and tells.
    */
   secrets?: Secrets;
   /** Whether events are checked against their schemas: by default, outside production. */
@@ -956,23 +957,6 @@ export class Core {
           ? {}
           : { held: `not running (${state})` }),
     };
-  }
-
-  /**
-   * A connector's own declared secret, or one its config names (`configSecrets`), for its
-   * context's `secrets` (§4.9). Refused for any plugin but a connector, and any other secret.
-   */
-  private secretFor(plugin: string, name: string): string {
-    const entry = this.entries.get(plugin);
-    const manifest = entry?.manifest;
-    if (manifest === undefined || !manifest.kinds.includes('connector'))
-      throw new Error(`${plugin} is not a connector: it receives no secret`);
-    const named = manifest.configSecrets.some((key) => entry?.config[key] === name);
-    if (!manifest.secrets.includes(name) && !named)
-      throw new Error(`${plugin} does not declare the secret ${name}`);
-    const value = this.o.secrets?.read(name);
-    if (value === undefined) throw new Error(`the secret ${name} is not provided`);
-    return value;
   }
 
   /**
@@ -1897,18 +1881,6 @@ export class Core {
             `plugin ${id}: settings ${key}: ${parsed.error.issues.map((i) => i.message).join('; ')}`
           );
       }
-      const named: string[] = [];
-      for (const key of manifest.configSecrets) {
-        const value = config[key];
-        if (value === undefined) continue;
-        if (typeof value === 'string' && SECRET_NAME.test(value)) named.push(value);
-        else problems.push(`plugin ${id}: config ${key}: expected the name of a secret`);
-      }
-      for (const name of [...manifest.secrets, ...named])
-        if (this.o.secrets?.has(name) !== true)
-          problems.push(
-            `plugin ${id}: the secret ${name} is not provided (${this.o.secrets?.dir ?? 'no secrets'}/${name})`
-          );
       problems.push(...bus.register(id, manifest));
       entries.set(id, {
         id,
@@ -2355,14 +2327,9 @@ export class Core {
       .flatMap((e) => chatsOf(e.node).flatMap(([, b]) => (b.node === id ? [readFilter(b)] : [])));
   }
 
-  /** A connector's way to its declared secrets, and to mark a value it keeps as one. */
+  /** A connector's sealed stores for its credentials, and its way to mark a value as secret. */
   private secretsOf(id: string): NonNullable<PluginContext['secrets']> {
     return {
-      get: (name) => this.secretFor(id, name),
-      has: (name) => {
-        const declared = this.entries.get(id)?.manifest.secrets.includes(name) === true;
-        return declared && this.o.secrets?.has(name) === true;
-      },
       remember: (value) => this.o.secrets?.remember(value),
       store: this.sealedStore(id),
       shared: this.sharedStore(id),

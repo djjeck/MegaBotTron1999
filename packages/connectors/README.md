@@ -95,14 +95,17 @@ by their `file_id` in its store.
   and its view (`anthropicViewPlugin`, `anthropic-view`, **Spend**, its input `connector` bound to
   it; its page until 0.1.80, docs/bot-os.md D177).
 
-Their secrets come from Docker secrets, never from variables. The Claude API connector takes its key
-from its node's panel (`anthropic-login.ts`, docs/bot-os.md D185): a key pasted under a name,
-checked with the API and saved in the keyring the `anthropic` nodes share (`ctx.secrets.shared`), or
-one saved already, picked by its name; its node keeps the name, and without one runs needing a
-login, its `ask` answering so (no Docker secret since docs/bot-os.md D188). The two Telegram
-connectors take none: they log in from their node's panel (docs/bot-os.md D116, D118):
-`bot-login.ts` takes a bot's token (checked with `getMe`), `user-login.ts` an account's API id and
-hash, then a QR code or the phone, the code (which it can have resent, docs/bot-os.md D126) and the
-2FA password; each keeps what it gets in its store (`login`), its only place, and without it runs
-needing a login (`LoginNeeded`). A bot or an account is one node's: the login refuses a bot token or
-an account another node of the plugin holds, naming it (docs/bot-os.md D121).
+None takes a Docker secret (docs/bot-os.md D189): each logs in from its node's panel. The `irc`
+connector takes its ZNC user's password there (`irc-login.ts`): checked by logging in to ZNC
+(`checkZncLogin`, its welcome or its refusal), kept in its store (`login`), and without it runs
+needing a login. The Claude API connector takes its key from its node's panel (`anthropic-login.ts`,
+docs/bot-os.md D185): a key pasted under a name, checked with the API and saved in the keyring the
+`anthropic` nodes share (`ctx.secrets.shared`), or one saved already, picked by its name; its node
+keeps the name, and without one runs needing a login, its `ask` answering so (no Docker secret since
+docs/bot-os.md D188). The two Telegram connectors take none: they log in from their node's panel
+(docs/bot-os.md D116, D118): `bot-login.ts` takes a bot's token (checked with `getMe`),
+`user-login.ts` an account's API id and hash, then a QR code or the phone, the code (which it can
+have resent, docs/bot-os.md D126) and the 2FA password; each keeps what it gets in its store
+(`login`), its only place, and without it runs needing a login (`LoginNeeded`). A bot or an account
+is one node's: the login refuses a bot token or an account another node of the plugin holds, naming
+it (docs/bot-os.md D121).

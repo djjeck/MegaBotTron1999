@@ -272,8 +272,6 @@ const PERSON: PluginView = {
     events: { type: 'events', namespace: 'game', label: 'events of game', optional: false },
   },
   interface: { reads: [], actions: [], commands: [] },
-  secrets: [],
-  configSecrets: [],
   events: [],
   configChats: [{ key: 'listen', input: 'listen' }],
 };

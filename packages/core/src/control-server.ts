@@ -81,8 +81,7 @@
  *   409 for one not running or an action not offered now, 400 for a body that is no answer.
  *
  * - `GET /available`: the plugins the instance offers, the image's and the modules' (§7), each
- *   with its ports, schemas, interface, secrets and event types, for the editor.
- * - `GET /secrets`: the names of the Docker secrets provided, never their values (§4.9).
+ *   with its ports, schemas, interface and event types, for the editor.
  * - `GET /instances`: the plugin instances kept, each with its plugin and whether a node uses it.
  * - `GET /modules`: the modules installed, with the version each had loaded, and those refused at
  *   the start with why.
@@ -323,8 +322,6 @@ export interface ControlOptions {
   available?: () => AvailablePlugin[];
   /** The modules: listed, installed, rolled back (§7). */
   modules?: ModuleControls;
-  /** The names of the secrets provided (never their values), for a connector's config (§4.9). */
-  secrets?: () => string[];
   /** The plugin instances kept, apart from the nodes (`core.instances()`, §2.2). */
   instances?: () => InstanceInfo[];
   /** The saved graph's file: read, checked, saved, rolled back (§2.3). */
@@ -554,8 +551,6 @@ export function controlHandler(
       }
       if (!post && route === '/available' && o.available !== undefined)
         return reply(200, o.available());
-      if (!post && route === '/secrets' && o.secrets !== undefined)
-        return reply(200, { names: o.secrets() });
       if (!post && route === '/instances' && o.instances !== undefined)
         return reply(200, o.instances());
       const mods = o.modules;

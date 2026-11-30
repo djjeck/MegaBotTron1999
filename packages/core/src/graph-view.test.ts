@@ -165,8 +165,6 @@ describe('the nodes as the graph view shows them', () => {
     kinds: ['connector'],
     description: 'a network',
     account: 'irc:me',
-    secrets: ['irc_password'],
-    configSecrets: ['token'],
     config: z.object({
       host: z.string().describe('where'),
       port: z.number().default(6667),
@@ -244,8 +242,6 @@ describe('the nodes as the graph view shows them', () => {
         chat: { type: 'chat-in', network: 'irc', label: 'chat-in of irc', optional: false },
       },
       interface: { reads: [], actions: [], commands: [] },
-      secrets: ['irc_password'],
-      configSecrets: ['token'],
       events: [],
     });
     expect(views[1]).not.toHaveProperty('config');

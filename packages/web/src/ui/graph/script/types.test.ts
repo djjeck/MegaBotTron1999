@@ -65,8 +65,6 @@ const STATE: PluginView = {
     actions: [],
     commands: [],
   },
-  secrets: [],
-  configSecrets: [],
   events: ['quest-state.changed'],
 };
 

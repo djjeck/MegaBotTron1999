@@ -512,8 +512,6 @@ export function viewOf(
     inputs: {},
     outputs: {},
     interface: { reads: [], actions: [], commands: [] },
-    secrets: [],
-    configSecrets: [],
     events: [],
   };
   // Its own account, else `<network>:<its id>`, as the core gives it (D119).

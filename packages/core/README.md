@@ -1,26 +1,25 @@
 # @megabottron1999/core
 
-The shell's core. A plugin is a manifest (its kinds, its ports, its configuration, settings and
-secrets, its interface of reads, actions and chat commands, its state's migrations) and a `create`
-that gets a context: its clock, store, scheduler, bus, connectors through their handles, outbox,
-drift, settings, owner, log and the render service (SVG to PNG, on resvg: `src/render.ts`). The core
-loads the plugins of a graph, starts them in order (none disabled, stopped or inactive:
-docs/bot-os.md D64), sends each chat-out edge's sends for real or as dry runs, serves each chat
-surface the plugins' commands its commands edges serve, where and to whom they say, their answers
-recorded and held by the edge's dry run (`src/commands.ts`, `core.served`, D109), stops one whose
-parser drifts (and, at once, what requires it, D65), keeps each stop in its instance, and keeps
-everything across a restart. The owner's controls (`src/controls.ts`) and their HTTP API
-(`src/control-server.ts`) offer each plugin's state, settings, reads and actions, the instance's off
-and kill switches, a single node's kill, its stop cleared, and what the web UI's graph editor draws
-and forms each plugin and node with (`src/graph-view.ts`: its ports, its interface, its secrets and
-event types, and its config's and settings' JSON Schemas), with the names of the secrets provided,
-never their values, and a connector's login from its node (`src/login.ts`, docs/bot-os.md D116: what
-it asks next, the owner's answers, `LoginNeeded` for a connector without credentials), whose
-credentials are sealed at rest under `bot_os_key` (`src/sealed-store.ts` and `Sealer` in
-`src/secrets.ts`, D123), each node's in its own store and those the nodes of one plugin share in a
-store of the plugin's (`ctx.secrets.shared`, `<data>/shared/<plugin>/`, D185); a config key a plugin
-marks sensitive is sealed in the graph's file and hidden from every view of it (`src/sensitive.ts`,
-`hideSensitive`, D124).
+The shell's core. A plugin is a manifest (its kinds, its ports, its configuration and settings, its
+interface of reads, actions and chat commands, its state's migrations) and a `create` that gets a
+context: its clock, store, scheduler, bus, connectors through their handles, outbox, drift,
+settings, owner, log and the render service (SVG to PNG, on resvg: `src/render.ts`). The core loads
+the plugins of a graph, starts them in order (none disabled, stopped or inactive: docs/bot-os.md
+D64), sends each chat-out edge's sends for real or as dry runs, serves each chat surface the
+plugins' commands its commands edges serve, where and to whom they say, their answers recorded and
+held by the edge's dry run (`src/commands.ts`, `core.served`, D109), stops one whose parser drifts
+(and, at once, what requires it, D65), keeps each stop in its instance, and keeps everything across
+a restart. The owner's controls (`src/controls.ts`) and their HTTP API (`src/control-server.ts`)
+offer each plugin's state, settings, reads and actions, the instance's off and kill switches, a
+single node's kill, its stop cleared, and what the web UI's graph editor draws and forms each plugin
+and node with (`src/graph-view.ts`: its ports, its interface, its event types, and its config's and
+settings' JSON Schemas), and a connector's login from its node (`src/login.ts`, docs/bot-os.md D116,
+D189: no plugin receives a Docker secret; what it asks next, the owner's answers, `LoginNeeded` for
+a connector without credentials), whose credentials are sealed at rest under `bot_os_key`
+(`src/sealed-store.ts` and `Sealer` in `src/secrets.ts`, D123), each node's in its own store and
+those the nodes of one plugin share in a store of the plugin's (`ctx.secrets.shared`,
+`<data>/shared/<plugin>/`, D185); a config key a plugin marks sensitive is sealed in the graph's
+file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124).
 
 - `src/index.ts` is the public API (`@megabottron1999/core`); plugins import nothing else.
 - `src/devkit.ts`: a core on a virtual clock with fake connectors, for tests and simulators; a fake

@@ -43,6 +43,53 @@ export interface IrcClientEvents extends TransportEvents {
 const defaultConnect = (o: IrcClientOptions): net.Socket =>
   o.tls ? tls.connect({ host: o.host, port: o.port }) : net.connect({ host: o.host, port: o.port });
 
+/**
+ * Checks a ZNC login (bot-os.md D189): connects, sends the password, and resolves at ZNC's welcome
+ * (`001`), then quits; rejects with ZNC's word for a refusal (`464`, `ERROR`), a socket's error, or
+ * a connection closed first. It joins nothing. ZNC may count it as a client attaching, and play it
+ * the channel's buffer it kept while none was: lines a connector would only have heard as playback.
+ */
+export function checkZncLogin(options: IrcClientOptions): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const socket = (options.connect ?? defaultConnect)(options);
+    let buffer = '';
+    let done = false;
+    const end = (error?: Error): void => {
+      if (done) return;
+      done = true;
+      if (error === undefined) {
+        socket.write(`${formatIrcLine('QUIT', 'checked')}\r\n`);
+        resolve();
+      } else reject(error);
+      socket.end();
+    };
+    const login = (): void => {
+      for (const line of [
+        formatIrcLine('PASS', `${options.zncUser}/${options.zncNetwork}:${options.password}`),
+        formatIrcLine('NICK', options.nick),
+        formatIrcLine('USER', options.nick, '0', '*', options.nick),
+      ])
+        socket.write(`${line}\r\n`);
+    };
+    socket.setEncoding('utf8');
+    socket.on('connect', login);
+    socket.on('secureConnect', login);
+    socket.on('data', (chunk: string) => {
+      buffer += chunk;
+      let at: number;
+      while ((at = buffer.indexOf('\n')) >= 0) {
+        const m = parseIrcLine(buffer.slice(0, at).replace(/\r$/u, ''));
+        buffer = buffer.slice(at + 1);
+        if (m.command === '001') end();
+        else if (m.command === '464' || m.command === 'ERROR')
+          end(new Error(m.params.at(-1) ?? m.command));
+      }
+    });
+    socket.on('error', (e) => end(e));
+    socket.on('close', () => end(new Error('ZNC closed the connection')));
+  });
+}
+
 export class IrcClient implements Transport {
   private readonly options: IrcClientOptions;
   private readonly events: IrcClientEvents;

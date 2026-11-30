@@ -24,8 +24,6 @@ const plugin = (
   inputs: {},
   outputs: {},
   interface: { reads: [], actions: [], commands: [] },
-  secrets: [],
-  configSecrets: [],
   events: [],
   ...more,
 });

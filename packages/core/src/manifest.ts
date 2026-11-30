@@ -42,8 +42,6 @@ const NAMESPACE = PLUGIN_ID;
 export const EVENT_TYPE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][A-Za-z0-9]*$/u;
 /** An account: `<network>:<name>`, as `irc:alice`. */
 export const ACCOUNT_ID = /^[a-z][a-z0-9-]*:[^\s:]+$/u;
-/** A secret's name, as Docker names its file under /run/secrets. */
-export const SECRET_NAME = /^[a-z][a-z0-9_]*$/u;
 
 const schema = z.custom<z.ZodType>((v) => v instanceof z.ZodType, 'expected a zod schema');
 const objectSchema = z.custom<z.ZodObject>(
@@ -200,12 +198,6 @@ export const manifestSchema = z
     uses: z.record(z.string().regex(PLUGIN_ID), z.array(z.string().min(1))).default({}),
     config: objectSchema.optional(),
     settings: objectSchema.optional(),
-    secrets: z.array(z.string().regex(SECRET_NAME, 'expected a Docker secret name')).default([]),
-    /**
-     * The keys of its `config` whose values name a secret (docs/bot-os-api.md §4.9): a connector
-     * that several nodes run, each with a credential of its own that its node's config names.
-     */
-    configSecrets: z.array(z.string().min(1)).default([]),
     /**
      * The keys of its `config` whose values are sensitive (docs/bot-os-api.md §2.1, bot-os.md
      * D124): sealed in the graph's file and its history under `bot_os_key`, opened for the running
@@ -214,8 +206,8 @@ export const manifestSchema = z
     configSensitive: z.array(z.string().min(1)).default([]),
     /**
      * A connector that logs in from its node (docs/bot-os-api.md §4.5, bot-os.md D116): its
-     * instance offers a `login` and keeps the credentials in its store, not in Docker secrets
-     * (D118); without them it runs, needing a login.
+     * instance offers a `login` and keeps the credentials in its store, the one place a plugin
+     * keeps a credential (D118, D189); without them it runs, needing a login.
      */
     login: z.boolean().default(false),
     /**
@@ -481,12 +473,6 @@ export const manifestSchema = z
           message: i.message,
         });
     const connector = m.kinds.includes('connector');
-    if (m.secrets.length > 0 && !connector)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['secrets'],
-        message: 'only a connector may hold secrets (P9)',
-      });
     if (m.login && !connector)
       ctx.addIssue({
         code: 'custom',
@@ -498,12 +484,6 @@ export const manifestSchema = z
         code: 'custom',
         path: ['model'],
         message: 'only a connector reaches a model (bot-os.md D52)',
-      });
-    if (m.configSecrets.length > 0 && !connector)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['configSecrets'],
-        message: 'only a connector may hold secrets (P9)',
       });
     if (!m.chat && !connector)
       ctx.addIssue({

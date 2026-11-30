@@ -91,19 +91,13 @@ describe('SecretStore', () => {
 });
 
 describe('secrets in the core', () => {
-  const connector = (id: string, secrets: string[], got: Record<string, PluginContext>) =>
+  const connector = (id: string, got: Record<string, PluginContext>) =>
     definePlugin({
-      manifest: {
-        id,
-        kinds: ['connector'],
-        description: id,
-        account: `test:${id}`,
-        secrets,
-      },
+      manifest: { id, kinds: ['connector'], description: id, account: `test:${id}` },
       create: (ctx) => {
         got[id] = ctx;
-        // Read at create, as a connector makes its client: from then on, it is redacted.
-        if (secrets[0] !== undefined) ctx.secrets?.get(secrets[0]);
+        // A credential its login keeps, marked at create: from then on, it is redacted.
+        ctx.secrets?.remember('tok-123456');
         return {
           connector: {
             account: `test:${id}`,
@@ -119,14 +113,14 @@ describe('secrets in the core', () => {
       },
     });
 
-  it('go to the connectors that declare them, and to nobody else', async () => {
+  it('give the connectors their sealed stores, nobody else, and redact what they mark', async () => {
     const got: Record<string, PluginContext> = {};
     const lines: string[] = [];
     const told: string[] = [];
     const records: unknown[] = [];
     const core = new Core({
       clock: new VirtualClock(),
-      secrets: secretsWith({ token: 'tok-123456', other: 'other-654321' }),
+      secrets: secretsWith({ other: 'other-654321' }),
       print: (l) => lines.push(l),
       record: (r) => {
         records.push(r);
@@ -134,7 +128,7 @@ describe('secrets in the core', () => {
       },
     });
     core.register(
-      connector('conn', ['token'], got),
+      connector('conn', got),
       definePlugin({
         manifest: { id: 'stats', kinds: ['stats'], description: 'stats' },
         create: (ctx) => {
@@ -145,10 +139,8 @@ describe('secrets in the core', () => {
     );
     await core.start();
     expect(got['stats']?.secrets).toBeUndefined();
-    expect(got['conn']?.secrets?.get('token')).toBe('tok-123456');
-    expect(() => got['conn']?.secrets?.get('other')).toThrow(
-      'conn does not declare the secret other'
-    );
+    // No Docker secret reaches a plugin (D189): a connector has only its stores, and remember.
+    expect(Object.keys(got['conn']?.secrets ?? {}).sort()).toEqual(['remember', 'shared', 'store']);
     // A plugin's error naming a secret is redacted everywhere the core says it.
     expect(core.state('stats')?.reason).toBe(`cannot start without ${REDACTED}`);
     expect(lines.join('\n')).not.toContain('tok-123456');
@@ -166,11 +158,5 @@ describe('secrets in the core', () => {
     core.secretStore?.put('later', 'login-done-later');
     expect(core.secretStore?.get('later')).toBe('login-done-later');
     expect(fs.existsSync(path.join(dir, 'core', 'secrets', 'later.json'))).toBe(true);
-  });
-
-  it('refuse a secret a connector declares that is not provided', () => {
-    const core = new Core({ clock: new VirtualClock(), secrets: secretsWith({ token: 'x' }) });
-    core.register(connector('conn', ['token', 'missing'], {}));
-    expect(() => core.load()).toThrow('plugin conn: the secret missing is not provided');
   });
 });

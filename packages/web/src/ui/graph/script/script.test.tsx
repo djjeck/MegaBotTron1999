@@ -76,8 +76,6 @@ const SCRIPT: AvailablePlugin = {
   inputs: {},
   outputs: {},
   interface: { reads: [], actions: [], commands: [] },
-  secrets: [],
-  configSecrets: [],
   events: [],
 };
 

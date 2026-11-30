@@ -16,7 +16,7 @@
  *   (`POST /graph/check`), and each refusal shown where it is: on the edge, the port, the node or
  *   the field; each warning (D89), which refuses nothing, on its edge, port and node, in amber.
  * - **Configure it**: enabled or disabled, its config, settings and account in forms made from its
- *   schemas; a config key that names a secret is a choice of the secrets' names (`GET /secrets`).
+ *   schemas; a connector that logs in does so in its panel (D116, D189).
  * - **Clear a stop** (D64): a stopped node's stop, cleared at the next Apply.
  * - **Remove it**: its instance is kept, and deleted after 7 days if no node uses it.
  * - **Review and apply**: the diff from the saved file and the stops cleared, then Apply
@@ -233,7 +233,6 @@ export function GraphPage({
   const drift = useLoad(() => api<DriftCounts[]>('/drift'), loggedOut, 10_000);
   const accounts = useLoad(() => api<AccountControl[]>('/accounts'), loggedOut, 10_000);
   const instances = useLoad(() => api<InstanceInfo[]>('/instances'), loggedOut, 60_000);
-  const secrets = useLoad(() => api<{ names: string[] }>('/secrets'), loggedOut, 600_000);
   // The plugins load in the background (D143): as the start moves on, what they make is read again.
   const phase = status.data?.boot?.phase;
   const lastPhase = useRef<string>(undefined);
@@ -1329,8 +1328,6 @@ export function GraphPage({
         configErrors={placed.config.get(shownNode.id) ?? {}}
         settingErrors={placed.settings.get(shownNode.id) ?? {}}
         restart={() => setRestarting(true)}
-        secretNames={secrets.data?.names ?? []}
-        provided={secrets.data?.names}
         groups={groupsOf(draft.nodes)}
         change={(c, moved) =>
           change((g) => {

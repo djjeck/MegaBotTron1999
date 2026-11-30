@@ -293,9 +293,6 @@ describe('GraphPage', () => {
     expect(within(chat).getByText('(its node’s id)')).toBeDefined();
     expect(within(chat).queryByRole('textbox', { name: 'account' })).toBeNull();
     expect(within(chat).getByText('no settings')).toBeDefined();
-    expect(within(chat).getByRole('region', { name: 'its secrets' }).textContent).toContain(
-      'chat_password'
-    );
     expect((within(chat).getByLabelText('host') as HTMLInputElement).value).toBe('example.test');
     // Removing it, from either card, removes both: the confirmation names them.
     const confirm = vi.fn(() => false);
@@ -516,9 +513,9 @@ describe('SchemaForm', () => {
     expect(screen.getAllByText('(optional)')).toHaveLength(8);
   });
 
-  it('edits each field: a value set, emptied (its default back), a secret named, JSON typed', () => {
+  it('edits each field: a value set, emptied (its default back), JSON typed', () => {
     const chat = VIEW.nodes[0];
-    let value: Record<string, unknown> = { host: 'example.test', token: 'old_secret' };
+    let value: Record<string, unknown> = { host: 'example.test' };
     const changed = vi.fn((v: Record<string, unknown>) => {
       value = v;
     });
@@ -528,8 +525,6 @@ describe('SchemaForm', () => {
         schema={chat?.configSchema ?? {}}
         value={value}
         onChange={changed}
-        secretKeys={['token']}
-        secretNames={['token_a']}
         errors={{ host: ['expected a host'] }}
       />
     );
@@ -557,15 +552,6 @@ describe('SchemaForm', () => {
     rerender(form());
     fireEvent.change(screen.getByLabelText('flavour'), { target: { value: '' } });
     expect(value).not.toHaveProperty('flavour');
-    rerender(form());
-    // A secret: a choice of the names provided, the one it names now kept among them.
-    const token = screen.getByLabelText('token') as HTMLSelectElement;
-    expect([...token.options].map((o) => o.value)).toEqual(['', 'token_a', 'old_secret']);
-    fireEvent.change(token, { target: { value: 'token_a' } });
-    expect(value).toMatchObject({ token: 'token_a' });
-    rerender(form());
-    fireEvent.change(screen.getByLabelText('token'), { target: { value: '' } });
-    expect(value).not.toHaveProperty('token');
     rerender(form());
     // A list as rows: one added, typed, removed; emptied, its default back.
     fireEvent.click(screen.getByLabelText('add to channels'));

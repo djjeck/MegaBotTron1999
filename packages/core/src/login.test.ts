@@ -93,7 +93,7 @@ describe('a connector that logs in from its node (D116)', () => {
       phase: NEEDS_LOGIN,
       detail: 'log in from its node',
     });
-    expect(ctx?.secrets?.has('other')).toBe(false);
+    expect(ctx?.secrets).not.toHaveProperty('get');
     await core.stop();
   });
 
@@ -150,24 +150,6 @@ describe('a connector that logs in from its node (D116)', () => {
       409,
       { error: 'tg is not running' },
     ]);
-  });
-
-  it('requires the secrets it declares, as any connector: a login is no fallback for them', () => {
-    const core = new Core({ clock: new VirtualClock(1), secrets: secretsWith({}) });
-    core.register(
-      definePlugin({
-        manifest: {
-          id: 'tg',
-          kinds: ['connector'],
-          description: 'logs in, with a key',
-          account: 'tg:me',
-          secrets: ['tg_key'],
-          login: true,
-        },
-        create: () => ({ connector: new LoginNeeded('tg:me', 'tg') }),
-      })
-    );
-    expect(() => core.load()).toThrow('the secret tg_key is not provided');
   });
 
   it('reports a login whose state throws, redacted', async () => {

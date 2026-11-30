@@ -165,8 +165,6 @@ describe('a Telegram-like connector’s panel, as a first setup sees it (D122)',
     inputs: {},
     outputs: {},
     interface: { reads: [], actions: [], commands: [] },
-    secrets: [],
-    configSecrets: [],
     events: [],
   };
   const panel = (connection?: { state: 'closed'; phase: string }, stopped = false) =>
@@ -202,7 +200,6 @@ describe('a Telegram-like connector’s panel, as a first setup sees it (D122)',
         problems={[]}
         configErrors={{}}
         settingErrors={{}}
-        secretNames={[]}
         groups={[]}
         change={() => {}}
         remove={() => {}}
@@ -300,14 +297,11 @@ describe('a sensitive config field (D124)', () => {
           inputs: {},
           outputs: {},
           interface: { reads: [], actions: [], commands: [] },
-          secrets: [],
-          configSecrets: [],
           events: [],
         }}
         problems={[]}
         configErrors={{}}
         settingErrors={{}}
-        secretNames={[]}
         groups={[]}
         change={change}
         remove={() => {}}
