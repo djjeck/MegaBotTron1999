@@ -8,6 +8,9 @@ import { Core } from './core.ts';
 import { definePlugin, type PluginContext } from './plugin.ts';
 import { KEY_SECRET, REDACTED, Secrets, SecretStore } from './secrets.ts';
 
+// Windows has no POSIX modes: there, a file's is 0o666 (0o444 read-only), whatever was asked.
+const posixModes = process.platform !== 'win32';
+
 let dir: string;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
@@ -86,8 +89,8 @@ describe('SecretStore', () => {
     store.put('session', 'the-session-string');
     const file = path.join(dir, 'secrets', 'session.json');
     expect(fs.readFileSync(file, 'utf8')).not.toContain('the-session-string');
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-    expect(fs.statSync(path.join(dir, 'secrets')).mode & 0o777).toBe(0o700);
+    if (posixModes) expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    if (posixModes) expect(fs.statSync(path.join(dir, 'secrets')).mode & 0o777).toBe(0o700);
     expect(store.get('session')).toBe('the-session-string');
     expect(secrets.redact('session the-session-string')).toBe(`session ${REDACTED}`);
     // Another key cannot read it, nor a file moved to another name.

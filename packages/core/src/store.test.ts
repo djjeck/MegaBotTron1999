@@ -4,6 +4,9 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type MigrationStore, Stores } from './store.ts';
 
+// Windows has no POSIX modes: there, a file's is 0o666 (0o444 read-only), whatever was asked.
+const posixModes = process.platform !== 'win32';
+
 let dataDir: string;
 beforeEach(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stores-'));
@@ -25,9 +28,10 @@ describe('Stores, on disk', () => {
     expect(fs.readFileSync(path.join(dataDir, 'instances', 'a', 'state.json'), 'utf8')).toBe(
       '{"last":5}\n'
     );
-    expect(fs.statSync(path.join(dataDir, 'instances', 'a', 'state.json')).mode & 0o777).toBe(
-      0o600
-    );
+    if (posixModes)
+      expect(fs.statSync(path.join(dataDir, 'instances', 'a', 'state.json')).mode & 0o777).toBe(
+        0o600
+      );
     a.remove('other');
     expect(a.names()).toEqual(['state']);
     expect(stores.open('nobody').names()).toEqual([]);
@@ -179,8 +183,8 @@ describe('a store’s files (D149)', () => {
       { name: 'notes', size: 2, type: 'text/plain', written: 2000 },
     ]);
     const dir = path.join(dataDir, 'instances', 'card-painter', 'files');
-    expect(fs.statSync(path.join(dir, 'card-42.png')).mode & 0o777).toBe(0o600);
-    expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+    if (posixModes) expect(fs.statSync(path.join(dir, 'card-42.png')).mode & 0o777).toBe(0o600);
+    if (posixModes) expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
     // No temporary left behind, and the documents are not the files.
     expect(fs.readdirSync(dir).sort()).toEqual(['.meta', 'blob.bin', 'card-42.png', 'notes']);
     expect(stores.open('card-painter').names()).toEqual([]);

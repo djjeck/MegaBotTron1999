@@ -138,12 +138,21 @@ describe('a module’s view stylesheet as it loads (D175)', () => {
     ]);
   });
 
-  it('takes no picture outside the module, through a link', () => {
+  it('takes no picture outside the module, through a link', (t) => {
     const root = tempDir();
     const dir = path.join(root, 'm');
     fs.mkdirSync(path.join(dir, 'views'), { recursive: true });
     fs.writeFileSync(path.join(root, 'outside.png'), 'png');
-    fs.symlinkSync(path.join(root, 'outside.png'), path.join(dir, 'views', 'out.png'));
+    try {
+      fs.symlinkSync(path.join(root, 'outside.png'), path.join(dir, 'views', 'out.png'));
+    } catch (e) {
+      // Windows makes a link only in Developer Mode or as an administrator.
+      if (process.platform === 'win32' && (e as NodeJS.ErrnoException).code === 'EPERM') {
+        t.skip('a symlink needs Developer Mode or an administrator on Windows');
+        return;
+      }
+      throw e;
+    }
     fs.writeFileSync(path.join(dir, 'views', 'a.css'), '.a { background: url(out.png); }');
     expect(() => moduleSheet(dir, 'views/a.css')).toThrow('url(out.png) is not allowed');
   });

@@ -258,7 +258,9 @@ for (const isolation of ['in-process', 'worker'] as const)
       const own = kit.core.cost('examine')?.own;
       expect(own).toMatchObject({ runs: isolation, errors: 0 });
       expect(own?.ms).toBeGreaterThan(0);
-      if (isolation === 'worker') expect(own?.cpuMs).toBeGreaterThan(0);
+      // Its runs here are short: a thread clock that counts in ticks (Windows', of about 15.6 ms)
+      // may say 0. That a run's CPU is counted is the idle test's (D87).
+      if (isolation === 'worker') expect(own?.cpuMs).toBeGreaterThanOrEqual(0);
       else expect(own?.cpuMs).toBeUndefined();
       await kit.stop();
       expect(kit.core.state('examine')?.state).toBe('stopped');
@@ -487,9 +489,15 @@ describe('a script node in a worker', () => {
       // Its thread, left alone, spends next to nothing (cpuUsage itself runs on it, once).
       if (worker !== undefined) expect((await worker.cpuUsage()).user - thread0).toBeLessThan(5000);
       // An event: watched while it runs, then idle again, its run's CPU added.
-      parser.publish?.('quest.tick', {});
-      await until(() => lines.some((l) => l.includes('ticked true')));
-      await until(() => (own()?.cpuMs ?? 0) > loaded.cpuMs);
+      // A thread clock that counts in ticks (Windows', of about 15.6 ms) says 0 for most runs this
+      // short, and a tick for the run it lands in: events, one at a time, until one does.
+      const ticked = () => lines.filter((l) => l.includes('ticked true')).length;
+      for (let n = 1; (own()?.cpuMs ?? 0) <= loaded.cpuMs; n++) {
+        if (n > 200) throw new Error('its runs’ CPU was never counted');
+        parser.publish?.('quest.tick', {});
+        await until(() => ticked() >= n);
+        await until(() => (own()?.cpuMs ?? 0) > loaded.cpuMs, 50).catch(() => {});
+      }
       expect(posts.slice(before).map((p) => p.op)[0]).toBe('event');
       await new Promise((r) => setTimeout(r, 100));
       const after = posts.length;
@@ -500,7 +508,8 @@ describe('a script node in a worker', () => {
     } finally {
       spy.mockRestore();
     }
-  });
+    // Room for the short runs a thread clock that counts in ticks needs before it counts one.
+  }, 20_000);
 
   it('is not killed while its thread is stalled, not running, past its limit', async () => {
     // A host short of memory stalls the whole process, its threads waiting on the disk: a ping
