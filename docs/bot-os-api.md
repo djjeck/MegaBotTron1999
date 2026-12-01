@@ -339,9 +339,11 @@ edges (a view of donations hears a change of the game state that donations reads
 reads of the nodes changed alone. The stream is closed while the page's tab is hidden, and every
 read asked once when it shows again; while visible, every read is asked every `SAFETY_REFRESH_MS`
 (two minutes, `view/live.ts`) whatever changed; never twice while one is unanswered (D172); and
-those of a node after a row's action on it. It names the nodes it shows, each a link to it in the
-editor, and keeps the choice in its address. `GET /graph/view` gives a view node's `view`, its
-`served` (`{ path, bound }`, the node bound to each input) and every node's `shownIn` (the views
+those of a node after a row's action on it. Its layout (`GET /graph/view`) is read once, then again
+when its stream, opened again, says the instance started at another time (a restart: a module
+upgraded may change the view), and every ten minutes. It names the nodes it shows, each a link to it
+in the editor, and keeps the choice in its address. `GET /graph/view` gives a view node's `view`,
+its `served` (`{ path, bound }`, the node bound to each input) and every node's `shownIn` (the views
 that show it).
 
 **Its layout** (D170, phase 2; every element with an example in [views.md](views.md), the cookbook):
@@ -2466,8 +2468,9 @@ module's version; 404 for none, 409 with why for one refused; `GET /graph/view` 
 `widgets: { api, widgets: { "<module>/<name>": { version, hash?, error? } } }`);
 `GET /changes?nodes=<id>,…` (server-sent events, D173: a `changed` event, `{ "nodes": [...] }`, each
 time some of those nodes change, coalesced over half a second and propagated along interface edges,
-every node without `nodes`; a comment every 25 s keeps it open); `GET /plugins/<id>/queue` (what
-waits in a connector's queue, D73:
+every node without `nodes`; a comment every 25 s keeps it open; it opens with a `started` event,
+`{ "at": <ms> }`, when the instance started); `GET /plugins/<id>/queue` (what waits in a connector's
+queue, D73:
 `{ account, entries: [{ chat, text, command, queuedAt, waitingUntil, intervalS, nodes }], coalesced }`,
 each node with its `origin` and its `cancel`, `{ on?, when?, test?, deadline? }`, and `coalesced`
 the sends merged since the start, `{ count, pairs: [{ nodes: [a, b], count }] }`; 404 for a node

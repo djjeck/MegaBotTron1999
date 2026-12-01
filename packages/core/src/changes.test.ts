@@ -13,6 +13,9 @@ import { Core } from './core.ts';
 import { type GraphInput } from './graph.ts';
 import { definePlugin, type PluginContext } from './plugin.ts';
 
+/** How a change stream opens: when the instance started (here, the wiring's time). */
+const OPENED = ': open\n\nevent: started\ndata: {"at":1000}\n\n';
+
 describe('Changes', () => {
   it('coalesces touches, propagates them along readers, and tells only while heard', () => {
     const clock = new VirtualClock();
@@ -151,7 +154,11 @@ describe('what touches a node (D173)', () => {
 describe('the live routes (D173)', () => {
   async function serve() {
     const s = await setup();
-    server = controlServer({ controls: s.core.controls, settings: s.core.settings });
+    server = controlServer({
+      controls: s.core.controls,
+      settings: s.core.settings,
+      startedAt: 1_000,
+    });
     await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
     const { port } = server.address() as { port: number };
     return { ...s, base: `http://127.0.0.1:${port}` };
@@ -206,7 +213,7 @@ describe('the live routes (D173)', () => {
     const reader = (res.body as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
     const next = async (): Promise<string> => decoder.decode((await reader.read()).value);
-    expect(await next()).toBe(': open\n\n');
+    expect(await next()).toBe(OPENED);
     game.store.write('alice', 1);
     clock.advance(CHANGE_COALESCE_MS);
     // The game itself is not asked for: its reader is.
@@ -219,7 +226,7 @@ describe('the live routes (D173)', () => {
     // Every node when none is named.
     const all = await fetch(`${base}/changes`);
     const r2 = (all.body as ReadableStream<Uint8Array>).getReader();
-    expect(decoder.decode((await r2.read()).value)).toBe(': open\n\n');
+    expect(decoder.decode((await r2.read()).value)).toBe(OPENED);
     game.store.write('bob', 1);
     clock.advance(CHANGE_COALESCE_MS);
     expect(decoder.decode((await r2.read()).value)).toBe(

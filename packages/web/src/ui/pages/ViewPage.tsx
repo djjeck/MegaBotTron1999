@@ -18,6 +18,8 @@
  *   while its last ask is unanswered (D172), and those of a node at once after an action ran on it
  *   (once its unanswered ask is answered, if one is). Each is keyed by its node, its read and its
  *   input.
+ * - **Its layout** is read once, then again when its change stream says the instance restarted (a
+ *   module upgraded may change it), and every ten minutes.
  */
 import type { ReactNode } from 'react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -300,13 +302,19 @@ export function ViewPage(props: PageProps) {
   }, [keys]);
   // The changes of the nodes it shows (D173): the reads on screen of those that changed, asked
   // again; all of them when the tab shows again and at the safety refresh.
-  useLive(Object.values(bound), (changed) => {
-    bump(changed ?? Object.values(bound));
-    void ask(
-      current.current.filter((a) => changed === undefined || changed.has(a.node)),
-      true
-    );
-  });
+  // Its layout is read again once the instance restarted (a module upgraded), else every ten
+  // minutes.
+  useLive(
+    Object.values(bound),
+    (changed) => {
+      bump(changed ?? Object.values(bound));
+      void ask(
+        current.current.filter((a) => changed === undefined || changed.has(a.node)),
+        true
+      );
+    },
+    view.reload
+  );
   // After an action ran on a node: the reads of that node asked again at once.
   const refresh = useCallback(
     (of: string) => {

@@ -68,7 +68,8 @@
  * - `GET /changes?nodes=<id>,<id>`: a stream of server-sent events (D173), one `changed` event
  *   (`{"nodes": [...]}`) each time some of those nodes change, coalesced over about half a second
  *   and propagated along interface edges; a comment every `HEARTBEAT_MS` keeps it open. Every
- *   node without `nodes`.
+ *   node without `nodes`. It opens with a `started` event (`{"at": <ms>}`), when the instance
+ *   started, so that a page open across a restart reads its layout again.
  * - `GET /plugins/<id>/queue`: what waits in a connector's queue (D73), with each send's nodes and
  *   their cancel conditions, and the sends it coalesced since the start, by pair of nodes; 404
  *   for a node that is not a connector.
@@ -152,6 +153,9 @@ import { type SettingsRegistry } from './settings.ts';
 export const MAX_READS = 200;
 /** How often an open `GET /changes` stream hears a comment, so that no proxy closes it idle. */
 export const HEARTBEAT_MS = 25_000;
+
+/** When this process started (ms since the epoch), as `/changes` tells it as it opens. */
+const STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
 
 /** A `POST /reads` body: reads by node, name and input (each field a text, as a query's). */
 function readsOf(body: unknown): { node: string; read: string; input: Record<string, string> }[] {
@@ -352,6 +356,8 @@ export interface ControlOptions {
   restart?: () => void;
   /** The release the instance runs, and the commit its image was built from when known. */
   build?: Build;
+  /** When the instance started (ms since the epoch); this process's start by default. */
+  startedAt?: number;
 }
 
 /** A release, and the commit its image was built from (unknown outside a published image). */
@@ -461,7 +467,11 @@ export function controlHandler(
           // No proxy buffers it.
           'x-accel-buffering': 'no',
         });
-        res.write(': open\n\n');
+        // When the instance started: an open page tells a restart from a broken stream by it, and
+        // reads its layout again (a module upgraded since, D170).
+        res.write(
+          `: open\n\nevent: started\ndata: ${JSON.stringify({ at: o.startedAt ?? STARTED_AT })}\n\n`
+        );
         const stop = controls.changes((nodes) => {
           const told = [...nodes].filter((n) => only === undefined || only.has(n));
           if (told.length > 0)

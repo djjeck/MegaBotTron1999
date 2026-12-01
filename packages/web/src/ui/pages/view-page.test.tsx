@@ -171,6 +171,24 @@ describe('a view’s page (D170)', () => {
     await waitFor(() => expect(within(chosen).getByText('7')).toBeDefined());
   });
 
+  it('reads its layout again once the instance restarted, not when its stream only broke', async () => {
+    const api = serve();
+    render(<ViewPage loggedOut={() => {}} section="gold" />);
+    await screen.findByRole('table', { name: 'Players' });
+    const layouts = () => api.calls.filter((c) => c === 'GET /graph/view').length;
+    expect(layouts()).toBe(1);
+    const stream = api.streams[0];
+    stream?.started(1_000);
+    // A stream opened again on the same instance: the same start.
+    stream?.reopen();
+    stream?.started(1_000);
+    expect(layouts()).toBe(1);
+    // Started again (a module upgraded): its layout asked again.
+    stream?.reopen();
+    stream?.started(2_000);
+    await waitFor(() => expect(layouts()).toBe(2));
+  });
+
   it('says when no view is at its path', async () => {
     serve();
     render(<ViewPage loggedOut={() => {}} section="nowhere" />);

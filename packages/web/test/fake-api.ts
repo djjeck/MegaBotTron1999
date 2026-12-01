@@ -27,6 +27,10 @@ export interface FakeStream {
   change(nodes: string[]): void;
   /** It broke and opened again, as an `EventSource` does on its own. */
   reopen(): void;
+  /** Says when the instance started, as the stream does as it opens. */
+  started(at: number): void;
+  /** Any event, its data as written. */
+  send(type: string, data: string): void;
 }
 
 /**
@@ -84,6 +88,8 @@ export function fakeApi(routes: Record<string, Answer>): FakeApi {
           closed: false,
           change: (nodes) => this.emit('changed', JSON.stringify({ nodes })),
           reopen: () => this.emit('open', ''),
+          started: (at) => this.emit('started', JSON.stringify({ at })),
+          send: (type, data) => this.emit(type, data),
         };
         this.stream = stream;
         api.streams.push(stream);

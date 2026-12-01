@@ -8,6 +8,8 @@
  * - **A safety refresh** asks every read every `SAFETY_REFRESH_MS` while the tab is visible, for a
  *   change the core cannot see (a read that depends on the time).
  * - A stream that broke and opened again asks every read once, for what it missed meanwhile.
+ * - **A restart:** each stream opens with when the instance started (`started`); a time other than
+ *   the first one heard says the instance restarted, and the page reads its layout again.
  */
 import { useEffect, useRef } from 'react';
 import { api } from '#src/ui/api.ts';
@@ -51,11 +53,21 @@ const hidden = (): boolean => document.visibilityState === 'hidden';
 
 /**
  * Hears the changes of `nodes` while the page is visible: `changed(nodes)` with those that changed,
- * `changed()` for every read (shown again, the stream back, the safety refresh).
+ * `changed()` for every read (shown again, the stream back, the safety refresh); and
+ * `restarted()` once the stream, opened again, says the instance started at another time than the
+ * first one heard.
  */
-export function useLive(nodes: readonly string[], changed: (nodes?: ReadonlySet<string>) => void) {
+export function useLive(
+  nodes: readonly string[],
+  changed: (nodes?: ReadonlySet<string>) => void,
+  restarted?: () => void
+) {
   const latest = useRef(changed);
   latest.current = changed;
+  const onRestart = useRef(restarted);
+  onRestart.current = restarted;
+  // When the instance started, as the first stream said it.
+  const startedAt = useRef<number | undefined>(undefined);
   const key = [...new Set(nodes)].sort().join(',');
   useEffect(() => {
     if (key === '') return undefined;
@@ -68,6 +80,18 @@ export function useLive(nodes: readonly string[], changed: (nodes?: ReadonlySet<
         // Opened again after it broke: what changed meanwhile was not heard.
         if (opened) latest.current();
         opened = true;
+      });
+      s.addEventListener('started', (e) => {
+        let at: unknown;
+        try {
+          at = (JSON.parse((e as MessageEvent<string>).data) as { at?: unknown }).at;
+        } catch {
+          return;
+        }
+        if (typeof at !== 'number') return;
+        const was = startedAt.current;
+        startedAt.current = at;
+        if (was !== undefined && was !== at) onRestart.current?.();
       });
       s.addEventListener('changed', (e) => {
         try {
