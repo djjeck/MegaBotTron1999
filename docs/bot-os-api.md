@@ -1314,7 +1314,13 @@ interface StoreFiles {
   (bot-os.md D201): its graph node's `filesMaxMb` (§2.1), edited in its panel; `FILES_MAX_MB` is
   then only the total of the nodes that set none. The limits are read at each write
   (`Stores.limitsOf`, `Stores.setFilesTotal`), so a total changed by a save holds at once, with no
-  restart. What a node's files take is in `GET /status` (its `files`, §4.11) while it keeps any.
+  restart. What a node's files take is in `GET /status` (its `files`, §4.11) while it keeps any. **A
+  plugin's shared files** (`<data>/shared/<plugin>/files/`, §4.9, bot-os.md D202) count against each
+  of its nodes' totals: a write to a node's own files counts them
+  (`… 2.0 MB of them its plugin's shared files, over the 256.0 MB an instance may keep`), and a
+  write to the shared ones is refused if it would take any node of the plugin past its own total,
+  the error naming it; the core tells the stores each instance's plugin as the graph loads
+  (`Stores.setPlugins`), and with none loaded the shared files keep to the deployment's total.
 - **Migrations** see the files (`MigrationStore` is a `Store`). The staged copy hard-links them
   rather than copying them (a copy where the file system refuses a link), as they may be large: a
   write replaces a file by a rename and a delete unlinks it, never a change in place, so the store's
@@ -2207,7 +2213,8 @@ connector plugin reads and writes, `<data>/shared/<plugin>/`, sealed as `ctx.sec
 additional data `shared:<plugin>/<document>`), so that a credential one node keeps (a key saved
 under a name) is another's to use without being typed again. It is no instance's store (its id,
 `shared:<plugin>`, is none an instance can have): the instances' listing and the clean-up of
-orphaned stores leave it out.
+orphaned stores leave it out. Its files count against the file space of each node of the plugin
+(§4.2, bot-os.md D202).
 
 **Sensitive config fields** (bot-os.md D124, `packages/core/src/sensitive.ts`): a plugin marks the
 keys of its config whose values must never be shown back in its manifest's `configSensitive` (a
@@ -2328,11 +2335,13 @@ control API, the web UI and later the agents, whose grants will be subsets of it
   if it keeps a state (its instance's `view`, bot-os.md D72), one line of it (`summary`), for its
   card; a connector whose queue coalesced sends since the start says so there too
   (`2 sends coalesced: a + b (2)`, D73).
-- **What a node's files take** (bot-os.md D201), its `files` in `GET /status`, while it keeps any:
-  `{ used, limit, default? }` in bytes, `limit` its node's own total or the deployment's, `default`
-  the deployment's; their sizes alone are read (a directory listing and a `stat` each). The editor
-  warns on its card from 85 % of the limit, shows an error from 95 %, and offers the limit in its
-  panel.
+- **What a node's files take** (bot-os.md D201), its `files` in `GET /status`, while there are any:
+  `{ used, shared?, limit, default? }` in bytes, `used` its own files and its plugin's shared ones
+  (D202), `shared` the shared part (absent for none), `limit` its node's own total or the
+  deployment's, `default` the deployment's; their sizes alone are read (a directory listing and a
+  `stat` each, of the shared directory too). `GET /plugins/<id>/files` gives its own files, what
+  they take (`used`) and, as `shared`, what its plugin's shared ones take. The editor warns on its
+  card from 85 % of the limit, shows an error from 95 %, and offers the limit in its panel.
 - **What holds a node back** (bot-os.md D98), its `backoff` in `GET /status`, while there is any:
   each command the retry-loop guard holds back (§4.6, Command answers),
   `{ account, chat, command, reason, count, until }`.

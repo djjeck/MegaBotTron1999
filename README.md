@@ -87,7 +87,8 @@ with its own authentication, rather than publishing the port.
   256 MB together ([docs/bot-os.md](docs/bot-os.md) D149); `FILE_MAX_MB` and `FILES_MAX_MB` in the
   environment set other limits. A node sets its own total in the graph editor (its panel's File
   space, D201), in force at Apply with no restart; `FILES_MAX_MB` is then the total of the nodes
-  that set none.
+  that set none. The files a plugin's nodes share (`shared/<plugin>/`) count against each of those
+  nodes' totals (D202).
 - **Restart policy:** run it with `--restart unless-stopped` (or Compose's
   `restart: unless-stopped`): the owner applies a saved graph or an installed module by
   `POST /restart`, which stops the instance, its state kept, and exits for Docker to start it again.

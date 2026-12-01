@@ -47,10 +47,12 @@ export function filesAlert(
   const share = usage.used / usage.limit;
   if (share < FILES_WARN) return undefined;
   const text = `${mb(usage.used)} / ${mb(usage.limit)} MB`;
+  const shared =
+    usage.shared === undefined ? '' : `, ${mb(usage.shared)} MB of them its plugin's shared files`;
   return {
     tone: share >= FILES_FULL ? 'error' : 'warning',
     text,
-    title: `Its files take ${text} (${Math.round(share * 100)} %): past the limit, its plugin can keep no more. Raise it in its panel.`,
+    title: `Its files take ${text} (${Math.round(share * 100)} %${shared}): past the limit, its plugin can keep no more. Raise it in its panel.`,
   };
 }
 
@@ -121,14 +123,17 @@ export function NodeFiles(props: { id: string }) {
       live = false;
     };
   }, [props.id]);
-  if (view === undefined || view.files.length === 0) return null;
+  if (view === undefined || (view.files.length === 0 && view.shared === undefined)) return null;
   const href = (name: string): string => `api/plugins/${seg(props.id)}/files/${seg(name)}`;
   return (
     <section aria-label={`files of ${props.id}`}>
       <h3>Files</h3>
       <p className="muted small">
-        {view.files.length} {view.files.length === 1 ? 'file' : 'files'}, {sizeText(view.used)} of
-        the {sizeText(view.limits.total)} it may keep.
+        {view.files.length} {view.files.length === 1 ? 'file' : 'files'}, {sizeText(view.used)}
+        {view.shared === undefined
+          ? ''
+          : ` and its plugin's shared files ${sizeText(view.shared)}`}{' '}
+        of the {sizeText(view.limits.total)} it may keep.
       </p>
       <ul className="files">
         {view.files.map((f) => (

@@ -13,7 +13,7 @@ import { graphDiff, GraphFile, graphFileControls, locateProblem } from './graph-
 import { graphText } from './graph-view.ts';
 import { definePlugin, type Plugin } from './plugin.ts';
 import { shutdown } from './shutdown.ts';
-import { type StoreFiles } from './store.ts';
+import { sharedStoreId, type StoreFiles, Stores } from './store.ts';
 
 /** A game's parser that offers its score. */
 const scorer = definePlugin({
@@ -414,6 +414,52 @@ describe('the core on the graph file', () => {
     // A node of another instance in the graph saved takes nothing of it.
     controls.save(graph({ instance: 'other', filesMaxMb: 5 }));
     expect(usage()).toMatchObject({ limit: 256 * MB });
+    await core.stop();
+  });
+
+  it('counts its plugin’s shared files in each node’s usage and against its limit (D202)', async () => {
+    const MB = 2 ** 20;
+    const kept = new Map<string, StoreFiles>();
+    const painter = definePlugin({
+      manifest: { id: 'painter', kinds: ['stats'], description: 'keeps pictures' },
+      create: (ctx) => {
+        kept.set(ctx.id, ctx.store.files);
+        return {};
+      },
+    });
+    // The files every painter node shares, half a megabyte.
+    new Stores(dir)
+      .open(sharedStoreId('painter'))
+      .files.write('palette.png', new Uint8Array(MB / 2));
+    write('graph.json', {
+      version: 2,
+      nodes: [
+        { id: 'big', plugin: 'painter' },
+        { id: 'small', plugin: 'painter', filesMaxMb: 1 },
+        { id: 'scorer', plugin: 'scorer' },
+      ],
+      edges: [],
+    });
+    const { core } = instance(painter);
+    await core.start();
+    const usage = (id: string) => core.controls.status().plugins.find((p) => p.id === id)?.files;
+    // Shown on each node of the plugin, though neither keeps a file of its own; none on another.
+    expect(usage('big')).toEqual({
+      used: MB / 2,
+      shared: MB / 2,
+      limit: 256 * MB,
+      default: 256 * MB,
+    });
+    expect(usage('small')).toMatchObject({ used: MB / 2, shared: MB / 2, limit: MB });
+    expect(usage('scorer')).toBeUndefined();
+    expect(core.controls.files('small')).toMatchObject({ files: [], used: 0, shared: MB / 2 });
+    expect(core.controls.files('scorer')).not.toHaveProperty('shared');
+    // A node's own write counts them.
+    expect(() => kept.get('small')?.write('a.png', new Uint8Array(MB / 2 + 1))).toThrow(
+      "512.0 KB of them its plugin's shared files, over the 1.0 MB an instance may keep"
+    );
+    kept.get('big')?.write('a.png', new Uint8Array(MB / 2 + 1));
+    expect(usage('big')).toMatchObject({ used: MB + 1, shared: MB / 2 });
     await core.stop();
   });
 

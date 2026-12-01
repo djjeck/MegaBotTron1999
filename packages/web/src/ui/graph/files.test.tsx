@@ -52,6 +52,15 @@ describe('a node’s files in its panel (D149)', () => {
     fireEvent.click(screen.getByLabelText('node chat · out'));
     fireEvent.click(await screen.findByLabelText('node parser'));
     expect(await screen.findByText('1 file, 300 B of the 256.0 MB it may keep.')).toBeDefined();
+    // None of its own, but its plugin's shared ones (D202): said, as they count against its limit.
+    answer = [200, { ...FILES, files: [], used: 0, shared: 3 * 2 ** 20 }];
+    fireEvent.click(screen.getByLabelText('node chat · out'));
+    fireEvent.click(await screen.findByLabelText('node parser'));
+    expect(
+      await screen.findByText(
+        "0 files, 0 B and its plugin's shared files 3.0 MB of the 256.0 MB it may keep."
+      )
+    ).toBeDefined();
     answer = [200, { ...FILES, files: [], used: 0 }];
     fireEvent.click(screen.getByLabelText('node chat · out'));
     fireEvent.click(await screen.findByLabelText('node parser'));
@@ -116,6 +125,10 @@ describe('a node’s files in its panel (D149)', () => {
       text: '1 / 1 MB',
       title: expect.stringContaining('(96 %)'),
     });
+    // Its plugin's shared files, counted in (D202), said.
+    expect(filesAlert({ used: 90 * MB, shared: 40 * MB, limit: 100 * MB })?.title).toContain(
+      "(90 %, 40 MB of them its plugin's shared files)"
+    );
   });
 
   it('words a size', () => {

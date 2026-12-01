@@ -140,6 +140,8 @@ export interface NodeFiles {
   info(name: string): StoreFileInfo | undefined;
   /** What they take together, in bytes. */
   used(): number;
+  /** What its plugin's shared files take, in bytes, counted against its limit too (D202). */
+  shared?(): number;
   readonly limit: FileLimits;
 }
 
@@ -148,13 +150,21 @@ export interface FilesView {
   files: StoreFileInfo[];
   /** What they take together, in bytes. */
   used: number;
+  /**
+   * What its plugin's shared files take, in bytes, which count against its total too (D202);
+   * absent for none.
+   */
+  shared?: number;
   /** How much a file, and the instance's files together, may take. */
   limits: FileLimits;
 }
 
 /** What a node's files take, in bytes, and may take together (D201), on its control. */
 export interface FilesUsage {
+  /** Its own files and its plugin's shared ones (D202). */
   used: number;
+  /** Of `used`, what its plugin's shared files take (D202); absent for none. */
+  shared?: number;
   /** The total its files may take: its node's own (`filesMaxMb`), else the deployment's. */
   limit: number;
   /** The deployment's total, which a node that sets none keeps to; absent when unknown. */
@@ -413,14 +423,20 @@ export class Controls {
     });
   }
 
-  /** What a node's files take and may (D201), while it keeps some; their sizes alone are read. */
+  /**
+   * What a node's files take and may (D201), its plugin's shared ones counted (D202), while there
+   * are any; their sizes alone are read.
+   */
   private filesUsage(id: string): FilesUsage | undefined {
     const files = this.host.files?.(id);
-    const used = files?.used() ?? 0;
-    if (files === undefined || used === 0) return undefined;
+    if (files === undefined) return undefined;
+    const shared = files.shared?.() ?? 0;
+    const used = files.used() + shared;
+    if (used === 0) return undefined;
     const fallback = this.host.fileLimits?.total;
     return {
       used,
+      ...(shared === 0 ? {} : { shared }),
       limit: files.limit.total,
       ...(fallback === undefined ? {} : { default: fallback }),
     };
@@ -771,7 +787,13 @@ export class Controls {
   files(id: string): FilesView | undefined {
     const files = this.host.files?.(id);
     if (files === undefined) return undefined;
-    return { files: files.list(), used: files.used(), limits: files.limit };
+    const shared = files.shared?.() ?? 0;
+    return {
+      files: files.list(),
+      used: files.used(),
+      ...(shared === 0 ? {} : { shared }),
+      limits: files.limit,
+    };
   }
 
   /**

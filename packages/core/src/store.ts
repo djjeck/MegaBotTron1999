@@ -14,7 +14,10 @@
  * `<instance>/files/`, each written atomically as a document is, mode 600, its media type and when
  * it was written kept beside it (`files/.meta/<name>.json`). A file over the size a file may have,
  * or that would take the instance's files past their total (its node's own, read at each write,
- * else the deployment's: bot-os.md D201), is refused with why. A migration's
+ * else the deployment's: bot-os.md D201), is refused with why. The files its plugin's nodes share
+ * (`shared/<plugin>/files/`, D185) count against each of those nodes' totals (D202): a write to an
+ * instance's counts them, and a write to the shared ones is refused if it would take any of those
+ * nodes past its own. A migration's
  * staged copy hard-links the files rather than copying them: every write replaces a file by a
  * rename, never in place, so the store's own files stay as they were whatever the migration does.
  *
@@ -282,23 +285,28 @@ class MemoryFiles implements FileBackend {
   }
 }
 
+/** What a store's files keep to, as the stores say at each write. */
+interface FilesPolicy {
+  /** Its limits now: read at each write, so that its node's own, changed, holds at once (D201). */
+  limits: () => FileLimits;
+  /**
+   * Why a file of `size` bytes written as `name` on `backend` would take the files past a total
+   * (its own, or a node's that counts them, D202), or undefined if it fits.
+   */
+  room: (backend: FileBackend, name: string, size: number) => string | undefined;
+  /** What its plugin's shared files take, in bytes, counted against its total (D202). */
+  shared: () => number;
+  now: () => number;
+  changed: () => void;
+}
+
 /** A plugin's files, its names and sizes checked, on a backend. */
 class BackendFiles implements StoreFiles {
   readonly backend: FileBackend;
-  /** Its limits now: read at each write, so that its node's own, changed, holds at once (D201). */
-  private readonly limits: () => FileLimits;
-  private readonly now: () => number;
-  private readonly changed: () => void;
-  constructor(
-    backend: FileBackend,
-    limits: () => FileLimits,
-    now: () => number,
-    changed: () => void = () => {}
-  ) {
+  private readonly policy: FilesPolicy;
+  constructor(backend: FileBackend, policy: FilesPolicy) {
     this.backend = backend;
-    this.limits = limits;
-    this.now = now;
-    this.changed = changed;
+    this.policy = policy;
   }
   write(name: string, bytes: Uint8Array, options: { type?: string } = {}): void {
     checkFileName(name);
@@ -307,22 +315,18 @@ class BackendFiles implements StoreFiles {
     if (type !== undefined && (type.length > 127 || !MEDIA_TYPE.test(type)))
       throw new Error(`file ${name}: not a media type: ${JSON.stringify(type)}`);
     const size = bytes.byteLength;
-    const { file, total } = this.limits();
+    const { file } = this.policy.limits();
     if (size > file)
       throw new FileLimitError(
         `file ${name} is ${sized(size)}, over the ${sized(file)} a file may be`
       );
-    const kept = this.backend.used(name);
-    if (kept + size > total)
-      throw new FileLimitError(
-        `file ${name} (${sized(size)}) would take the files to ${sized(kept + size)}, ` +
-          `over the ${sized(total)} an instance may keep`
-      );
+    const full = this.policy.room(this.backend, name, size);
+    if (full !== undefined) throw new FileLimitError(full);
     this.backend.set(name, bytes, {
       type: type?.toLowerCase() ?? guessType(name),
-      written: this.now(),
+      written: this.policy.now(),
     });
-    this.changed();
+    this.policy.changed();
   }
   read(name: string): Uint8Array | undefined {
     checkFileName(name);
@@ -339,15 +343,19 @@ class BackendFiles implements StoreFiles {
   delete(name: string): void {
     checkFileName(name);
     this.backend.delete(name);
-    this.changed();
+    this.policy.changed();
   }
-  /** What every file takes together, in bytes. */
+  /** What every file takes together, in bytes: its own, not its plugin's shared ones. */
   used(): number {
     return this.backend.used();
   }
+  /** What its plugin's shared files take, in bytes, counted against its total too (D202). */
+  shared(): number {
+    return this.policy.shared();
+  }
   /** The limits it keeps to, now. */
   get limit(): FileLimits {
-    return { ...this.limits() };
+    return { ...this.policy.limits() };
   }
 }
 
@@ -504,6 +512,8 @@ export class Stores {
   readonly fileLimits: FileLimits;
   /** The totals the nodes set for their instances' files, in bytes, by instance (D201). */
   private readonly totals = new Map<string, number>();
+  /** The plugin each instance runs, whose shared files count against its total (D202). */
+  private readonly plugins = new Map<string, string>();
 
   constructor(dataDir?: string, o: StoresOptions = {}) {
     this.dataDir = dataDir;
@@ -513,12 +523,79 @@ export class Stores {
   }
 
   private filesOn(backend: FileBackend, id: string): BackendFiles {
-    return new BackendFiles(
-      backend,
-      () => this.limitsOf(id),
-      this.now,
-      () => this.changed(id)
-    );
+    return new BackendFiles(backend, {
+      limits: () => this.limitsOf(id),
+      room: (own, name, size) => this.room(id, own, name, size),
+      shared: () => this.sharedUsed(id),
+      now: this.now,
+      changed: () => this.changed(id),
+    });
+  }
+
+  /**
+   * Sets the plugin each instance runs (D202), all at once, as the graph loaded says, so that the
+   * files its plugin's nodes share count against its total. An instance left out counts none.
+   */
+  setPlugins(plugins: Iterable<readonly [instance: string, plugin: string]>): void {
+    this.plugins.clear();
+    for (const [instance, plugin] of plugins) this.plugins.set(instance, plugin);
+  }
+
+  /** The instances that run `plugin`, sorted (D202). */
+  private membersOf(plugin: string): string[] {
+    return [...this.plugins]
+      .filter(([, p]) => p === plugin)
+      .map(([id]) => id)
+      .sort();
+  }
+
+  /** A store's files where they are, without making a store: for what they take. */
+  private filesBackend(id: string): FileBackend {
+    const dir = this.dirOf(id);
+    return dir === undefined
+      ? new MemoryFiles(this.memoryFiles.get(id) ?? new Map())
+      : new DirFiles(path.join(dir, FILES_DIR));
+  }
+
+  /**
+   * What the files an instance's plugin's nodes share take, in bytes (D202): 0 for an instance
+   * whose plugin is not known (a shared store's own id among them). Their sizes alone are read.
+   */
+  sharedUsed(id: string): number {
+    const plugin = this.plugins.get(id);
+    return plugin === undefined ? 0 : this.filesBackend(`${SHARED}${plugin}`).used();
+  }
+
+  /**
+   * Why `size` more bytes as `name` would take the files past a total, or undefined if they fit
+   * (D201, D202). An instance's own files and its plugin's shared ones count against its total; a
+   * shared file counts against the total of each instance of its plugin, or, with none loaded,
+   * the deployment's.
+   */
+  private room(id: string, own: FileBackend, name: string, size: number): string | undefined {
+    const kept = own.used(name);
+    const what = `file ${name} (${sized(size)}) would take`;
+    const members = id.startsWith(SHARED) ? this.membersOf(id.slice(SHARED.length)) : undefined;
+    if (members === undefined || members.length === 0) {
+      const shared = this.sharedUsed(id);
+      const { total } = this.limitsOf(id);
+      const all = kept + shared + size;
+      return all <= total
+        ? undefined
+        : `${what} the files to ${sized(all)}` +
+            (shared === 0 ? '' : `, ${sized(shared)} of them its plugin's shared files`) +
+            `, over the ${sized(total)} an instance may keep`;
+    }
+    for (const m of members) {
+      const all = this.filesBackend(m).used() + kept + size;
+      const { total } = this.limitsOf(m);
+      if (all > total)
+        return (
+          `${what} the files of ${m}, its own and its plugin's shared ones, to ${sized(all)}, ` +
+          `over the ${sized(total)} it may keep`
+        );
+    }
+    return undefined;
   }
 
   /** How much an instance's files may take now: its node's total, else the deployment's (D201). */

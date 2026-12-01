@@ -1370,6 +1370,10 @@ export class Core {
     this.entries = compiled.entries;
     this.loadedGraph = compiled.graph;
     for (const n of compiled.graph.nodes) this.limitFiles(n);
+    // Each instance's plugin, whose shared files count against its own total (D202).
+    this.stores.setPlugins(
+      [...this.entries.values()].map((e) => [e.node.instance, e.manifest.id] as const)
+    );
     this.bus = compiled.bus;
     this.heldNodes = this.heldOf(compiled.held);
     this.keepSources();

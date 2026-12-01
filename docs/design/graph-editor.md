@@ -154,8 +154,9 @@ The states are D64's and D180's; only their drawing changes.
   naming what Apply will do: _Disables on Apply_, _Stop clears on Apply_, _New: starts on Apply_.
 - **Drift** (P5) keeps its pill, amber, while it is recent or has tripped.
 - **Files near their limit** (D201): from 85 % of the node's file space a pill, amber, with what
-  they take (_241 / 256 MB_), and the screen's last line in amber (unless the check has one to say);
-  from 95 % both red. Zoomed out, the corner badge, after the check's.
+  they take (_241 / 256 MB_, its plugin's shared files counted in, D202), and the screen's last line
+  in amber (unless the check has one to say); from 95 % both red. Zoomed out, the corner badge,
+  after the check's.
 - One ring at a time: selected, then refusal, then warning, then draft.
 
 ## 5. Buttons

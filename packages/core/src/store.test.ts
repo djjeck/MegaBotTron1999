@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type MigrationStore, type StoreFiles, Stores } from './store.ts';
+import { type MigrationStore, sharedStoreId, type StoreFiles, Stores } from './store.ts';
 
 // Windows has no POSIX modes: there, a file's is 0o666 (0o444 read-only), whatever was asked.
 const posixModes = process.platform !== 'win32';
@@ -279,6 +279,56 @@ describe('a store’s files (D149)', () => {
     expect((new Stores(dataDir).open('none').files as StoreFiles & { used(): number }).used()).toBe(
       0
     );
+  });
+
+  it('counts a plugin’s shared files against each of its instances’ totals (D202)', () => {
+    for (const stores of [
+      new Stores(dataDir, { fileLimits: { file: 3000, total: 4000 } }),
+      new Stores(undefined, { fileLimits: { file: 3000, total: 4000 } }),
+    ]) {
+      const shared = stores.open(sharedStoreId('painter')).files;
+      // No instance known: the deployment's total holds the shared files alone.
+      shared.write('one', new Uint8Array(2500));
+      expect(() => shared.write('two', new Uint8Array(2000))).toThrow(
+        'file two (2.0 KB) would take the files to 4.4 KB, over the 3.9 KB an instance may keep'
+      );
+      stores.setPlugins([
+        ['a', 'painter'],
+        ['b', 'painter'],
+        ['c', 'other'],
+      ]);
+      stores.setFilesTotal('b', 3000);
+      const a = stores.open('a').files as StoreFiles & { used(): number; shared(): number };
+      const b = stores.open('b').files as StoreFiles & { used(): number; shared(): number };
+      expect([a.used(), a.shared(), stores.sharedUsed('c'), stores.sharedUsed('none')]).toEqual([
+        0, 2500, 0, 0,
+      ]);
+      // A write to an instance's own counts them.
+      b.write('x', new Uint8Array(500));
+      expect(() => b.write('y', new Uint8Array(1))).toThrow(
+        "file y (1 B) would take the files to 2.9 KB, 2.4 KB of them its plugin's shared files, " +
+          'over the 2.9 KB an instance may keep'
+      );
+      expect(() => a.write('y', new Uint8Array(1600))).toThrow('over the 3.9 KB');
+      // Another plugin's instance counts none of them.
+      stores.open('c').files.write('y', new Uint8Array(3000));
+      // A shared write is held to each instance's total: here b's, the lower.
+      expect(() => shared.write('two', new Uint8Array(1))).toThrow(
+        "file two (1 B) would take the files of b, its own and its plugin's shared ones, to 2.9 KB, " +
+          'over the 2.9 KB it may keep'
+      );
+      // A file replaced counts once.
+      shared.write('one', new Uint8Array(2000));
+      shared.write('two', new Uint8Array(500));
+      // b's raised: a's now holds it.
+      stores.setFilesTotal('b', 10_000);
+      a.write('big', new Uint8Array(1000));
+      expect(() => shared.write('three', new Uint8Array(600))).toThrow('the files of a');
+      // Forgotten with a new set: none known, the deployment's total again.
+      stores.setPlugins([]);
+      expect(a.shared()).toBe(0);
+      shared.write('three', new Uint8Array(600));
+    }
   });
 
   it('migrates them hard-linked, never copied, the store’s own left as they were', async () => {
