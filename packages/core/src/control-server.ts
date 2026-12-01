@@ -59,10 +59,11 @@
  * - `GET /views/<id>/style.css`: a view node's stylesheet (bot-os.md D175), as its module shipped
  *   it and the check took it, scoped to the view's body; `GET /views/<id>/files/<path>`, a picture
  *   it points at. 404 for a node that has none.
- * - `GET /widgets/<module>/<name>.js?v=<version>`: a module's widget's bundle (bot-os.md D200),
- *   an ES module, kept by the browser for good when `v` is its module's version (an upgrade
- *   changes the address), never otherwise; 404 for no such widget, 409 with why for one refused.
- *   `GET /graph/view` lists them (`widgets`: each its version or why it is refused, and the API).
+ * - `GET /widgets/<module>/<name>.js?v=<hash>`: a module's widget's bundle (bot-os.md D200), an
+ *   ES module, kept by the browser for good when `v` is its content's hash (a changed bundle
+ *   changes the address, whatever its module's version), never otherwise; 404 for no such widget,
+ *   409 with why for one refused. `GET /graph/view` lists them (`widgets`: each its version and
+ *   hash, or why it is refused, and the API).
  * - `GET /changes?nodes=<id>,<id>`: a stream of server-sent events (D173), one `changed` event
  *   (`{"nodes": [...]}`) each time some of those nodes change, coalesced over about half a second
  *   and propagated along interface edges; a comment every `HEARTBEAT_MS` keeps it open. Every
@@ -429,7 +430,7 @@ export function controlHandler(
         return;
       }
       // A module's widget's bundle (D200): long kept by the browser when its address carries its
-      // module's version (`?v=`), which an upgrade changes; never otherwise.
+      // content's hash (`?v=`), which any change to it changes; never otherwise.
       const widget = /^\/widgets\/([^/]+)\/([^/]+)\.js$/u.exec(route);
       if (!post && !put && widget !== null) {
         const ref = `${decodeURIComponent(widget[1] ?? '')}/${decodeURIComponent(widget[2] ?? '')}`;
@@ -439,7 +440,7 @@ export function controlHandler(
         res.writeHead(200, {
           'content-type': 'text/javascript; charset=utf-8',
           'cache-control':
-            url.searchParams.get('v') === bundle.version
+            url.searchParams.get('v') === bundle.hash
               ? 'private, max-age=31536000, immutable'
               : 'no-store',
         });

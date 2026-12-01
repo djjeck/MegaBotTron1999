@@ -181,8 +181,10 @@ module's: a module has no npm dependencies, §7.1) holds the tools, pinned to ex
   ESLint's `ignores`. Type-check the sources with a `tsconfig.json` that has `"jsx": "react-jsx"`
   and the DOM's `lib` (the vendored shell's base, extended), and keep `import type` for types
   (ESLint's `@typescript-eslint/consistent-type-imports` with `fixStyle: 'separate-type-imports'`).
-- **Bump the module's `version`** with any change to a bundle: the page loads a bundle by its
-  module's version (`?v=`) and keeps it for good, so the same version would show the old one.
+- **No version to bump for the browser:** the page loads a bundle by its content's hash (`?v=`) and
+  keeps it for good, so a changed bundle loads anew even under the same module version (a module
+  installed from a branch keeps its version across commits). Bump the version as a release of the
+  module asks, not for the cache.
 - **The widget API:** `api` in `module.json` says which `WidgetProps` the bundle was built against.
   When the shell's moves on (bot-os.md P13: until launch it may change, with its modules), rebuild
   against the new types and change `api` with it.
@@ -208,7 +210,6 @@ It is what `check:widgets` does, with the error written for the run's page; a wo
 ## Trying it
 
 Install the module (its folder, or its repository's link) and restart; add the view's node and wire
-its input. The view loads the bundle from the instance
-(`GET /widgets/<module>/<name>.js?v=<version>`, behind the UI's login) the first time a widget of it
-is drawn. `npm run dev` here runs an instance from the working tree, its modules in
-`.dev/data/modules/`.
+its input. The view loads the bundle from the instance (`GET /widgets/<module>/<name>.js?v=<hash>`,
+behind the UI's login) the first time a widget of it is drawn. `npm run dev` here runs an instance
+from the working tree, its modules in `.dev/data/modules/`.

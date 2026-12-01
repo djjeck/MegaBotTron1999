@@ -21,6 +21,7 @@
  *
  * Nothing in here knows of any game or any network.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { type BackoffView } from './answers.ts';
 import { type Buttons } from './commands.ts';
@@ -293,6 +294,10 @@ export interface PluginControl {
 export type ActResult = { output: unknown } | { error: string; refused?: boolean };
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** A widget's bundle's cache key (D200): the start of its bytes' SHA-256, in hex. */
+const contentHash = (data: Uint8Array): string =>
+  createHash('sha256').update(data).digest('hex').slice(0, 16);
 
 /**
  * The sends a queue coalesced, in words (`2 sends coalesced: a + b (2)`), or undefined for none.
@@ -653,26 +658,55 @@ export class Controls {
   }
 
   /**
-   * The widgets the modules offer (D200), by `<module>/<name>`: each its module's version, or why
-   * it is refused; and the widget API this shell offers.
+   * The widgets the modules offer (D200), by `<module>/<name>`: each its module's version, its
+   * bundle's hash (the cache key its address carries), or why it is refused; and the widget API
+   * this shell offers.
    */
   widgetCatalog(): WidgetCatalog {
     const widgets: WidgetCatalog['widgets'] = {};
-    for (const [ref, w] of this.host.widgets?.() ?? [])
-      widgets[ref] = { version: w.version, ...('error' in w ? { error: w.error } : {}) };
+    for (const [ref, w] of this.host.widgets?.() ?? []) {
+      const hash = 'error' in w ? undefined : this.bundleHash(w.file);
+      widgets[ref] = {
+        version: w.version,
+        ...(hash === undefined ? {} : { hash }),
+        ...('error' in w ? { error: w.error } : {}),
+      };
+    }
     return { api: WIDGET_API, widgets };
   }
 
+  /** Each bundle's hash, by its file, with the size and time it was read at. */
+  private readonly hashes = new Map<string, { size: number; mtimeMs: number; hash: string }>();
+
   /**
-   * A widget's bundle (D200), by `<module>/<name>`: its bytes and its module's version, why it is
-   * refused, or undefined for no such widget.
+   * A bundle's content as its cache key (D200): read again only once its file changed (its size or
+   * its time), so that a bundle changed without its module's version loads anew. Undefined for one
+   * that cannot be read.
    */
-  widgetBundle(ref: string): { data: Uint8Array; version: string } | { error: string } | undefined {
+  private bundleHash(file: string): string | undefined {
+    try {
+      const { size, mtimeMs } = fs.statSync(file);
+      const kept = this.hashes.get(file);
+      if (kept?.size === size && kept.mtimeMs === mtimeMs) return kept.hash;
+      const hash = contentHash(fs.readFileSync(file));
+      this.hashes.set(file, { size, mtimeMs, hash });
+      return hash;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * A widget's bundle (D200), by `<module>/<name>`: its bytes and their hash, why it is refused, or
+   * undefined for no such widget.
+   */
+  widgetBundle(ref: string): { data: Uint8Array; hash: string } | { error: string } | undefined {
     const w = this.host.widgets?.().get(ref);
     if (w === undefined) return undefined;
     if ('error' in w) return { error: w.error };
     try {
-      return { data: fs.readFileSync(w.file), version: w.version };
+      const data = fs.readFileSync(w.file);
+      return { data, hash: contentHash(data) };
     } catch (e) {
       return { error: `its bundle cannot be read: ${(e as Error).message}` };
     }

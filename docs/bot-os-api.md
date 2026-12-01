@@ -419,8 +419,8 @@ the kind of section and nothing else; `format` says how a value is drawn.
   value its read's at `path`), a column (a drawer's field, a gallery's badge) or a gallery's `card`
   (the row's value at its `path`, or the row). `reads` and `actions` name the members of its node it
   may use: checked against the bound node and added to the input's members, as a row action's. The
-  page imports its bundle from the instance (`GET /widgets/<module>/<name>.js?v=<version>`, §4.11)
-  and draws it with `WidgetProps` (`module-widget.ts`, widget API `"1"`): `value`, `row`, `options`,
+  page imports its bundle from the instance (`GET /widgets/<module>/<name>.js?v=<hash>`, §4.11) and
+  draws it with `WidgetProps` (`module-widget.ts`, widget API `"1"`): `value`, `row`, `options`,
   `node`, `revision` (one more each time the view hears its node change, D173), `read` and `act`
   (its node's reads and actions its placement names, as the view's own reads and a row's buttons; an
   action asks the node's leaves again), `openDialog` (the page's modal `<dialog>`, in the view's
@@ -2414,10 +2414,11 @@ read in `GET /status`, and raises an `async-read` notice, a `warning`, once per 
 input's fields texts as a query's; `{ answers }` in order, each `{ value }` or `{ error }`, each
 counted in its node's cost; bot-os.md D173); `GET /views/<id>/style.css` and
 `GET /views/<id>/files/<path>` (a view's stylesheet as its module shipped it, scoped to its body,
-and a picture it points at, D175; 404 for none); `GET /widgets/<module>/<name>.js?v=<version>` (a
+and a picture it points at, D175; 404 for none); `GET /widgets/<module>/<name>.js?v=<hash>` (a
 module's widget's bundle, bot-os.md D200, an ES module, kept by the browser for good when `v` is its
-module's version, never otherwise; 404 for none, 409 with why for one refused; `GET /graph/view`
-lists them, `widgets: { api, widgets: { "<module>/<name>": { version, error? } } }`);
+content's hash, the start of its SHA-256, never otherwise: a bundle changed loads anew whatever its
+module's version; 404 for none, 409 with why for one refused; `GET /graph/view` lists them,
+`widgets: { api, widgets: { "<module>/<name>": { version, hash?, error? } } }`);
 `GET /changes?nodes=<id>,…` (server-sent events, D173: a `changed` event, `{ "nodes": [...] }`, each
 time some of those nodes change, coalesced over half a second and propagated along interface edges,
 every node without `nodes`; a comment every 25 s keeps it open); `GET /plugins/<id>/queue` (what

@@ -1,7 +1,7 @@
 /**
  * A module's widget in a view (docs/bot-os.md D200): a React component its module ships, built into
  * an ES module (its bundle), which the page imports from the instance (`api/widgets/<module>/<name>.js`,
- * its module's version in the address, so that an upgrade loads anew) and draws in a table's cell, a
+ * its content's hash in the address, so that a changed bundle loads anew) and draws in a table's cell, a
  * gallery's card or a section of its own, with `WidgetProps`.
  *
  * - **One React:** the bundle imports `react`, `react/jsx-runtime` and `react-dom` bare; the page's
@@ -81,11 +81,14 @@ const loaded = new Map<string, Promise<WidgetType>>();
 /** Forgets the bundles imported (a test's). */
 export const forgetWidgets = (): void => loaded.clear();
 
-/** A widget's bundle's address (`<module>/<name>`), its module's version in it, from the page's. */
-export function widgetUrl(ref: string, version: string): string {
+/**
+ * A widget's bundle's address (`<module>/<name>`), from the page's, with its cache key: its content's
+ * hash (its module's version, from an instance before the hash).
+ */
+export function widgetUrl(ref: string, key: string): string {
   const [module = '', name = ''] = ref.split('/');
   return new URL(
-    `api/widgets/${seg(module)}/${seg(name)}.js?v=${encodeURIComponent(version)}`,
+    `api/widgets/${seg(module)}/${seg(name)}.js?v=${encodeURIComponent(key)}`,
     document.baseURI
   ).href;
 }
@@ -173,7 +176,9 @@ export function ModuleWidget(props: { placement: WidgetPlacement; value: unknown
   const ref = placement.widget;
   const entry = scope?.catalog?.widgets[ref];
   const url =
-    entry === undefined || entry.error !== undefined ? undefined : widgetUrl(ref, entry.version);
+    entry === undefined || entry.error !== undefined
+      ? undefined
+      : widgetUrl(ref, entry.hash ?? entry.version);
   const [got, setGot] = useState<{ url: string; widget?: WidgetType; error?: string }>();
   useEffect(() => {
     if (url === undefined) return undefined;

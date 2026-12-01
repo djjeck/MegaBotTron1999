@@ -48,10 +48,18 @@ export type ModuleWidgetDeclaration = z.output<typeof moduleWidgetSchema>;
 /** A widget as its module loaded it: its bundle's file, or why it is refused. */
 export type ModuleWidgetFile = { file: string } | { error: string };
 
-/** A widget as the web UI is told of it (`GET /graph/view`'s `widgets`): its module's version, or why it is refused. */
+/**
+ * A widget as the web UI is told of it (`GET /graph/view`'s `widgets`): its module's version, its
+ * bundle's hash, or why it is refused.
+ */
 export interface WidgetEntry {
-  /** Its module's version, which its bundle's address carries, so that an upgrade loads anew. */
+  /** Its module's version. */
   version: string;
+  /**
+   * Its bundle's content (the start of its SHA-256, in hex), which its address carries, so that a
+   * bundle changed loads anew whatever its module's version; absent for one that cannot be read.
+   */
+  hash?: string;
   /** Why it is refused: another widget API, its bundle missing. */
   error?: string;
 }

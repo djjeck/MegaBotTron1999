@@ -134,7 +134,7 @@ const VIEW = JSON.parse(
     widgets: {
       api: '1',
       widgets: {
-        [CARD]: { version: '0.1.0' },
+        [CARD]: { version: '0.1.0', hash: 'c0ffee0123456789' },
         'example-widgets/old': { version: '0.1.0', error: 'it targets widget API 0' },
         'example-widgets/empty': { version: '0.1.0' },
         'example-widgets/broken': { version: '0.1.0' },
@@ -173,10 +173,11 @@ describe('a module’s widget in a view (D200)', () => {
     expect(within(table).getAllByText('Card')).toHaveLength(1);
     const gallery = screen.getByRole('list', { name: 'Gallery' });
     await waitFor(() => expect(within(gallery).getByRole('button', { name: 'Open lamp' })));
-    // One import for the page, its module's version in the address.
+    // One import for the page, its bundle's hash in the address (its module's version, from an
+    // instance before the hash).
     expect(new Set(imported)).toEqual(
       new Set([
-        widgetUrl(CARD, '0.1.0'),
+        widgetUrl(CARD, 'c0ffee0123456789'),
         widgetUrl('example-widgets/empty', '0.1.0'),
         widgetUrl('example-widgets/broken', '0.1.0'),
       ])

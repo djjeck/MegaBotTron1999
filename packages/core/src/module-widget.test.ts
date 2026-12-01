@@ -3,6 +3,7 @@
  * refused leaves its module loaded), listed by the graph's view and served from the instance; and a
  * view's placements of them, checked against the bound node and adding its members to the input.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
@@ -93,10 +94,14 @@ afterEach(() => {
   server = undefined;
 });
 
+/** A bundle's cache key: the start of its SHA-256. */
+const sha = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
+const BUNDLE = 'export default () => null;\n';
+
 describe('a module’s widgets served (D200)', () => {
-  it('lists them in the graph’s view, and serves each bundle, kept by its version', async () => {
+  it('lists them in the graph’s view, and serves each bundle, kept by its content’s hash', async () => {
     const root = tempDir();
-    fs.writeFileSync(path.join(root, 'card.js'), 'export default () => null;\n');
+    fs.writeFileSync(path.join(root, 'card.js'), BUNDLE);
     const core = new Core({
       clock: new VirtualClock(),
       graph: { version: 2, nodes: [{ id: 'stats', plugin: 'shop-stats' }], edges: [] },
@@ -142,18 +147,34 @@ describe('a module’s widgets served (D200)', () => {
     expect(view.widgets).toEqual({
       api: '1',
       widgets: {
-        'shop/card': { version: '1.2.3' },
+        'shop/card': { version: '1.2.3', hash: sha(BUNDLE) },
         'shop/old': { version: '1.2.3', error: 'it targets widget API 0' },
         'shop/lost': { version: '1.2.3' },
         'bare/tile': { version: '0.0.0', error: 'no' },
       },
     });
-    const kept = await get('/widgets/shop/card.js?v=1.2.3');
+    const kept = await get(`/widgets/shop/card.js?v=${sha(BUNDLE)}`);
     expect(kept.status).toBe(200);
     expect(kept.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
     expect(kept.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
-    expect(await kept.text()).toBe('export default () => null;\n');
+    expect(await kept.text()).toBe(BUNDLE);
     expect((await get('/widgets/shop/card.js')).headers.get('cache-control')).toBe('no-store');
+    // Its module's version is no key: a bundle changed under the same version must load anew.
+    expect((await get('/widgets/shop/card.js?v=1.2.3')).headers.get('cache-control')).toBe(
+      'no-store'
+    );
+    // Changed, the same version: a new hash, read again (a new size), and the old one kept no more.
+    const changed = 'export default () => "new";\n';
+    fs.writeFileSync(path.join(root, 'card.js'), changed);
+    const now = (await (await get('/graph/view')).json()) as {
+      widgets: { widgets: Record<string, { hash?: string }> };
+    };
+    expect(now.widgets.widgets['shop/card']?.hash).toBe(sha(changed));
+    const stale = await get(`/widgets/shop/card.js?v=${sha(BUNDLE)}`);
+    expect(stale.headers.get('cache-control')).toBe('no-store');
+    expect(await stale.text()).toBe(changed);
+    // Read once per change: the same file again gives the hash kept.
+    expect(core.controls.widgetCatalog().widgets['shop/card']?.hash).toBe(sha(changed));
     expect((await get('/widgets/shop/none.js')).status).toBe(404);
     const refused = await get('/widgets/shop/old.js');
     expect(refused.status).toBe(409);
