@@ -1327,8 +1327,9 @@ interface StoreFiles {
   own files are as they were until the commit, and a failed migration leaves them, as the documents,
   untouched.
 - **Read by the owner,** never deleted: `GET /plugins/<id>/files` and
-  `GET /plugins/<id>/files/<name>` (§4.11), and the node's panel in the web UI. Deleting one is the
-  plugin's (or an action it declares).
+  `GET /plugins/<id>/files/<name>` (§4.11), and the node's panel in the web UI; every node's, the
+  shared ones and an unused instance's with them, in `GET /files` and the editor's Files side sheet
+  (bot-os.md D203). Deleting one is the plugin's (or an action it declares).
 - A connector's sealed view (`ctx.secrets.store`, §4.9) has the store's files, unsealed.
 - A file read back is a `Media` (`mediaOfFile(ctx.store.files, name)`, §4.18: its bytes and the type
   kept with it), which an answer's photo (`Answer.photo`, §2), an outbox's (§4.6) and `ask`'s images
@@ -2411,11 +2412,15 @@ by any name, nor its own account's chat (a chat with itself), bot-os.md D96);
 `GET /accounts/<id>/people?search=&limit=200` (the people its directory knows, §4.5, bot-os.md D167:
 `{ running, people }`, most recently seen first, a search matching an id, or a part of a username or
 a name; none from a connector that keeps no directory; 404 for a node that is not a connector);
-`GET /drift`; `GET /events?limit=100&type=<prefix>&hours=24` (the event log's latest records, newest
-first); `POST /off`, `/on`, `/kill`; `GET` and `POST /settings`; `GET /graph` and `GET /graph/view`
-(§4.12); `POST /plugins/<id>/kill` and `POST /plugins/<id>/clear-stop` (409 with why when refused,
-such as `actor is not stopped`); `GET /plugins/<id>/state/<name>?<field>=<value>` (a read, its input
-the query's fields, §2; a read that answers a promise, any thenable, answers an error instead,
+`GET /drift`; `GET /files` (every store that keeps files, bot-os.md D203:
+`[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`, `store` an
+instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the plugin,
+none for an instance no node uses; read whatever the nodes' state);
+`GET /events?limit=100&type=<prefix>&hours=24` (the event log's latest records, newest first);
+`POST /off`, `/on`, `/kill`; `GET` and `POST /settings`; `GET /graph` and `GET /graph/view` (§4.12);
+`POST /plugins/<id>/kill` and `POST /plugins/<id>/clear-stop` (409 with why when refused, such as
+`actor is not stopped`); `GET /plugins/<id>/state/<name>?<field>=<value>` (a read, its input the
+query's fields, §2; a read that answers a promise, any thenable, answers an error instead,
 `<node>.<read> answered a promise: a read answers at once`, here, in `POST /reads` and as a widget's
 read in `GET /status`, and raises an `async-read` notice, a `warning`, once per node and read: D176;
 `ctx.use` within the process takes what the read returns, as it is);

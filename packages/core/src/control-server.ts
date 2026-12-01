@@ -80,6 +80,9 @@
  * - `GET /plugins/<id>/files`: a node's files (D149), each with its name, size, media type and
  *   when it was written, what they take together and the limits; read from its instance's store,
  *   whatever the node's state. 404 for no node.
+ * - `GET /files`: every node's files (D203), by store: each node's instance's, an instance no node
+ *   uses, and the files each plugin's nodes share, each with its plugin, its nodes, its files and
+ *   what they take; only the stores that keep any.
  * - `GET /plugins/<id>/files/<name>`: one file's bytes, as its media type; inline for a raster
  *   image (PNG, JPEG, GIF, WebP), as an attachment otherwise, and sandboxed, so that a file a
  *   plugin wrote never runs in the UI's origin. 404 for no node or no such file.
@@ -572,6 +575,7 @@ export function controlHandler(
         return view === undefined ? reply(404, { error: 'no such connector' }) : reply(200, view);
       }
       if (!post && route === '/drift') return reply(200, controls.drift());
+      if (!post && !put && route === '/files') return reply(200, controls.allFiles());
       if (!post && route === '/events' && o.records !== undefined) {
         const limit = bounded(url.searchParams.get('limit'), 100, 1000);
         const hours = bounded(url.searchParams.get('hours'), 24, 24 * 7);

@@ -1097,6 +1097,10 @@ main.wide > .page {
   top: calc(var(--sheet-tab-top) + 5rem);
 }
 
+.side-sheet.third > .sheet-tab {
+  top: calc(var(--sheet-tab-top) + 10rem);
+}
+
 .side-sheet.open {
   z-index: 21;
 }

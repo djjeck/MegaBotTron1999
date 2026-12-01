@@ -28,6 +28,8 @@
  *   printed (`POST /graph/check`'s `text`), read-only, with a copy button.
  * - **See what each node costs** (D77): the Costs tab, under it, opens a side sheet with the nodes
  *   by cost (`Costs.tsx`), a node's name selecting it.
+ * - **Find the large files** (D203): the Files tab, under it, opens a side sheet with every node's
+ *   files, its own and its plugin's shared ones, by size (`FilesTable`), a node's name selecting it.
  * - **Run the instance** (D111): the map's bar has the instance's off switch (§4.11), Turn off
  *   asking first, and its kill switch, Kill all, every plugin's safety stop (D30, D44), asking
  *   first; a node's panel has what the Admin page showed of it: a connector's account and its
@@ -135,6 +137,7 @@ import {
 } from './draft.ts';
 import { DraggedEdge } from './DraggedEdge.tsx';
 import { EdgeDetails } from './EdgeDetails.tsx';
+import { FilesTable } from './Files.tsx';
 import type { Filter, FilterKind } from './filter.ts';
 import { filterCount, hiddenBy, NO_FILTER } from './filter.ts';
 import type { FlowInput, FlowNode, FlowResult } from './flow.ts';
@@ -233,7 +236,7 @@ export const answered = (out: unknown): string => {
 const CHECK_AFTER_MS = 300;
 
 /** The side sheets, each opened by its tab on the map's right edge; a route may open one. */
-export const SHEETS = ['text', 'costs'] as const;
+export const SHEETS = ['text', 'costs', 'files'] as const;
 export type Sheet = (typeof SHEETS)[number];
 
 /** Whether a click is on a control of a card: a button, a link, a field. */
@@ -1629,9 +1632,10 @@ export function GraphPage({
 
   const textOpen = panel === 'text';
   const costsOpen = panel === 'costs';
+  const filesOpen = panel === 'files';
   let side = null;
-  // The draft as text and the costs are side sheets of their own, below.
-  if (restarting || textOpen || costsOpen) side = null;
+  // The draft as text, the costs and the files are side sheets of their own, below.
+  if (restarting || textOpen || costsOpen || filesOpen) side = null;
   else if (panel === 'palette')
     side = (
       <Palette
@@ -2122,6 +2126,34 @@ export function GraphPage({
             </button>
           </h2>
           <CostTable plugins={status.data?.plugins ?? []} select={selectNode} />
+        </aside>
+      </div>
+      {/* Every node's files (D203): a side sheet too, its tab under the costs'. */}
+      <div className={filesOpen ? 'side-sheet third open' : 'side-sheet third'}>
+        <button
+          type="button"
+          className="sheet-tab"
+          aria-expanded={filesOpen}
+          aria-controls="graph-files-sheet"
+          title={filesOpen ? 'Close the files' : 'Every node’s files'}
+          onClick={() => setPanel(filesOpen ? undefined : 'files')}
+        >
+          Files
+        </button>
+        <aside
+          id="graph-files-sheet"
+          className="details"
+          aria-label="every node’s files"
+          aria-hidden={!filesOpen}
+          inert={!filesOpen}
+        >
+          <h2>
+            Files{' '}
+            <button type="button" className="link" onClick={() => setPanel(undefined)}>
+              close
+            </button>
+          </h2>
+          <FilesTable open={filesOpen} select={selectNode} />
         </aside>
       </div>
       {restarting ? (

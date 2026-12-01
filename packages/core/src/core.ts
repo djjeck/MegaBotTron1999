@@ -48,7 +48,7 @@ import {
   type Inbound,
   type ReadFilter,
 } from './connector.ts';
-import { Controls, type StopRecord, type StopSource } from './controls.ts';
+import { Controls, type FileStoreView, type StopRecord, type StopSource } from './controls.ts';
 import { Costs, type NodeCost, type OwnCost } from './costs.ts';
 import { DEFAULT_DRIFT, type DriftCounts, DriftMonitor, type DriftRecord } from './drift.ts';
 import { type EventReader, type LogCursor, type LogEntry, type LogTail } from './event-log.ts';
@@ -566,6 +566,7 @@ export class Core {
         return instance === undefined ? undefined : this.stores.internal(instance).files;
       },
       fileLimits: this.stores.fileLimits,
+      fileStores: () => this.fileStores(),
     });
     this.driftMonitor = new DriftMonitor({
       clock: options.clock,
@@ -1225,6 +1226,45 @@ export class Core {
    */
   graph(): Graph | undefined {
     return this.loadedGraph === undefined ? undefined : structuredClone(this.loadedGraph);
+  }
+
+  /**
+   * Every store that keeps files, with them (D203): each node's instance's, an instance no node
+   * uses (kept until its clean-up), and the files each plugin's nodes share (D185, D202).
+   */
+  private fileStores(): FileStoreView[] {
+    const instances = new Map<string, { plugin: string; nodes: string[] }>();
+    const plugins = new Map<string, string[]>();
+    for (const e of this.entries.values()) {
+      const i = instances.get(e.node.instance) ?? { plugin: e.manifest.id, nodes: [] };
+      i.nodes.push(e.id);
+      instances.set(e.node.instance, i);
+      plugins.set(e.manifest.id, [...(plugins.get(e.manifest.id) ?? []), e.id]);
+    }
+    const out: FileStoreView[] = [];
+    const add = (
+      store: string,
+      shared: boolean,
+      plugin: string | undefined,
+      nodes: string[]
+    ): void => {
+      const files = this.stores.open(store).files.list();
+      if (files.length === 0) return;
+      out.push({
+        store,
+        shared,
+        ...(plugin === undefined ? {} : { plugin }),
+        nodes: [...nodes].sort(),
+        files,
+        used: files.reduce((t, f) => t + f.size, 0),
+      });
+    };
+    for (const id of new Set([...instances.keys(), ...this.stores.ids()]).values()) {
+      const i = instances.get(id);
+      add(id, false, i?.plugin, i?.nodes ?? []);
+    }
+    for (const [plugin, nodes] of plugins) add(sharedStoreId(plugin), true, plugin, nodes);
+    return out;
   }
 
   /** A node's own total for its instance's files (D201), or the deployment's when it sets none. */

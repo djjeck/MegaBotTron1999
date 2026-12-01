@@ -97,6 +97,7 @@ export {
   type BootControl,
   type Connection,
   Controls,
+  type FileStoreView,
   type FilesUsage,
   type FilesView,
   type HeldControl,

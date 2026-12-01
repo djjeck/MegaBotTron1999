@@ -131,6 +131,8 @@ export interface ControlsHost {
   files?(id: string): NodeFiles | undefined;
   /** How much an instance's files may take when its node sets no total of its own (D201). */
   fileLimits?: FileLimits;
+  /** Every store that keeps files, each with them (D203): the nodes' own, and the shared. */
+  fileStores?(): FileStoreView[];
 }
 
 /** What the controls read of a node's files (D149): the owner lists and downloads, never deletes. */
@@ -157,6 +159,27 @@ export interface FilesView {
   shared?: number;
   /** How much a file, and the instance's files together, may take. */
   limits: FileLimits;
+}
+
+/**
+ * A store's files, as the editor's Files sheet lists them (`GET /files`, bot-os.md D203): a node's
+ * instance's, or the files a plugin's nodes share (D185, D202).
+ */
+export interface FileStoreView {
+  /** The store: an instance's id, or `shared:<plugin>`. */
+  store: string;
+  /** Whether it is the files a plugin's nodes share. */
+  shared: boolean;
+  /** Its plugin; absent for an instance no node uses now. */
+  plugin?: string;
+  /**
+   * The nodes whose files they are, sorted: those on the instance, or each node of the plugin for
+   * its shared ones; none for an instance no node uses, kept until its clean-up.
+   */
+  nodes: string[];
+  files: StoreFileInfo[];
+  /** What they take together, in bytes. */
+  used: number;
 }
 
 /** What a node's files take, in bytes, and may take together (D201), on its control. */
@@ -794,6 +817,14 @@ export class Controls {
       ...(shared === 0 ? {} : { shared }),
       limits: files.limit,
     };
+  }
+
+  /**
+   * Every node's files (D203), its own and its plugin's shared ones, by store: each store that
+   * keeps any, an instance no node uses among them; none from a host that cannot tell.
+   */
+  allFiles(): FileStoreView[] {
+    return this.host.fileStores?.() ?? [];
   }
 
   /**

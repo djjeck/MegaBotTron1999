@@ -12,6 +12,7 @@ import { Core, type CoreRecord } from './core.ts';
 import { FakeConnector, fakeConnectorPlugin } from './devkit.ts';
 import { lamp, showValue } from './owner-commands.ts';
 import { type ActionCall, definePlugin, type PluginContext } from './plugin.ts';
+import { sharedStoreId, Stores } from './store.ts';
 
 /** An actor that sends to `#chat` on the fake account, with its controls declared. */
 function actor(seen: string[], grab: (ctx: PluginContext) => void = () => {}) {
@@ -1028,6 +1029,80 @@ describe('a node’s files, listed and downloaded by the owner (bot-os.md D149)'
     // Read whatever the node's state.
     await core.stop();
     expect(core.controls.files('painter')?.files).toHaveLength(2);
+  });
+
+  it('lists every node’s files by store, the shared and an unused instance’s with them (D203)', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'files-'));
+    const kept = new Stores(dir);
+    // What no node uses now, and what the painters share.
+    kept.open('gone').files.write('old.bin', new Uint8Array(30));
+    kept.open(sharedStoreId('painter')).files.write('palette.png', new Uint8Array(5));
+    const painter = definePlugin({
+      manifest: { id: 'painter', kinds: ['stats'], description: 'keeps pictures' },
+      create: (ctx) => {
+        if (ctx.id === 'a') ctx.store.files.write('card.png', new Uint8Array(7));
+        return {};
+      },
+    });
+    const quiet = definePlugin({
+      manifest: { id: 'quiet', kinds: ['stats'], description: 'keeps none' },
+      create: () => ({}),
+    });
+    const core = new Core({
+      clock: new VirtualClock(1000),
+      dataDir: dir,
+      graph: {
+        version: 2,
+        nodes: [
+          { id: 'b', plugin: 'painter' },
+          { id: 'a', plugin: 'painter', instance: 'pictures' },
+          { id: 'q', plugin: 'quiet' },
+        ],
+        edges: [],
+      },
+    });
+    core.register(painter, quiet);
+    await core.start();
+    server = controlServer({ controls: core.controls, settings: core.settings });
+    await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as { port: number };
+    const res = await fetch(`http://127.0.0.1:${port}/files`);
+    const written = expect.any(Number);
+    expect([res.status, await res.json()]).toEqual([
+      200,
+      [
+        {
+          store: 'pictures',
+          shared: false,
+          plugin: 'painter',
+          nodes: ['a'],
+          files: [{ name: 'card.png', size: 7, type: 'image/png', written: 1000 }],
+          used: 7,
+        },
+        {
+          store: 'gone',
+          shared: false,
+          nodes: [],
+          files: [{ name: 'old.bin', size: 30, type: 'application/octet-stream', written }],
+          used: 30,
+        },
+        {
+          store: 'shared:painter',
+          shared: true,
+          plugin: 'painter',
+          nodes: ['a', 'b'],
+          files: [{ name: 'palette.png', size: 5, type: 'image/png', written }],
+          used: 5,
+        },
+      ],
+    ]);
+    // Read whatever the nodes' state.
+    await core.stop();
+    expect(core.controls.allFiles().map((s) => s.store)).toEqual([
+      'pictures',
+      'gone',
+      'shared:painter',
+    ]);
   });
 });
 

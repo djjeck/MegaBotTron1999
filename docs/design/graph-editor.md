@@ -271,6 +271,9 @@ D60).
   - hidden, it is one button that says how many filters are on.
 - **A filter never moves a node:** what it hides fades to 25 % and takes no clicks, its edges with
   it. Hidden nodes still count in the subgraphs' health bars.
+- **Side sheets** on the right edge, each opened by its tab: Text (the draft printed), Costs (the
+  nodes by cost, D77) and Files (every node's files by size, D203), a node's name in them selecting
+  it.
 - **No minimap** (the owner's call): Fit the map and the subgraphs' labels take you anywhere.
 - Zoom controls bottom left, with the zoom in percent; Add a node bottom right, in the primary blue.
 - **Add a node** opens the list of plugins, in the panel beside the map (#97): a filter field first
