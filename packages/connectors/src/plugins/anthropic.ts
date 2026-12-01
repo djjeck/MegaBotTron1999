@@ -19,7 +19,13 @@
  * (`anthropic-view`, D177).
  *
  * A service connector (bot-os.md D148, its manifest's `chat: false`): its account has no chat, so
- * its node has no chat-in output and no chat-out input, only its `interface`.
+ * its node has no chat-in output and no chat-out input, only its `interface`, and the events output
+ * of its jobs.
+ *
+ * **Jobs** (bot-os.md D207, `anthropic-jobs.ts`), beside `ask`: `submit` takes `ask`'s request (and
+ * a `key`, a `priority`, a `for`) and answers a job id at once; the connector runs it, keeps it in
+ * its store across a restart, and publishes its end (`anthropic.done`, `anthropic.failed`), whose
+ * answer the `job` read gives; `jobs` reads its queue. `ask` stays as it was until its callers move.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
@@ -33,6 +39,7 @@ import {
   type Plugin,
 } from '@megabottron1999/core';
 import { z } from 'zod';
+import { JOB_STATES, Jobs, jobView, type MayStart, type RunResult } from './anthropic-jobs.ts';
 import { keyAtStart, KeyLogin } from './anthropic-login.ts';
 import { ServiceConnector } from './service.ts';
 import {
@@ -235,6 +242,59 @@ const askOutput = z.union([
   z.object({ ok: z.literal(false), error: z.string(), usage: usage.optional() }),
 ]);
 
+/** What `submit` takes: `ask`'s request, and how the job is told apart and ordered (D207). */
+const submitInput = askInput.extend({
+  key: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Its idempotency key, per calling node: the same key again answers the job kept under it, not a new call'
+    ),
+  priority: z
+    .number()
+    .int()
+    .optional()
+    .describe('Its order among the pending jobs, higher first; 0 by default'),
+  for: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('Whom or what it is for, in the caller’s words, echoed in its events and reads'),
+});
+
+/** What `submit` takes (D207). */
+export type SubmitRequest<T = unknown> = AskRequest<T> & {
+  key?: string;
+  priority?: number;
+  for?: string;
+};
+
+/** What `submit` answers: the job's id, its state, and whether its key named one already. */
+export interface Submitted {
+  id: string;
+  state: (typeof JOB_STATES)[number];
+  existing: boolean;
+}
+
+/** `submit`; the core tells it who calls (D117), which a caller does not pass. */
+export type Submit = <T = unknown>(request: SubmitRequest<T>, call?: ActionCall) => Submitted;
+
+/** A job as the `job` read gives it, with `ask`'s answer once it ended (D207). */
+export type JobAnswer = z.infer<typeof jobView> & { result?: AskResult };
+
+/** A job's end, its connector's events (D207): who asked, and its cost; never its answer. */
+const ending = {
+  id: z.string(),
+  node: z.string().describe('The node that submitted it'),
+  key: z.string().optional(),
+  for: z.string().optional(),
+  usd: z.number().nullable().describe('Its cost in USD; null when unknown'),
+};
+export const JOB_DONE = `${ANTHROPIC}.done`;
+export const JOB_FAILED = `${ANTHROPIC}.failed`;
+
 /** An image's size base64-encoded, in bytes. */
 const base64Size = (n: number): number => 4 * Math.ceil(n / 3);
 
@@ -350,6 +410,8 @@ export interface AnthropicPluginOptions {
    * spends nothing; rejects with the API's reason for a key it refuses.
    */
   check?: (apiKey: string) => Promise<unknown>;
+  /** When a pending job may start (D207): at once by default; the flow rules' seam. */
+  mayStart?: MayStart;
 }
 
 /** What `ask` answers on a node with no key: it needs a login (D185). */
@@ -369,8 +431,18 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       kinds: ['connector'],
       description: 'The Claude API: asks a model, with structured output',
       account,
-      // A service connector (bot-os.md D148): its `ask` is its only port to it, no chat.
+      // A service connector (bot-os.md D148): its interface is its only port to it, no chat; its
+      // events output tells its jobs' ends (D207).
       chat: false,
+      games: { registers: [ANTHROPIC] },
+      events: {
+        [JOB_DONE]: z
+          .object({ ...ending, model: z.string() })
+          .describe('A job answered: its answer is in the job read'),
+        [JOB_FAILED]: z
+          .object({ ...ending, error: z.string() })
+          .describe('A job failed, with why (interrupted: it may have been billed, not resent)'),
+      },
       model: true,
       // Its key from its node's panel (D185).
       login: true,
@@ -382,12 +454,35 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             help: 'What it spent over the last 24 hours, 7 days and 30 days, by calling node and by model',
             output: spendStatus,
           },
+          job: {
+            help: 'A job by its id: where it is, and once ended ask’s answer; none if not kept',
+            input: z.object({ id: z.string() }),
+            output: jobView.extend({ result: askOutput.optional() }).nullable(),
+          },
+          jobs: {
+            help: 'Its queue: the jobs pending (in the order they start), running, and the latest done and failed',
+            output: z.object({
+              pending: z.array(jobView),
+              running: z.array(jobView),
+              done: z.array(jobView),
+              failed: z.array(jobView),
+            }),
+          },
         },
         actions: {
           ask: {
             help: 'Asks a model: a prompt, optional images, an optional system prompt and a schema for the answer',
             input: askInput,
             output: askOutput,
+          },
+          submit: {
+            help: 'Submits a job: ask’s request, and a key, a priority, whom it is for; answers its id at once, its end an event',
+            input: submitInput,
+            output: z.object({
+              id: z.string(),
+              state: z.enum(JOB_STATES),
+              existing: z.boolean(),
+            }),
           },
         },
       },
@@ -416,8 +511,8 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
         start.source === undefined ? undefined : askWith(makeClient(start.key), config);
       const ledger = new SpendLedger(ctx.store, ctx.clock);
       const unpriced = new Set<string>();
-      /** Logs a call and counts it: its cost, or unknown for a model of no price. */
-      const logged = (r: AskRequest, result: AskResult, node: string): void => {
+      /** Logs a call and counts it; its cost, null for a model of no price. */
+      const logged = (r: AskRequest, result: AskResult, node: string): number | null => {
         const model = result.ok ? result.model : (r.model ?? config.model);
         const used = result.usage ?? {
           inputTokens: 0,
@@ -452,13 +547,63 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
               }),
         });
         ledger.add(record);
+        return record.usd;
       };
-      const ask: Ask = async <T>(r: AskRequest<T>, call?: ActionCall): Promise<AskResult<T>> => {
+      /** A call and its log; no cost without a key, when nothing was called. */
+      const run = async (r: AskRequest, node: string): Promise<RunResult> => {
         // No key: a failed answer, not a call, so its callers keep running (D185).
-        if (asked === undefined) return { ok: false, error: NEEDS_KEY };
+        if (asked === undefined) return { result: { ok: false, error: NEEDS_KEY } };
         const result = await asked(r);
-        logged(r as AskRequest, result as AskResult, call?.node ?? OWNER_CALLER);
-        return result;
+        return { result, usd: logged(r, result, node) };
+      };
+      const ask: Ask = async <T>(r: AskRequest<T>, call?: ActionCall): Promise<AskResult<T>> =>
+        (await run(r as AskRequest, call?.node ?? OWNER_CALLER)).result as AskResult<T>;
+      const jobs = new Jobs({
+        store: ctx.store,
+        clock: ctx.clock,
+        model: config.model,
+        run: (r, node) => run(r as AskRequest, node),
+        ended: (j) => {
+          const who = {
+            id: j.id,
+            node: j.node,
+            ...(j.key === undefined ? {} : { key: j.key }),
+            ...(j.for === undefined ? {} : { for: j.for }),
+            usd: j.usd ?? null,
+          };
+          if (j.state === 'done') ctx.bus.publish(JOB_DONE, { ...who, model: j.model });
+          else ctx.bus.publish(JOB_FAILED, { ...who, error: j.error ?? 'failed' });
+        },
+        // Its request may have been billed: logged as a call of unknown cost (D117, D207).
+        interrupted: (j) => {
+          const record: CallRecord = {
+            node: j.node,
+            model: j.model,
+            ok: false,
+            error: 'interrupted',
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            usd: null,
+          };
+          ctx.record(`${ANTHROPIC}.call`, { ...record });
+          ledger.add(record);
+        },
+        ...(o.mayStart === undefined ? {} : { mayStart: o.mayStart }),
+      });
+      const submit: Submit = (r, call) => {
+        const { key, priority, for: whom, ...request } = r;
+        // Images the API would refuse are refused here, before anything is kept or paid (D152).
+        const refused = imagesRefusal(request);
+        if (refused !== undefined) throw new Error(refused);
+        return jobs.submit({
+          request: request as AskRequest,
+          node: call?.node ?? OWNER_CALLER,
+          ...(key === undefined ? {} : { key }),
+          ...(priority === undefined ? {} : { priority }),
+          ...(whom === undefined ? {} : { for: whom }),
+        });
       };
       return {
         connector:
@@ -466,9 +611,23 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             ? new LoginNeeded(ctx.account ?? account, ANTHROPIC)
             : new ServiceConnector(ctx.account ?? account, ANTHROPIC),
         login,
-        interface: { state: { status: () => ledger.status() }, actions: { ask } },
+        interface: {
+          state: {
+            status: () => ledger.status(),
+            job: (input: { id: string }): JobAnswer | null =>
+              jobs.job(input.id) as JobAnswer | null,
+            jobs: () => jobs.queue(),
+          },
+          actions: { ask, submit },
+        },
         cost: () => ({ spend: ledger.spend() }),
-        stop: () => void using.delete(ctx.id),
+        // Once every node has started, so that its callers hear them: a job pending when the process
+        // stopped runs now, and one that was running is told failed (D207).
+        ready: () => jobs.start(),
+        stop: () => {
+          jobs.stop();
+          using.delete(ctx.id);
+        },
       };
     },
   });

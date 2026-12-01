@@ -2917,6 +2917,58 @@ resizes what it need not show whole. The owner may call it too, as the action `a
 API (without a schema, which JSON cannot carry). Every call, failed ones included, is logged by the
 connector with its caller and its cost (§5, bot-os.md D117): a plugin need not count what it asks.
 
+**Jobs** (bot-os.md D207): a call to a model takes long, and one made twice is paid twice, so the
+connector also runs a request as a **job**: a plugin submits it and goes on, and hears its end. It
+is phase 1 of three: `ask` stays as it is until its callers have moved, and then goes; the connector
+will then decide when a job runs (a spending cap per rolling 24 hours, priorities, the owner's
+hold). Today every job starts at once. A plugin wires two inputs to the connector, its interface and
+its events output, and keeps its own jobs:
+
+```ts
+inputs: {
+  llm: { type: 'interface', plugin: 'anthropic', members: ['actions.submit', 'state.job'] },
+  'llm-events': { type: 'events', namespace: 'anthropic' },
+},
+// …
+const llm = ctx.use<{ actions: { submit: Submit }; state: { job: (i: { id: string }) => JobAnswer | null } }>('llm');
+const { id } = llm.actions.submit({ prompt, schema: Score, key: `score-${roll.id}`, for: roll.player });
+ctx.bus.subscribe('anthropic', (e) => {
+  if (e.node !== ctx.id) return; // every bound node hears every job's end: keep your own
+  const job = llm.state.job({ id: e.id });
+  if (job?.result?.ok === true) use(Score.parse(job.result.output));
+});
+```
+
+- **`submit`** takes `ask`'s request and `key?` (an idempotency key, the calling node's: the same
+  key again answers `{ id, state, existing: true }`, the job kept under it, whatever its state,
+  never a new call; a retry takes a new key), `priority?` (an integer, higher first among the
+  pending; 0 by default) and `for?` (whom or what it is for, echoed in its events and reads). It
+  answers `{ id, state: 'pending', existing: false }` at once, and the job runs after the caller has
+  its id. Images the API would refuse throw there (nothing kept or paid); a node with no key fails
+  the job (`it needs an API key: …`), as `ask` answers.
+- **Its end** is an event of the namespace `anthropic`, on the connector's events output:
+  `anthropic.done` `{ id, node, key?, for?, model, usd }`, or `anthropic.failed`
+  `{ id, node, key?, for?, error, usd }` (`usd` its cost, `null` when unknown). Never the answer:
+  the event log keeps every event, and D117 keeps prompts and answers out of it.
+- **`job({ id })`** reads the job
+  (`{ id, node, key?, for?, priority, state, submitted, since, model, usd?, error? }`, `state`
+  `pending`, `running`, `done` or `failed`, the times ISO strings) and, once ended, `ask`'s answer
+  as `result`. `output` has crossed the store as JSON: parse it with the schema. **`jobs`** reads
+  the queue: `{ pending, running, done, failed }`, the pending in the order they start, the rest
+  newest first, without answers; the 200 newest ended jobs are kept.
+- **A restart:** jobs are kept in the connector's store. One never sent runs after the restart; one
+  whose request was out when the process stopped is not sent again (it may have been billed): it
+  fails `interrupted: …`, and its caller decides. The ends are told once every node has started. The
+  event is a nudge and the read the truth: a caller down when its job ended reads its job again at
+  its start (submitting its key again gives back the id).
+
+**From `ask` to `submit`:** the request is the same. Give each job a key the caller can rebuild
+(what it is for: `ad-<item>-<rev>`), so that a restart of the caller, or a retry of its sweep, finds
+the job rather than paying again; keep what waits on a job in the caller's store, by its key; act on
+`anthropic.done`/`.failed` for your own node; and, at `ready`, read the jobs you still wait for. A
+reply a person waits for in the same turn (a command) answers that it is working, and sends the
+result when the job ends.
+
 ### 4.14 From closures to the context
 
 An entry point used to hand plugin factories closures of its own; a plugin built from its config
@@ -3212,7 +3264,7 @@ its bytes is for later.
 | `irc`            | connector    | `@megabottron1999/connectors` | An IRC account through a ZNC bouncer, with its flood limits and a health endpoint                                                                                          |
 | `telegram-bot`   | connector    | `@megabottron1999/connectors` | A Telegram bot (grammY), and the owner's chat surface                                                                                                                      |
 | `telegram-user`  | connector    | `@megabottron1999/connectors` | A Telegram user account (GramJS), reading and sending in the chats it monitors                                                                                             |
-| `anthropic`      | connector    | `@megabottron1999/connectors` | The Claude API: `ask`, with structured output (§4.13)                                                                                                                      |
+| `anthropic`      | connector    | `@megabottron1999/connectors` | The Claude API: `ask` and its jobs (`submit`, D207), with structured output (§4.13)                                                                                        |
 | (service)        | connector    | `@megabottron1999/connectors` | `ServiceConnector`: the connector of a plugin that holds secrets for an API client, no chat                                                                                |
 | (turn parsers)   | parser       | `@megabottron1999/turns`      | `turnParserPlugin`: a parser of one game bot's answers to turns, from a grammar a game gives                                                                               |
 | `attention`      | actor        | `@megabottron1999/turns`      | A simulated person: when they sit down to play and how fast they act, one node per person, for the players bound to it                                                     |
@@ -3330,7 +3382,9 @@ its bytes is for later.
   `{ ok: false, error: 'it needs an API key: log in from its node' }` with no call; a node whose
   saved key was deleted says so. Its configuration holds the defaults of `ask` (§4.13): `model`
   (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset: the model's own) and `cacheTtl`. It
-  offers `ask` as its interface's action, for the plugins an edge binds to it. A system prompt is
+  offers `ask` as its interface's action, for the plugins an edge binds to it, and its jobs
+  (`submit`, its reads `job` and `jobs`, its events output telling `anthropic.done` and
+  `anthropic.failed`, kept in its store across a restart, §4.13, bot-os.md D207). A system prompt is
   sent with a cache breakpoint, so calls that share one pay for it once; `cacheTtl` says how long it
   stays cached: `5m` (the API's default) or `1h`, for calls more than five minutes apart (writing it
   costs more, reading it the same), and a request may ask its own. **A model connector**

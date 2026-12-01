@@ -93,7 +93,11 @@ by their `file_id` in its store.
   by the hour, the days before by the day; its `status` read says the last 24 hours, 7 days and 30
   days, D184) (`spend.ts`, which another model connector can reuse), shown on its card, its panel,
   and its view (`anthropicViewPlugin`, `anthropic-view`, **Spend**, its input `connector` bound to
-  it; its page until 0.1.80, docs/bot-os.md D177).
+  it; its page until 0.1.80, docs/bot-os.md D177). Its jobs (`anthropic-jobs.ts`, docs/bot-os.md
+  D207): `submit` answers a job id at once (an idempotency `key`, a `priority`, a `for`), the job
+  kept in its store across a restart (one whose request was out then fails `interrupted`, never sent
+  twice), its end published (`anthropic.done`, `anthropic.failed`) and its answer read by `job`;
+  `jobs` reads the queue. `ask` stays until its callers have moved to them.
 
 None takes a Docker secret (docs/bot-os.md D189): each logs in from its node's panel. The `irc`
 connector takes its ZNC user's password there (`irc-login.ts`): checked by logging in to ZNC

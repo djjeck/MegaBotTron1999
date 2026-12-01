@@ -257,9 +257,9 @@ export const greeter = definePlugin({
   owner's private chat, an IRC channel, both at once); everything that knows a game comes from a
   module.
 - **Standard services,** implemented once by the shell (D52): SVG to PNG in every plugin's context
-  (`ctx.render.svgToPng`), and asking an LLM through the `anthropic` connector (`ask`, with
-  structured output, and images the model sees beside the prompt, D152), for the plugins an edge
-  binds to it.
+  (`ctx.render.svgToPng`), and asking an LLM through the `anthropic` connector (`ask`, or a job,
+  `submit`, D207, with structured output, and images the model sees beside the prompt, D152), for
+  the plugins an edge binds to it.
 - **States and dry runs** (D64): a node is **enabled**, **disabled** by the owner (in the graph:
   never started, still checked), **stopped** by exception (a safety stop, drift, the send-queue
   watchdog, the owner's kill or Telegram's stop; kept in its instance across restarts until the

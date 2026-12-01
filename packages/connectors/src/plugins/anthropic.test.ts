@@ -294,11 +294,11 @@ describe('ask with images (D152)', () => {
 });
 
 describe('the anthropic plugin', () => {
-  it('is a service connector: no chat in or out, its interface alone (D148)', () => {
+  it('is a service connector: no chat in or out, its interface and its jobs’ events (D148, D207)', () => {
     const manifest = parseManifest(anthropicPlugin().manifest);
     expect(manifest.chat).toBe(false);
     expect(manifest.inputs).toEqual({});
-    expect(Object.keys(manifest.outputs)).toEqual(['interface']);
+    expect(Object.keys(manifest.outputs)).toEqual(['events', 'interface']);
   });
 
   it('makes its client from its saved key, and a plugin bound to it asks', async () => {
