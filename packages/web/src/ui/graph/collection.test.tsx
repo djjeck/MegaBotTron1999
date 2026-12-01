@@ -52,7 +52,7 @@ const ACTIONS: MemberView[] = [
 ];
 
 const RECORDS: RecordView[] = [
-  { id: 'r1', position: 0, values: { name: 'Ada', role: 'seller', face: FACE } },
+  { id: 'r1', position: 0, rev: 3, values: { name: 'Ada', role: 'seller', face: FACE } },
   {
     id: 'r2',
     position: 1,
@@ -84,6 +84,8 @@ describe('a collection’s records (D155)', () => {
     const ada = await within(section).findByLabelText('record r1');
     expect(within(ada).getByText('Ada')).toBeDefined();
     expect(within(ada).getByText('role: seller')).toBeDefined();
+    // Its rev (D199); none from a collection before it.
+    expect(within(ada).getByText('rev 3')).toBeDefined();
     expect(within(ada).getByRole('img', { name: 'r1 face' }).getAttribute('src')).toBe(
       `api/plugins/cast/files/sha256-${HASH}`
     );
@@ -148,6 +150,16 @@ describe('a collection’s records (D155)', () => {
     await waitFor(() => expect(calls(api, 'update')).toHaveLength(2));
     expect(calls(api, 'update')[1]).toBe(
       'POST /plugins/cast/actions/update {"id":"r2","values":{}}'
+    );
+    // Saved as a minor fix: its rev kept (D199).
+    fireEvent.click(
+      within(screen.getByLabelText('record r2')).getByRole('button', { name: 'Edit' })
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: /Minor fix/u }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('r2 saved, its rev kept')).toBeDefined();
+    expect(calls(api, 'update')[2]).toBe(
+      'POST /plugins/cast/actions/update {"id":"r2","values":{},"minor":true}'
     );
     fireEvent.click(
       within(screen.getByLabelText('record r2')).getByRole('button', { name: 'Edit' })

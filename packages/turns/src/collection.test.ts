@@ -111,7 +111,14 @@ async function run(
   const changes = (): CollectionChange[] =>
     kit.log.records
       .filter((r) => r.type === 'cast.changed')
-      .map((r) => ({ change: r['change'], id: r['id'] }) as CollectionChange);
+      .map(
+        (r) =>
+          ({
+            change: r['change'],
+            id: r['id'],
+            ...(r['rev'] === undefined ? {} : { rev: r['rev'] }),
+          }) as CollectionChange
+      );
   const use = () => reader.ctx().use<Reader>('cast');
   return { kit, act, read, files, changes, use, lines };
 }
@@ -284,7 +291,7 @@ describe('a collection’s records', () => {
     const t = await run();
     const ada = await t.act('add', { values: { name: 'Ada', role: 'seller' } });
     expect(ada).toEqual({
-      output: { id: 'r1', position: 0, values: { name: 'Ada', role: 'seller' } },
+      output: { id: 'r1', position: 0, rev: 1, values: { name: 'Ada', role: 'seller' } },
     });
     await t.act('add', { values: { name: 'Bo' } });
     await t.act('add', { values: { name: 'Cy' }, position: 0 });
@@ -302,8 +309,23 @@ describe('a collection’s records', () => {
       output: {
         id: 'r1',
         position: 1,
+        rev: 2,
         values: { name: 'Ada', behaviour: 'Haggles, then gives in' },
       },
+    });
+    // A minor fix (a typo) keeps its rev; an update that changes nothing too (D199).
+    expect(
+      await t.act('update', {
+        id: 'r1',
+        values: { behaviour: 'Haggles, then gives in.' },
+        minor: true,
+      })
+    ).toMatchObject({ output: { rev: 2, values: { behaviour: 'Haggles, then gives in.' } } });
+    expect(await t.act('update', { id: 'r1', values: { name: 'Ada' } })).toMatchObject({
+      output: { rev: 2 },
+    });
+    expect(await t.act('update', { id: 'r1', values: { name: 'Ada B.' } })).toMatchObject({
+      output: { rev: 3 },
     });
     const moved = (await t.act('reorder', { id: 'r3', position: 9 })) as {
       output: CollectionRecord[];
@@ -315,13 +337,16 @@ describe('a collection’s records', () => {
     expect(t.read('get', { id: 'r2' })).toEqual({ value: null });
     expect(t.read('get', { id: 'r4' })).toMatchObject({ value: { position: 2 } });
     expect(t.changes()).toEqual([
-      { change: 'added', id: 'r1' },
-      { change: 'added', id: 'r2' },
-      { change: 'added', id: 'r3' },
-      { change: 'updated', id: 'r1' },
-      { change: 'reordered', id: 'r3' },
+      { change: 'added', id: 'r1', rev: 1 },
+      { change: 'added', id: 'r2', rev: 1 },
+      { change: 'added', id: 'r3', rev: 1 },
+      { change: 'updated', id: 'r1', rev: 2 },
+      { change: 'updated', id: 'r1', rev: 2 },
+      { change: 'updated', id: 'r1', rev: 2 },
+      { change: 'updated', id: 'r1', rev: 3 },
+      { change: 'reordered', id: 'r3', rev: 1 },
       { change: 'removed', id: 'r2' },
-      { change: 'added', id: 'r4' },
+      { change: 'added', id: 'r4', rev: 1 },
     ]);
     await t.kit.stop();
   });
@@ -522,18 +547,22 @@ describe('a schema changed under kept records', () => {
       {
         id: 'r1',
         position: 0,
+        // Kept before D199, it says no rev: 1.
+        rev: 1,
         values: { name: 'Ada', face: expect.objectContaining({ mime: 'image/png' }) as object },
         incomplete: ['role: "villain" is not one of seller, character'],
       },
       {
         id: 'r2',
         position: 1,
+        rev: 1,
         values: { name: 'ada', role: 'seller' },
         incomplete: ['name: ada is an earlier record’s'],
       },
       {
         id: 'r3',
         position: 2,
+        rev: 1,
         values: { role: 'character' },
         incomplete: ['name is required', 'face: application/pdf is not image'],
       },

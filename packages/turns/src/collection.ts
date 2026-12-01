@@ -10,7 +10,9 @@
  *   with its `help`, and `required` or `unique` (a text, a number or a choice). `title` names the
  *   field that names a record in lists.
  * - **Its records** are its store's document `records`: each with a stable id (`r1`, `r2`, …, never
- *   reused) and its place in the order. A media field's bytes are its store's files (D149), named
+ *   reused), its place in the order, and its `rev` (D199): 1 when added, one more at each update
+ *   that changes it, unless the update says it is `minor` (a typo fixed: what was made from the
+ *   record need not be made again). A media field's bytes are its store's files (D149), named
  *   by their SHA-256 (`sha256-<hex>`: a file's name takes no colon), the same bytes kept once; the
  *   record holds `{ id: "sha256:<hex>", mime, width?, height? }`. A file no record refers to is
  *   deleted after each change and at the start.
@@ -182,6 +184,11 @@ export interface CollectionRecord {
   id: string;
   /** Its place in the order, from 0. */
   position: number;
+  /**
+   * Its revision (D199): 1 when added, one more at each update that changes it but a `minor` one.
+   * What is made from a record records its rev, and is stale once the record has a newer one.
+   */
+  rev: number;
   /** Its values, by field: those its fields take now. */
   values: Record<string, FieldValue>;
   /**
@@ -202,11 +209,15 @@ export interface CollectionChange {
   change: 'added' | 'updated' | 'removed' | 'reordered';
   /** The record's id. */
   id: string;
+  /** Its rev after the change (D199); none when removed. */
+  rev?: number;
 }
 
 /** A record as the store keeps it. */
 interface StoredRecord {
   id: string;
+  /** Its rev (D199); none in a store written before it, which takes 1 at the start. */
+  rev?: number;
   values: Record<string, unknown>;
 }
 
@@ -299,6 +310,7 @@ const mediaRef = z.object({
 const recordSchema = z.object({
   id: z.string().describe('Its id, stable'),
   position: z.number().int().describe('Its place in the order, from 0'),
+  rev: z.number().int().describe('Its revision: one more at each change but a minor one (D199)'),
   values: z
     .record(
       z.string(),
@@ -312,6 +324,7 @@ const changeSchema = z
   .object({
     change: z.enum(['added', 'updated', 'removed', 'reordered']),
     id: z.string(),
+    rev: z.number().int().optional(),
   })
   .describe('A record was added, updated, removed or moved: its id');
 
@@ -375,6 +388,12 @@ export function collectionManifest(
             id: recordId.describe('The record’s id'),
             values: valuesSchema(fields, true).default({}).describe('The values it changes'),
             unset: z.array(z.string()).optional().describe('The fields it clears'),
+            minor: z
+              .boolean()
+              .optional()
+              .describe(
+                'A small fix (a typo): its rev kept, so that nothing made from it is made again (D199)'
+              ),
           }),
           output: recordSchema,
         },
@@ -529,7 +548,13 @@ function collection(ctx: PluginContext): Instance {
         }
         values[f.name] = v as FieldValue;
       }
-      return { id: r.id, position, values, ...(why.length === 0 ? {} : { incomplete: why }) };
+      return {
+        id: r.id,
+        position,
+        rev: r.rev ?? 1,
+        values,
+        ...(why.length === 0 ? {} : { incomplete: why }),
+      };
     });
   };
   const one = (id: string): CollectionRecord | undefined => answered().find((r) => r.id === id);
@@ -552,7 +577,8 @@ function collection(ctx: PluginContext): Instance {
     ctx.store.write(RECORDS_DOC, doc);
     clean();
     ctx.log.info(`record ${id} ${change}`);
-    const payload: CollectionChange = { change, id };
+    const rev = doc.records.find((r) => r.id === id)?.rev;
+    const payload: CollectionChange = { change, id, ...(rev === undefined ? {} : { rev }) };
     ctx.bus.publish(`${ctx.id}.changed`, { ...payload });
   };
 
@@ -621,13 +647,14 @@ function collection(ctx: PluginContext): Instance {
           Object.entries(isRecord(r.values) ? r.values : {}).filter(([k]) => byName.has(k))
         );
         dropped += Object.keys(r.values ?? {}).length - Object.keys(values).length;
-        return { id: r.id, values };
+        return { id: r.id, rev: typeof r.rev === 'number' ? r.rev : 1, values };
       });
+      // A record kept before D199 says no rev: 1, written.
+      const revved = doc.records.some((r) => typeof r.rev !== 'number');
       doc = { next: doc.next, records };
-      if (dropped > 0) {
-        ctx.store.write(RECORDS_DOC, doc);
+      if (dropped > 0)
         ctx.log.warn(`${dropped} value(s) of fields no longer in its schema dropped`);
-      }
+      if (dropped > 0 || revved) ctx.store.write(RECORDS_DOC, doc);
       clean();
       const incomplete = answered().filter((r) => r.incomplete !== undefined).length;
       ctx.log.info(
@@ -672,17 +699,20 @@ function collection(ctx: PluginContext): Instance {
             throw new Error(`${missing.map((f) => f.name).join(', ')}: required`);
           const id = `r${doc.next}`;
           const records = [...doc.records];
-          records.splice(at(input.position, records.length), 0, { id, values });
+          records.splice(at(input.position, records.length), 0, { id, rev: 1, values });
           doc = { next: doc.next + 1, records };
           save('added', id);
           return one(id);
         },
-        update: (input: { id: string; values?: unknown; unset?: string[] }) => {
+        update: (input: { id: string; values?: unknown; unset?: string[]; minor?: boolean }) => {
           const i = find(input.id);
           const r = doc.records[i] as StoredRecord;
           const values = merged(r.id, r.values, input.values ?? {}, input.unset ?? []);
+          // A change bumps its rev, but a minor one, or one that changes nothing (D199).
+          const changed = JSON.stringify(values) !== JSON.stringify(r.values);
+          const rev = (r.rev ?? 1) + (changed && input.minor !== true ? 1 : 0);
           const records = [...doc.records];
-          records[i] = { id: r.id, values };
+          records[i] = { id: r.id, rev, values };
           doc = { next: doc.next, records };
           save('updated', r.id);
           return one(r.id);

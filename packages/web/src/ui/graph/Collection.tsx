@@ -7,6 +7,8 @@
  * (`SchemaForm.tsx`), its media fields picked, previewed, replaced or removed (`MediaField.tsx`).
  * Each change is the node's action (`add`, `update` with the values changed and those unset,
  * `reorder`, `remove`), checked by the collection, its refusal shown; nothing waits for Apply.
+ * Each record shows its rev (D199); an edit saved as a **minor fix** (a typo) keeps it, so that
+ * nothing made from the record is made again.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { JsonSchema, MemberView } from '#src/ui/api.ts';
@@ -22,6 +24,8 @@ export const COLLECTION = 'collection';
 export interface RecordView {
   id: string;
   position: number;
+  /** Its revision (D199); none from a collection before it. */
+  rev?: number;
   values: Record<string, unknown>;
   incomplete?: string[];
 }
@@ -65,6 +69,8 @@ interface Editing {
   id?: string;
   base: Record<string, unknown>;
   values: Record<string, unknown>;
+  /** Saved as a minor fix: its rev kept (D199). */
+  minor?: boolean;
 }
 
 export function CollectionRecords(props: { node: string; actions: readonly MemberView[] }) {
@@ -116,8 +122,13 @@ export function CollectionRecords(props: { node: string; actions: readonly Membe
       const c = changes(editing.base, editing.values);
       act(
         'update',
-        { id: editing.id, values: c.values, ...(c.unset.length === 0 ? {} : { unset: c.unset }) },
-        `${editing.id} saved`
+        {
+          id: editing.id,
+          values: c.values,
+          ...(c.unset.length === 0 ? {} : { unset: c.unset }),
+          ...(editing.minor === true ? { minor: true } : {}),
+        },
+        `${editing.id} saved${editing.minor === true ? ', its rev kept' : ''}`
       );
     }
   };
@@ -145,6 +156,7 @@ export function CollectionRecords(props: { node: string; actions: readonly Membe
         {list.map((r, i) => (
           <li key={r.id} aria-label={`record ${r.id}`}>
             <strong>{name(r)}</strong> <code className="muted small">{r.id}</code>
+            {r.rev === undefined ? null : <span className="muted small"> rev {r.rev}</span>}
             <div className="small">
               {Object.entries(r.values)
                 .filter(([k]) => k !== title && refOf(r.values[k]) === undefined)
@@ -226,6 +238,16 @@ export function CollectionRecords(props: { node: string; actions: readonly Membe
             onChange={(values) => setEditing({ ...editing, values })}
             mediaSrc={mediaSrc}
           />
+          {editing.id === undefined ? null : (
+            <label className="small">
+              <input
+                type="checkbox"
+                checked={editing.minor === true}
+                onChange={(e) => setEditing({ ...editing, minor: e.target.checked })}
+              />{' '}
+              Minor fix (a typo): keep its rev, so that nothing made from it is made again
+            </label>
+          )}
           <button type="button" onClick={save}>
             {editing.id === undefined ? 'Add' : 'Save'}
           </button>{' '}

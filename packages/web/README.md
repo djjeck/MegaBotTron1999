@@ -183,32 +183,33 @@ the server that guards them.
   title field, its other values in a line, its pictures as thumbnails from its files, and why it is
   incomplete; **Add a record** and **Edit** open a form made from its `add` action's `values` (a
   kept picture previewed from its file), an edit sending only the values changed and the fields
-  cleared; ↑ and ↓ move one, **Remove** asks first; each its node's action, its refusal shown. An
-  events edge says what it carries (`Payloads.tsx`, #3): each event type and its payload's fields by
-  dotted path and type, in its panel, in the title of its rhombus (a line per type), and in the
-  panel of the node it enters, under the input (narrowed to the type the reactor's `on` names), for
-  a reaction's `when` and `send` paths. Its outputs say what they carry (docs/bot-os.md D71): an
-  events output its event types, each with its description; an interface output its members, folded,
-  each with its signature (`signature.ts`) and help when opened. A node up that keeps a state
-  (docs/bot-os.md D72) has a **State** section, drawn from its schema alone (`StateViewer.tsx`): its
-  pinned paths first, then each section with its freshness; a list of objects as a sortable,
-  searchable table, a map as a table of keys and values, an object folded, a value as a labelled
-  line; its card shows a line of it. A running connector's panel lists its **Queue** (`Queue.tsx`,
-  D73): each send waiting, until when, and the nodes that asked for it with what cancels them, a
-  send several share marked so, and the sends coalesced since the start with the pairs of nodes that
-  shared them. A node of the instance whose plugin keeps files (`ctx.store.files`, docs/bot-os.md
-  D149) lists them under **Files** (`Files.tsx`): each with its size, type and when it was written,
-  a link to download it, a raster image (PNG, JPEG, GIF, WebP) shown, and what they take against the
-  instance's limit; read only, as deleting one is the plugin's. A chat-out edge's panel sets each
-  command's spacing (`minIntervalS`, empty for the connector's default). Every change is checked by
-  the core, and each refusal shown on its edge, port, node or field (`draft.ts`, the draft's pure
-  changes); each warning (docs/bot-os.md D89: a chat-in edge reading a chat its connector does not
-  monitor), which refuses nothing, in amber and dashed on its edge, its port and its node, listed in
-  their panels and the review, and counted in the map's bar (`N warnings`), Apply offered all the
-  same; typing in a panel keeps its field focused, and the cards and edges that draw as before are
-  kept as drawn (`stable.ts`), so the map does not redraw at each keystroke. **Apply n** opens a
-  dialog with the diff and two actions (`Review.tsx`): **Apply** saves the graph (`PUT /graph/file`)
-  and restarts the instance on it, waiting for it and coming back to the page, still logged in
+  cleared, or saved as a **minor fix** that keeps the record's rev (D199), shown beside its id; ↑
+  and ↓ move one, **Remove** asks first; each its node's action, its refusal shown. An events edge
+  says what it carries (`Payloads.tsx`, #3): each event type and its payload's fields by dotted path
+  and type, in its panel, in the title of its rhombus (a line per type), and in the panel of the
+  node it enters, under the input (narrowed to the type the reactor's `on` names), for a reaction's
+  `when` and `send` paths. Its outputs say what they carry (docs/bot-os.md D71): an events output
+  its event types, each with its description; an interface output its members, folded, each with its
+  signature (`signature.ts`) and help when opened. A node up that keeps a state (docs/bot-os.md D72)
+  has a **State** section, drawn from its schema alone (`StateViewer.tsx`): its pinned paths first,
+  then each section with its freshness; a list of objects as a sortable, searchable table, a map as
+  a table of keys and values, an object folded, a value as a labelled line; its card shows a line of
+  it. A running connector's panel lists its **Queue** (`Queue.tsx`, D73): each send waiting, until
+  when, and the nodes that asked for it with what cancels them, a send several share marked so, and
+  the sends coalesced since the start with the pairs of nodes that shared them. A node of the
+  instance whose plugin keeps files (`ctx.store.files`, docs/bot-os.md D149) lists them under
+  **Files** (`Files.tsx`): each with its size, type and when it was written, a link to download it,
+  a raster image (PNG, JPEG, GIF, WebP) shown, and what they take against the instance's limit; read
+  only, as deleting one is the plugin's. A chat-out edge's panel sets each command's spacing
+  (`minIntervalS`, empty for the connector's default). Every change is checked by the core, and each
+  refusal shown on its edge, port, node or field (`draft.ts`, the draft's pure changes); each
+  warning (docs/bot-os.md D89: a chat-in edge reading a chat its connector does not monitor), which
+  refuses nothing, in amber and dashed on its edge, its port and its node, listed in their panels
+  and the review, and counted in the map's bar (`N warnings`), Apply offered all the same; typing in
+  a panel keeps its field focused, and the cards and edges that draw as before are kept as drawn
+  (`stable.ts`), so the map does not redraw at each keystroke. **Apply n** opens a dialog with the
+  diff and two actions (`Review.tsx`): **Apply** saves the graph (`PUT /graph/file`) and restarts
+  the instance on it, waiting for it and coming back to the page, still logged in
   (`src/ui/Restart.tsx`), with a note that says so and goes by itself after 30 seconds (or at its
   **dismiss**), or says why the core refused it and restarts nothing; **Revert** drops the draft,
   back to the graph saved, once confirmed. Its × (or Escape) only closes it, the draft kept. When

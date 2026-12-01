@@ -3573,6 +3573,7 @@ its bytes is for later.
   interface CollectionRecord {
     id: string; // `r1`, `r2`, …: stable, never reused
     position: number; // its place in the order, from 0
+    rev: number; // 1 when added, one more at each update that changes it but a minor one (D199)
     values: Record<string, string | number | boolean | string[] | MediaRef>;
     incomplete?: string[]; // why, when it is: `face is required`
   }
@@ -3593,16 +3594,20 @@ its bytes is for later.
   - **Actions**, each checked against its schema, then by the collection (a required field given, a
     unique value no other record has, a media within its field's limits and of the type it says),
     refused with why (thrown through an interface; a 400 or a 409 from the panel):
-    `add({ values, position? })`, last by default; `update({ id, values, unset? })`, the values
-    given put in, the fields of `unset` cleared (a required one refused); `remove({ id })`;
+    `add({ values, position? })`, last by default, at rev 1;
+    `update({ id, values, unset?, minor? })`, the values given put in, the fields of `unset` cleared
+    (a required one refused), its `rev` one more if it changed anything, unless `minor` (a typo
+    fixed: what was made from the record need not be made again, bot-os.md D199); `remove({ id })`;
     `reorder({ id, position })`. A media field's value is a `Media`
     (`{ data, mime, width?, height? }`; from the panel, its bytes as `{ "$bytes": "<base64>" }`).
     Each answers the record (`reorder`, the list), and announces it: **`<node>.changed`**,
-    `{ change: 'added' | 'updated' | 'removed' | 'reordered', id }`.
-  - **Its store:** the records are its document `records` (`{ next, records: [{ id, values }] }`); a
-    media's bytes are its file `sha256-<hex>` (a file's name takes no colon), kept once whatever the
-    records that hold them, written before the record that refers to them; a file so named that no
-    record refers to is deleted after each change and at the start.
+    `{ change: 'added' | 'updated' | 'removed' | 'reordered', id, rev? }` (its rev after the change;
+    none when removed).
+  - **Its store:** the records are its document `records`
+    (`{ next, records: [{ id, rev, values }] }`; a record kept before D199 says no rev, and takes 1
+    at the start); a media's bytes are its file `sha256-<hex>` (a file's name takes no colon), kept
+    once whatever the records that hold them, written before the record that refers to them; a file
+    so named that no record refers to is deleted after each change and at the start.
   - **A schema changed** keeps the records and starts all the same: a field gone is dropped from
     them at the start, kept so, with a warning in its log; a value its field no longer takes is kept
     but left out of `values`, and the record is `incomplete`, saying why, as is one missing a
@@ -3611,8 +3616,8 @@ its bytes is for later.
   - **Its panel**, while it runs (`Collection.tsx` of the web UI): its records, each named by its
     title field, its values in a line, its pictures as thumbnails, why it is incomplete; **Add a
     record** and **Edit** open a form made from its `add` action's `values`, a media field a file's
-    picker; an edit sends what changed and what was cleared; ↑ and ↓ move one; **Remove** asks
-    first.
+    picker; an edit sends what changed and what was cleared, and may be saved as a **minor fix**,
+    its rev kept; each record shows its rev; ↑ and ↓ move one; **Remove** asks first.
   - **The dev kit:** `collectionSeed(records)`, records whose media fields are `Media`, gives the
     document and the files of its store, ids `r1`, `r2`, … in order:
     `new DevKit({ documents: { cast: seed.documents }, files: { cast: seed.files }, … })` (§4.10).
