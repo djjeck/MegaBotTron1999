@@ -2576,7 +2576,7 @@ button.plugin:focus-visible {
 }
 
 .add-node .lede {
-  margin: 0 0 1rem;
+  margin: 0.75rem 0 1rem;
   color: var(--muted);
   line-height: 1.45;
 }
@@ -2766,7 +2766,7 @@ section.drop {
   border: 2px dashed var(--line);
   border-radius: 0.5rem;
   padding: 0.25rem 1rem 1rem;
-  margin: 0 0 1rem;
+  margin: 0.75rem 0 1rem;
 }
 
 section.drop.dragging {
@@ -2958,16 +2958,17 @@ ul.outcomes li.ok {
   color: var(--ok);
 }
 
-.updates-bar {
+/* The Modules page's top (D198): Upgrade, Add a module, and when the modules were last checked. */
+.modules-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  margin: 0 0 0.5rem;
+  margin: 0.75rem 0 1rem;
 }
 
-.updates-bar p {
-  flex-basis: 100%;
+/* The form that installs a module, opened by Add a module: its title and its close button. */
+section.drop .panel-head h2 {
   margin: 0;
 }
 

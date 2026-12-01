@@ -4180,10 +4180,11 @@ under **Git servers**, where a server is added with its host and its token's sec
 those mounted, and removed) lists the modules found as a checklist (each with its path, version and
 status, and its files left out; all checked but downgrades), installs those checked one by one, each
 on its own, and says how each went; it shows each module's source (linked to GitHub, or to its
-server, at its commit) and when it was installed, its update (**Update**, **Update all**, **Check
-for updates**), installs a `.tar.gz`, rolls one back, removes one (**Remove**, confirmed in a dialog
-that names it; disabled, its reason shown on hover, while the module is used) and restores one
-removed (**Restore**), and offers the restart.
+server, at its commit) and when it was installed, its update (**Upgrade**, at the page's top:
+checked, installed, restarted, bot-os.md D198), installs a `.tar.gz` (in the form **Add a module**
+draws), rolls one back, removes one (**Remove**, confirmed in a dialog that names it; disabled, its
+reason shown on hover, while the module is used) and restores one removed (**Restore**); each change
+that needs a restart to load restarts the instance by itself.
 
 ### 7.5 Developing a module against MegaBotTron1999
 

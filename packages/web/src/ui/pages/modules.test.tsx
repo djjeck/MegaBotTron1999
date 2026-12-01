@@ -21,11 +21,17 @@ afterEach(() => {
 });
 
 const slow = { timeout: 5000 };
+
+/** The form that installs a module, opened by Add a module (D198). */
+const openForm = async (): Promise<HTMLElement> => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a module' }, slow));
+  return screen.getByRole('region', { name: 'install modules' });
+};
 const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const NEWER = 'f0e1d2c3b4a5968778695a4b3c2d1e0f12345678';
 
 describe('ModulesPage', () => {
-  it('lists the modules, installs a tarball as base64, rolls back, and offers the restart', async () => {
+  it('lists the modules, installs a tarball as base64, rolls back, and restarts each time', async () => {
     let restart = false;
     const api = fakeApi({
       'GET /modules': () => [
@@ -69,9 +75,17 @@ describe('ModulesPage', () => {
         exact: false,
       })
     ).toBeDefined();
-    // No module from GitHub: no updates' bar.
-    expect(screen.queryByLabelText('updates')).toBeNull();
-    // Installed from a file, sent as base64 with its name.
+    // No module from a repository: nothing to upgrade.
+    expect((screen.getByRole('button', { name: 'Upgrade' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    // The form is drawn once asked for, and closed by its ×.
+    expect(screen.queryByRole('region', { name: 'install modules' })).toBeNull();
+    const form = await openForm();
+    fireEvent.click(within(form).getByRole('button', { name: 'close' }));
+    expect(screen.queryByRole('region', { name: 'install modules' })).toBeNull();
+    await openForm();
+    // Installed from a file, sent as base64 with its name, then restarted to load it.
     const input = screen.getByLabelText('module tarball');
     fireEvent.change(input, {
       target: { files: [new File([new Uint8Array([1, 2, 3])], 'dice.tar.gz')] },
@@ -80,6 +94,8 @@ describe('ModulesPage', () => {
     expect(
       await screen.findByText('dice 0.3.0 installed (0.2.0 kept for a rollback)', {}, slow)
     ).toBeDefined();
+    expect(await screen.findByText('restart: not now', {}, slow)).toBeDefined();
+    expect(api.calls).toContain('POST /restart {}');
     fireEvent.change(input, { target: { files: [new File(['x'], 'other.tar.gz')] } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     expect(
@@ -101,10 +117,16 @@ describe('ModulesPage', () => {
     expect(api.calls).not.toContain('POST /modules/dice/rollback {}');
     confirm.mockReturnValue(true);
     fireEvent.click(within(dice).getByRole('button', { name: 'Roll back to 0.1.0' }));
-    expect(await screen.findByText('dice rolled back to 0.1.0: restart to load it')).toBeDefined();
-    // A restart is needed: offered, and its refusal said.
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply (restart)' }, slow));
-    expect(await screen.findByText('restart: not now')).toBeDefined();
+    // Restarted by itself, its refusal said; the restart still needed, with no button of its own.
+    await waitFor(
+      () => expect(api.calls.filter((c) => c === 'POST /restart {}')).toHaveLength(2),
+      slow
+    );
+    expect(await screen.findByText('restart: not now', {}, slow)).toBeDefined();
+    expect(
+      await screen.findByText(/A restart is needed to load the modules as installed/u, {}, slow)
+    ).toBeDefined();
+    expect(screen.queryByRole('button', { name: /restart/iu })).toBeNull();
   });
 
   it('removes a module once confirmed, says why one cannot be, and restores one removed', async () => {
@@ -167,8 +189,16 @@ describe('ModulesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove cards' }));
     expect(await screen.findByText('cards removed: Restore puts it back', {}, slow)).toBeDefined();
     expect(api.calls).toContain('DELETE /modules/cards');
-    // Listed as removed, with Restore, and the restart offered.
-    await screen.findByRole('button', { name: 'Apply (restart)' }, slow);
+    // Listed as removed, with Restore; not loaded, it needs no restart.
+    await waitFor(
+      () =>
+        expect(
+          within(screen.getByLabelText('modules installed')).getAllByText('cards')[0]?.closest('tr')
+            ?.className
+        ).toBe('removed'),
+      slow
+    );
+    expect(api.calls).not.toContain('POST /restart {}');
     const gone = within(screen.getByLabelText('modules installed'))
       .getAllByText('cards')
       .map((e) => e.closest('tr') as HTMLElement);
@@ -191,12 +221,13 @@ describe('ModulesPage', () => {
     expect(api.calls).not.toContain('POST /modules/poker/rollback {}');
     confirm.mockReturnValue(true);
     fireEvent.click(within(poker).getByRole('button', { name: 'Restore 1.0.0' }));
-    expect(await screen.findByText('poker 1.0.0 restored: restart to load it')).toBeDefined();
+    expect(await screen.findByText('poker 1.0.0 restored: restarting to load it')).toBeDefined();
+    await waitFor(() => expect(api.calls).toContain('POST /restart {}'), slow);
     fireEvent.click(within(broken).getByRole('button', { name: 'Restore' }));
     expect(await screen.findByText('broken: not found')).toBeDefined();
   });
 
-  it('says why a removal was refused, and that the running one goes at the restart', async () => {
+  it('says why a removal was refused, and that the running one stops with the restart', async () => {
     fakeApi({
       'GET /modules': [
         200,
@@ -211,7 +242,7 @@ describe('ModulesPage', () => {
     render(<ModulesPage loggedOut={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }, slow));
     expect(
-      screen.getByText('Its plugins run until the next start: restart to apply the removal.')
+      screen.getByText('Its plugins stop: the instance restarts once it is removed.')
     ).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Remove dice' }));
     expect(
@@ -220,10 +251,19 @@ describe('ModulesPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('restarts to load a module, and comes back to the page, still logged in', async () => {
+  it('restarts to load a module rolled back, and comes back to the page, still logged in', async () => {
     let restarted = false;
+    vi.stubGlobal('confirm', () => true);
     fakeApi({
-      'GET /modules': [200, { installed: [], failures: [], restart: true }],
+      'GET /modules': [
+        200,
+        {
+          installed: [{ id: 'dice', version: '0.2.0', previous: '0.1.0' }],
+          failures: [],
+          restart: false,
+        },
+      ],
+      'POST /modules/dice/rollback': [200, { id: 'dice', version: '0.1.0' }],
       'POST /restart': () => {
         restarted = true;
         return [200, { restarting: true }];
@@ -232,7 +272,7 @@ describe('ModulesPage', () => {
     });
     const back = vi.fn();
     render(<ModulesPage loggedOut={vi.fn()} restarted={back} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply (restart)' }, slow));
+    fireEvent.click(await screen.findByRole('button', { name: 'Roll back to 0.1.0' }, slow));
     await waitFor(
       () =>
         expect(back).toHaveBeenCalledWith(
@@ -244,7 +284,7 @@ describe('ModulesPage', () => {
     // Without the app's way back, the page says it itself.
     restarted = false;
     render(<ModulesPage loggedOut={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply (restart)' }, slow));
+    fireEvent.click(await screen.findByRole('button', { name: 'Roll back to 0.1.0' }, slow));
     expect(
       await screen.findByText(
         'The instance restarted: it runs the saved graph and the modules installed.',
@@ -385,6 +425,7 @@ describe('ModulesPage: a folder of modules', () => {
       },
     });
     render(<ModulesPage loggedOut={vi.fn()} />);
+    await openForm();
     const input = await screen.findByLabelText('module folder');
     expect(input.hasAttribute('webkitdirectory')).toBe(true);
     const click = vi.spyOn(input, 'click');
@@ -450,6 +491,7 @@ describe('ModulesPage: a folder of modules', () => {
       'POST /modules/plan': () => [200, answer],
     });
     render(<ModulesPage loggedOut={vi.fn()} />);
+    await openForm();
     const input = await screen.findByLabelText('module folder');
     fireEvent.change(input, { target: { files: files() } });
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }, slow));
@@ -504,6 +546,7 @@ describe('ModulesPage: a folder of modules', () => {
       'POST /modules': [200, { id: 'quest', version: '0.1.0' }],
     });
     render(<ModulesPage loggedOut={vi.fn()} />);
+    await openForm();
     const zone = await screen.findByRole('region', { name: 'install modules' });
     fireEvent.dragOver(zone);
     expect(zone.className).toBe('drop dragging');
@@ -659,6 +702,7 @@ describe('ModulesPage: GitHub', () => {
       },
     });
     render(<ModulesPage loggedOut={vi.fn()} />);
+    await openForm();
     const link = await screen.findByLabelText('repository link');
     const lookUp = screen.getByRole('button', { name: 'Look up' });
     expect(lookUp.hasAttribute('disabled')).toBe(true);
@@ -706,9 +750,10 @@ describe('ModulesPage: GitHub', () => {
     fireEvent.submit(link);
   });
 
-  it('shows each module’s source, its update, and updates one or all once asked', async () => {
+  it('shows each module’s source and its upgrade, and Upgrade checks, installs and restarts', async () => {
     let checked = false;
     const sent: unknown[] = [];
+    let restarts = 0;
     const report = (): ModulesReport => ({
       installed: [
         {
@@ -801,6 +846,10 @@ describe('ModulesPage: GitHub', () => {
         sent.push(body);
         return [200, { id: 'dice', version: '0.2.0', previous: '0.1.0' }];
       },
+      'POST /restart': () => {
+        restarts += 1;
+        return [500, { error: 'not now' }];
+      },
     });
     render(<ModulesPage loggedOut={vi.fn()} />);
     const row = async (id: string) => (await screen.findByText(id)).closest('tr') as HTMLElement;
@@ -814,16 +863,40 @@ describe('ModulesPage: GitHub', () => {
     expect(within(await row('tar')).getByText('tarball')).toBeDefined();
     expect(within(await row('dir')).getByText('directory /tmp/dir')).toBeDefined();
     expect(screen.getByText('not checked yet')).toBeDefined();
-    expect(screen.queryByRole('button', { name: /^Update all/u })).toBeNull();
-    // Checked: two updates, the check's partial failure said.
-    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-    expect(await screen.findByRole('button', { name: 'Update all (2)' }, slow)).toBeDefined();
-    expect(screen.getByText('example/other main: not found')).toBeDefined();
+    // No button but Upgrade: no check of its own, no update one by one, no restart.
+    expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Update/u })).toBeNull();
+    // Upgrade: checked, each found installed (one repository not found aside), then restarted.
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }));
+    await waitFor(() => expect(sent).toHaveLength(2), slow);
+    expect(sent).toEqual([
+      {
+        github: {
+          repo: 'example/games',
+          ref: 'v1.1.0',
+          refType: 'tag',
+          path: 'modules/cards',
+          commit: NEWER,
+        },
+      },
+      {
+        github: {
+          repo: 'example/games',
+          ref: 'main',
+          refType: 'branch',
+          path: 'modules/dice',
+          commit: NEWER,
+          commitDate: '2026-11-11T08:00:00Z',
+        },
+      },
+    ]);
+    await waitFor(() => expect(restarts).toBe(1), slow);
+    expect(await screen.findByText('example/other main: not found', {}, slow)).toBeDefined();
     expect(
       screen.getByText('checked 2026-11-12 12:00 UTC; the shell checks every 6 hours')
     ).toBeDefined();
     const updated = await row('dice');
-    expect(within(updated).getByText('update available:', { exact: false })).toBeDefined();
+    expect(within(updated).getByText('upgrade available:', { exact: false })).toBeDefined();
     expect(within(updated).getByText('f0e1d2c').closest('a')?.getAttribute('href')).toBe(
       `https://github.com/example/games/compare/${COMMIT}...${NEWER}`
     );
@@ -837,41 +910,19 @@ describe('ModulesPage: GitHub', () => {
     expect(
       within(updated).queryByText('its own files may be unchanged', { exact: false })
     ).toBeNull();
-    fireEvent.click(within(updated).getByRole('button', { name: 'Update' }));
-    expect(
-      await screen.findByText('dice 0.2.0 installed (0.1.0 kept for a rollback)', {}, slow)
-    ).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Update all (2)' }));
-    await waitFor(() => expect(sent).toHaveLength(3), slow);
-    expect(sent).toEqual([
-      {
-        github: {
-          repo: 'example/games',
-          ref: 'main',
-          refType: 'branch',
-          path: 'modules/dice',
-          commit: NEWER,
-          commitDate: '2026-11-11T08:00:00Z',
-        },
-      },
-      {
-        github: {
-          repo: 'example/games',
-          ref: 'v1.1.0',
-          refType: 'tag',
-          path: 'modules/cards',
-          commit: NEWER,
-        },
-      },
-      expect.objectContaining({ github: expect.objectContaining({ path: 'modules/dice' }) }),
-    ]);
-    // A check that fails says so.
-    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    // A check that fails says so, and restarts nothing.
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Upgrade' }) as HTMLButtonElement).disabled).toBe(
+        false
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }));
     expect(await screen.findByText('the check: busy', {}, slow)).toBeDefined();
+    expect(restarts).toBe(1);
   });
 
-  it('says when a check finds nothing, or how many', async () => {
-    let installed: ModulesReport['installed'] = [
+  it('says when Upgrade finds nothing, or the check failing with nothing found', async () => {
+    const installed: ModulesReport['installed'] = [
       {
         id: 'dice',
         version: '0.1.0',
@@ -883,7 +934,9 @@ describe('ModulesPage: GitHub', () => {
         },
       },
     ];
-    fakeApi({
+    /** What the check says failed: nothing, then a repository. */
+    const check: { error?: string } = {};
+    const api = fakeApi({
       'GET /modules': () => [200, { installed, failures: [], restart: false }],
       'POST /modules/updates': () => [
         200,
@@ -891,25 +944,28 @@ describe('ModulesPage: GitHub', () => {
           installed,
           failures: [],
           restart: false,
-          updates: { checkedAt: '2026-11-12T12:00:00.000Z' },
+          updates: {
+            checkedAt: '2026-11-12T12:00:00.000Z',
+            ...(check.error === undefined ? {} : { error: check.error }),
+          },
         },
       ],
     });
     render(<ModulesPage loggedOut={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade' }, slow));
     expect(
       await screen.findByText(
-        'No update: every module from a repository is at its newest commit.',
+        'No upgrade: every module from a repository is at its newest commit.',
         {},
         slow
       )
     ).toBeDefined();
-    installed = [{ ...installed[0]!, update: { ref: 'main', commit: NEWER, compare: 'x' } }];
-    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-    expect(await screen.findByText('1 update available.', {}, slow)).toBeDefined();
-    installed = [installed[0]!, { ...installed[0]!, id: 'two' }];
-    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-    expect(await screen.findByText('2 updates available.', {}, slow)).toBeDefined();
+    check.error = 'example/games main: not found';
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }));
+    expect(
+      await screen.findByText('the check: example/games main: not found', {}, slow)
+    ).toBeDefined();
+    expect(api.calls).not.toContain('POST /restart {}');
   });
 });
 
@@ -963,6 +1019,7 @@ describe('ModulesPage: a self-hosted Git server', () => {
       vi.fn(() => true)
     );
     render(<ModulesPage loggedOut={vi.fn()} />);
+    await openForm();
     const host = await screen.findByLabelText('Git server', {}, slow);
     const token = screen.getByLabelText('its token') as HTMLInputElement;
     expect(token.type).toBe('password');
@@ -1029,6 +1086,7 @@ describe('ModulesPage: a self-hosted Git server', () => {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);
     render(<ModulesPage loggedOut={vi.fn()} />);
+    await openForm();
     const remove = await screen.findByRole('button', { name: 'Remove' }, slow);
     fireEvent.click(remove);
     expect(confirm).toHaveBeenCalled();
@@ -1040,13 +1098,14 @@ describe('ModulesPage: a self-hosted Git server', () => {
     cleanup();
     fakeApi({ 'GET /modules': [200, { installed: [], failures: [], restart: false }] });
     render(<ModulesPage loggedOut={vi.fn()} />);
+    await openForm();
     expect(await screen.findByText('not found', {}, slow)).toBeDefined();
   });
 
-  it('installs from a link on it, shows the source on its server, and updates it', async () => {
+  it('installs from a link on it, shows the source on its server, and upgrades it', async () => {
     const sent: unknown[] = [];
-    fakeApi({
-      'GET /modules': () => [
+    const report = () =>
+      [
         200,
         {
           installed: [
@@ -1064,7 +1123,10 @@ describe('ModulesPage: a self-hosted Git server', () => {
           failures: [],
           restart: false,
         },
-      ],
+      ] as const;
+    fakeApi({
+      'GET /modules': () => [...report()],
+      'POST /modules/updates': () => [...report()],
       'POST /modules/link': [
         200,
         {
@@ -1082,8 +1144,9 @@ describe('ModulesPage: a self-hosted Git server', () => {
     expect(
       within(cards).getByText(`${HOST}/example/games/modules/cards`).getAttribute('href')
     ).toBe(`https://${HOST}/example/games/src/commit/${COMMIT}/modules/cards`);
-    fireEvent.click(within(cards).getByRole('button', { name: 'Update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }));
     await waitFor(() => expect(sent).toHaveLength(1), slow);
+    await openForm();
     const link = screen.getByLabelText('repository link');
     fireEvent.change(link, { target: { value: `https://${HOST}/example/games` } });
     fireEvent.submit(link);

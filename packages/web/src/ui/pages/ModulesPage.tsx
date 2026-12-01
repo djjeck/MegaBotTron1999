@@ -6,6 +6,12 @@
  * instance refused at its start, with why; and whether a restart is needed to load what is
  * installed.
  *
+ * At the page's top (bot-os.md D198): **Upgrade** checks the modules from links for updates
+ * (`POST /modules/updates`), installs each one found, and restarts the instance to load them; it
+ * says so when there is none. **Add a module** opens the form that installs one, closed by its ×.
+ * Any change that needs a restart to load (an install, an upgrade, a rollback, a removal, a restore)
+ * restarts the instance by itself once it is made: the page has no restart button of its own.
+ *
  * Installing: a folder picked or dropped, or a repository's link pasted (GitHub's, or one on a Git
  * server added under **Git servers**, GitServers.tsx), may hold one module or several (a
  * repository's root). The modules found (`POST /modules/plan` for a folder, `POST /modules/link`
@@ -14,11 +20,10 @@
  * the module's repository source at its commit), each on its own, and the page says how each went,
  * an upload with its bytes sent. A folder's `.gitignore` files go with its listing, and the server
  * leaves out what they ignore. A module's `.tar.gz` is installed as before, picked or dropped (one
- * dropped named beside the input, which cannot show it). The modules from links are checked for updates (by
- * the shell every 6 hours, or **Check for updates**): one whose newer commit changed its own path
- * says so (or, when the host's comparison could not tell, says that too), links the host's
- * comparison, and **Update** installs it, as any install. Nothing is installed or
- * restarted but by the owner; the restart is offered here.
+ * dropped named beside the input, which cannot show it). The modules from links are checked for
+ * updates (by the shell every 6 hours, and by **Upgrade**): one whose newer commit changed its own
+ * path says so in its row (or, when the host's comparison could not tell, says that too), linking
+ * the host's comparison. Nothing is installed or restarted but by the owner's action.
  *
  * Removing (bot-os.md D68): **Remove**, once confirmed, moves the module aside as its previous
  * version (`DELETE /modules/<id>`); it is listed as removed, with **Restore** (its rollback), until
@@ -37,6 +42,7 @@ import type {
 } from '#src/ui/api.ts';
 import { api, seg, upload } from '#src/ui/api.ts';
 import type { PageProps } from '#src/ui/App.tsx';
+import { Icon } from '#src/ui/graph/Icon.tsx';
 import { useLoad } from '#src/ui/hooks.ts';
 import type { FolderFile } from '#src/ui/module-folder.ts';
 import {
@@ -174,7 +180,7 @@ function ConfirmRemove(props: {
         <p className="muted small">
           {m.loaded === undefined
             ? 'The running instance has not loaded it.'
-            : 'Its plugins run until the next start: restart to apply the removal.'}
+            : 'Its plugins stop: the instance restarts once it is removed.'}
         </p>
         <p className="actions">
           <button type="button" className="danger" disabled={props.busy} onClick={props.confirm}>
@@ -203,6 +209,8 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [busy, setBusy] = useState<string>();
   const [restarting, setRestarting] = useState(false);
+  /** The form that installs a module, drawn once Add a module is pressed. */
+  const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<InstalledModule>();
   const picker = useRef<HTMLInputElement>(null);
 
@@ -226,7 +234,7 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
 
   /**
    * Installs modules one by one, each on its own (one refused does not stop the others), and says
-   * how each went; the restart is then offered once.
+   * how each went; once one is installed, the instance restarts to load it.
    */
   const installEach = async (
     items: { label: string; body: () => Promise<unknown>; left?: number; upload?: boolean }[]
@@ -259,6 +267,7 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
     setOutcomes(done);
     setBusy(undefined);
     report.reload();
+    if (done.some((o) => o.ok)) setRestarting(true);
   };
 
   const install = (e: FormEvent): void => {
@@ -359,52 +368,55 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
     );
   };
 
-  /** Installs the updates found, each from its source at its newer commit. */
-  const update = (modules: readonly InstalledModule[]): void => {
-    start('Updating…');
-    void installEach(
-      modules.flatMap((m) => {
-        const s = m.source;
-        const u = m.update;
-        if (!fromRepo(s) || u === undefined) return [];
-        return [
-          {
-            label: m.id,
-            body: () =>
-              Promise.resolve(
-                repoPick(s, {
-                  ref: u.ref,
-                  path: s.path,
-                  commit: u.commit,
-                  commitDate: u.commitDate,
-                })
-              ),
-          },
-        ];
-      })
-    );
-  };
-
-  const checkUpdates = (): void => {
-    start('Checking…');
+  /**
+   * Upgrade (D198): the modules from links checked for updates, each one found installed from its
+   * source at its newer commit, and the instance restarted to load them; said when there is none.
+   */
+  const upgrade = (): void => {
+    start('Checking for upgrades…');
     api<ModulesReport>('/modules/updates', {})
       .then(
         (r) => {
-          const n = r.installed.filter((m) => m.update !== undefined).length;
-          setSaid(
-            r.updates?.error === undefined
-              ? n === 0
-                ? 'No update: every module from a repository is at its newest commit.'
-                : `${n} ${n === 1 ? 'update' : 'updates'} available.`
-              : undefined
+          // A check that failed for some repositories still upgrades what it found: its error is
+          // said above the list; with nothing found, it is the answer.
+          const found = r.installed.filter((m) => m.update !== undefined && fromRepo(m.source));
+          if (found.length === 0) {
+            setBusy(undefined);
+            setSaid(
+              r.updates?.error === undefined
+                ? 'No upgrade: every module from a repository is at its newest commit.'
+                : `the check: ${r.updates.error}`
+            );
+            return;
+          }
+          void installEach(
+            found.flatMap((m) => {
+              const s = m.source;
+              const u = m.update;
+              if (!fromRepo(s) || u === undefined) return [];
+              return [
+                {
+                  label: m.id,
+                  body: () =>
+                    Promise.resolve(
+                      repoPick(s, {
+                        ref: u.ref,
+                        path: s.path,
+                        commit: u.commit,
+                        commitDate: u.commitDate,
+                      })
+                    ),
+                },
+              ];
+            })
           );
         },
-        (err: unknown) => setSaid(`the check: ${message(err)}`)
+        (err: unknown) => {
+          setBusy(undefined);
+          setSaid(`the check: ${message(err)}`);
+        }
       )
-      .finally(() => {
-        setBusy(undefined);
-        report.reload();
-      });
+      .finally(report.reload);
   };
 
   const drop = (e: DragEvent): void => {
@@ -436,7 +448,10 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
       return;
     api(`/modules/${seg(id)}/rollback`, {})
       .then(
-        () => setSaid(`${id} rolled back to ${previous}: restart to load it`),
+        () => {
+          setSaid(`${id} rolled back to ${previous}: restarting to load it`);
+          setRestarting(true);
+        },
         (err: unknown) => setSaid(`${id}: ${message(err)}`)
       )
       .finally(report.reload);
@@ -446,10 +461,11 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
     setBusy(`Removing ${m.id}…`);
     api(`/modules/${seg(m.id)}`, undefined, 'DELETE')
       .then(
-        () =>
-          setSaid(
-            `${m.id} removed: ${m.loaded === undefined ? 'Restore puts it back' : 'restart to apply it, or Restore to put it back'}`
-          ),
+        () => {
+          setSaid(`${m.id} removed: Restore puts it back`);
+          // Its plugins run until the next start: restarted, they are gone.
+          if (m.loaded !== undefined) setRestarting(true);
+        },
         (err: unknown) => setSaid(`${m.id}: not removed: ${message(err)}`)
       )
       .finally(() => {
@@ -465,7 +481,10 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
       return;
     api(`/modules/${seg(m.id)}/rollback`, {})
       .then(
-        () => setSaid(`${name} restored: restart to load it`),
+        () => {
+          setSaid(`${name} restored: restarting to load it`);
+          setRestarting(true);
+        },
         (err: unknown) => setSaid(`${m.id}: ${message(err)}`)
       )
       .finally(report.reload);
@@ -473,17 +492,49 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
 
   const r = report.data;
   const removed = r?.removed ?? [];
-  const updates = r?.installed.filter((m) => m.update !== undefined) ?? [];
   const linked = r?.installed.some((m) => fromRepo(m.source)) === true;
   const toInstall = found?.modules.filter(chosen).length ?? 0;
   return (
     <>
-      {r?.restart === true ? (
+      <div className="modules-bar" aria-label="modules' actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy !== undefined || restarting || !linked}
+          title={
+            linked
+              ? 'Check the modules from repositories for upgrades, install them, and restart'
+              : 'No module is installed from a repository: none to upgrade'
+          }
+          onClick={upgrade}
+        >
+          Upgrade
+        </button>
+        <button
+          type="button"
+          disabled={adding || busy !== undefined}
+          aria-expanded={adding}
+          onClick={() => setAdding(true)}
+        >
+          Add a module
+        </button>
+        {linked ? (
+          <span className="muted small">
+            {r?.updates?.checkedAt === undefined
+              ? 'not checked yet'
+              : `checked ${when(r.updates.checkedAt)}; the shell checks every 6 hours`}
+          </span>
+        ) : null}
+      </div>
+      {r?.updates?.error === undefined ? null : (
+        <p role="alert" className="small">
+          {r.updates.error}
+        </p>
+      )}
+      {r?.restart === true && !restarting ? (
         <p role="alert" className="banner warn">
-          A restart is needed to load the modules as installed.{' '}
-          <button type="button" onClick={() => setRestarting(true)}>
-            Apply (restart)
-          </button>
+          A restart is needed to load the modules as installed: the next change here restarts the
+          instance, and so does Apply on the graph.
         </p>
       ) : null}
       {said === undefined ? null : <p role="status">{said}</p>}
@@ -497,167 +548,165 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
         </ul>
       )}
       {report.error === undefined ? null : <p role="alert">{report.error}</p>}
-      <section
-        aria-label="install modules"
-        className={dragging ? 'drop dragging' : 'drop'}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={drop}
-      >
-        <h2>Install modules</h2>
-        <p>
-          Choose a module&apos;s folder, or a repository&apos;s that holds several (a clone or a
-          downloaded ZIP), or drop it here; or paste a repository&apos;s link, on GitHub or on a Git
-          server added below. Every <code>module.json</code> is found, but under{' '}
-          <code>vendor/</code>; each module&apos;s tests, and what a folder&apos;s{' '}
-          <code>.gitignore</code> ignores, are left out, unless its <code>module.json</code> lists
-          its <code>files</code>.
-        </p>
-        <div className="install-ways">
-          <input
-            ref={(el) => {
-              picker.current = el;
-              el?.setAttribute('webkitdirectory', '');
-            }}
-            type="file"
-            multiple
-            hidden
-            aria-label="module folder"
-            onChange={(e) => {
-              const list = e.target.files;
-              if (list !== null && list.length > 0) choose(Promise.resolve(pickedFiles(list)));
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            className="primary"
-            disabled={busy !== undefined}
-            onClick={() => picker.current?.click()}
-          >
-            Choose folder
-          </button>
-          <form onSubmit={lookUp} className="inline link">
-            <input
-              type="url"
-              aria-label="repository link"
-              placeholder="https://github.com/<owner>/<repo>[/tree/<ref>/<path>]"
-              value={link}
-              onChange={(e) => setLink(e.target.value)}
-            />
-            <button type="submit" disabled={busy !== undefined || link.trim() === ''}>
-              Look up
-            </button>
-          </form>
-        </div>
-        {busy === undefined ? null : (
-          <p className="muted" role="progressbar" aria-label="working">
-            {busy}
-          </p>
-        )}
-        {found === undefined || found.modules.length === 0 ? null : (
-          <div className="picked" aria-label="modules picked">
-            <p>
-              {found.kind === 'folder' ? (
-                <>
-                  {found.modules.length} {found.modules.length === 1 ? 'module' : 'modules'} in{' '}
-                  <strong>{found.name || 'the folder'}</strong>
-                </>
-              ) : (
-                <>
-                  {found.modules.length} {found.modules.length === 1 ? 'module' : 'modules'} in{' '}
-                  <a href={repoTree(found.lookup.source)} target="_blank" rel="noreferrer">
-                    {repoName(found.lookup.source)}
-                  </a>{' '}
-                  at {found.lookup.source.ref} <code>{short(found.lookup.source.commit)}</code>
-                  {found.lookup.source.commitDate === undefined
-                    ? null
-                    : ` (${day(found.lookup.source.commitDate)})`}
-                </>
-              )}
-            </p>
-            <div className="table-scroll">
-              <ModuleChecklist
-                modules={found.modules}
-                checked={checked}
-                setChecked={setChecked}
-                shown={(m) =>
-                  found.kind === 'folder' ? shownPath(m.path, found.name) : m.path || '.'
-                }
-                {...(found.kind === 'folder' ? { bytes: folderBytes, refused: tooBig } : {})}
-              />
-            </div>
+      {adding ? (
+        <section
+          aria-label="install modules"
+          className={dragging ? 'drop dragging' : 'drop'}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={drop}
+        >
+          <div className="panel-head">
+            <h2>Add a module</h2>
             <button
               type="button"
-              className="primary"
-              disabled={busy !== undefined || toInstall === 0}
-              onClick={installChecked}
+              className="close"
+              aria-label="close"
+              onClick={() => {
+                setAdding(false);
+                setFound(undefined);
+                setFile(undefined);
+                setLink('');
+              }}
             >
-              Install {toInstall} {toInstall === 1 ? 'module' : 'modules'}
-            </button>
-            <button type="button" disabled={busy !== undefined} onClick={() => setFound(undefined)}>
-              Cancel
+              <Icon name="x" />
             </button>
           </div>
-        )}
-        <GitServers loggedOut={loggedOut} />
-        <details open={file !== undefined}>
-          <summary>Or install a module&apos;s tarball</summary>
-          <form onSubmit={install} className="inline">
-            <label>
-              A <code>.tar.gz</code>, as <code>git archive --prefix=&lt;id&gt;/</code> makes it
-              <input
-                type="file"
-                aria-label="module tarball"
-                accept=".tar.gz,.tgz,.tar,application/gzip"
-                ref={tarInput}
-                onChange={(e) => {
-                  setFile(e.target.files?.[0]);
-                  setDropped(false);
-                }}
-              />
-            </label>
-            {file === undefined || !dropped ? null : (
-              <span className="small" aria-label="tarball dropped">
-                dropped: <code>{file.name}</code> ({size(file.size)})
-              </span>
-            )}
-            <button type="submit" disabled={file === undefined || busy !== undefined}>
-              Install
-            </button>
-          </form>
-        </details>
-      </section>
-      {linked ? (
-        <div className="updates-bar" aria-label="updates">
-          <button type="button" disabled={busy !== undefined} onClick={checkUpdates}>
-            Check for updates
-          </button>
-          {updates.length === 0 ? null : (
+          <p>
+            Choose a module&apos;s folder, or a repository&apos;s that holds several (a clone or a
+            downloaded ZIP), or drop it here; or paste a repository&apos;s link, on GitHub or on a
+            Git server added below. Every <code>module.json</code> is found, but under{' '}
+            <code>vendor/</code>; each module&apos;s tests, and what a folder&apos;s{' '}
+            <code>.gitignore</code> ignores, are left out, unless its <code>module.json</code> lists
+            its <code>files</code>.
+          </p>
+          <div className="install-ways">
+            <input
+              ref={(el) => {
+                picker.current = el;
+                el?.setAttribute('webkitdirectory', '');
+              }}
+              type="file"
+              multiple
+              hidden
+              aria-label="module folder"
+              onChange={(e) => {
+                const list = e.target.files;
+                if (list !== null && list.length > 0) choose(Promise.resolve(pickedFiles(list)));
+                e.target.value = '';
+              }}
+            />
             <button
               type="button"
               className="primary"
               disabled={busy !== undefined}
-              onClick={() => update(updates)}
+              onClick={() => picker.current?.click()}
             >
-              Update all ({updates.length})
+              Choose folder
             </button>
-          )}
-          <span className="muted small">
-            {r?.updates?.checkedAt === undefined
-              ? 'not checked yet'
-              : `checked ${when(r.updates.checkedAt)}; the shell checks every 6 hours`}
-          </span>
-          {r?.updates?.error === undefined ? null : (
-            <p role="alert" className="small">
-              {r.updates.error}
+            <form onSubmit={lookUp} className="inline link">
+              <input
+                type="url"
+                aria-label="repository link"
+                placeholder="https://github.com/<owner>/<repo>[/tree/<ref>/<path>]"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+              />
+              <button type="submit" disabled={busy !== undefined || link.trim() === ''}>
+                Look up
+              </button>
+            </form>
+          </div>
+          {busy === undefined ? null : (
+            <p className="muted" role="progressbar" aria-label="working">
+              {busy}
             </p>
           )}
-        </div>
-      ) : null}
+          {found === undefined || found.modules.length === 0 ? null : (
+            <div className="picked" aria-label="modules picked">
+              <p>
+                {found.kind === 'folder' ? (
+                  <>
+                    {found.modules.length} {found.modules.length === 1 ? 'module' : 'modules'} in{' '}
+                    <strong>{found.name || 'the folder'}</strong>
+                  </>
+                ) : (
+                  <>
+                    {found.modules.length} {found.modules.length === 1 ? 'module' : 'modules'} in{' '}
+                    <a href={repoTree(found.lookup.source)} target="_blank" rel="noreferrer">
+                      {repoName(found.lookup.source)}
+                    </a>{' '}
+                    at {found.lookup.source.ref} <code>{short(found.lookup.source.commit)}</code>
+                    {found.lookup.source.commitDate === undefined
+                      ? null
+                      : ` (${day(found.lookup.source.commitDate)})`}
+                  </>
+                )}
+              </p>
+              <div className="table-scroll">
+                <ModuleChecklist
+                  modules={found.modules}
+                  checked={checked}
+                  setChecked={setChecked}
+                  shown={(m) =>
+                    found.kind === 'folder' ? shownPath(m.path, found.name) : m.path || '.'
+                  }
+                  {...(found.kind === 'folder' ? { bytes: folderBytes, refused: tooBig } : {})}
+                />
+              </div>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy !== undefined || toInstall === 0}
+                onClick={installChecked}
+              >
+                Install {toInstall} {toInstall === 1 ? 'module' : 'modules'}
+              </button>
+              <button
+                type="button"
+                disabled={busy !== undefined}
+                onClick={() => setFound(undefined)}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+          <GitServers loggedOut={loggedOut} />
+          <details open={file !== undefined}>
+            <summary>Or install a module&apos;s tarball</summary>
+            <form onSubmit={install} className="inline">
+              <label>
+                A <code>.tar.gz</code>, as <code>git archive --prefix=&lt;id&gt;/</code> makes it
+                <input
+                  type="file"
+                  aria-label="module tarball"
+                  accept=".tar.gz,.tgz,.tar,application/gzip"
+                  ref={tarInput}
+                  onChange={(e) => {
+                    setFile(e.target.files?.[0]);
+                    setDropped(false);
+                  }}
+                />
+              </label>
+              {file === undefined || !dropped ? null : (
+                <span className="small" aria-label="tarball dropped">
+                  dropped: <code>{file.name}</code> ({size(file.size)})
+                </span>
+              )}
+              <button type="submit" disabled={file === undefined || busy !== undefined}>
+                Install
+              </button>
+            </form>
+          </details>
+        </section>
+      ) : busy === undefined ? null : (
+        <p className="muted" role="progressbar" aria-label="working">
+          {busy}
+        </p>
+      )}
       {r === undefined ? (
         <p className="muted">Loading…</p>
       ) : r.installed.length === 0 && removed.length === 0 ? (
@@ -690,7 +739,7 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
                     <SourceCell source={m.source} />
                     {m.update === undefined ? null : (
                       <div className="update small">
-                        update available:{' '}
+                        upgrade available:{' '}
                         <a href={m.update.compare} target="_blank" rel="noreferrer">
                           <code>{short(m.update.commit)}</code>
                           {m.update.commitDate === undefined
@@ -713,16 +762,6 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
                   </td>
                   <td data-label="Previous">{m.previous ?? <span className="muted">none</span>}</td>
                   <td>
-                    {m.update === undefined ? null : (
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={busy !== undefined}
-                        onClick={() => update([m])}
-                      >
-                        Update
-                      </button>
-                    )}
                     {m.previous === undefined ? null : (
                       <button type="button" onClick={() => rollback(m.id, m.previous as string)}>
                         Roll back to {m.previous}

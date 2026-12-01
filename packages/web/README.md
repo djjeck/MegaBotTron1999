@@ -340,13 +340,17 @@ the server that guards them.
   checked module on its own (a folder's files, only that module's, as base64; a repository's module
   as its source at the commit looked up), with its progress (`Installing 2 of 5: dice…`, and an
   upload's bytes sent, through `XMLHttpRequest`, whose upload reports them, D104), and lists how
-  each went; the restart is then offered once. A module from a repository with a newer commit that
-  changed its own directory (the shell checks every 6 hours, or **Check for updates**; D103) says
-  `update available` with the commit and its date, linked to its host's comparison (and, when the
-  host's comparison could not tell what changed, says so and why), and **Update** or **Update all**
-  installs it. It also installs a `.tar.gz`, picked or dropped on the page (one dropped named, with
-  its size, beside the input, which cannot show it), and rolls a module back. **Remove** (D68) asks
-  first, in a dialog that names the module, then moves it aside as its previous version
+  each went; once one is installed, the instance restarts by itself to load it. A module from a
+  repository with a newer commit that changed its own directory (the shell checks every 6 hours;
+  D103) says `update available` with the commit and its date, linked to its host's comparison (and,
+  when the host's comparison could not tell what changed, says so and why). At the page's top
+  (D198), **Upgrade** checks the modules from repositories (`POST /modules/updates`), installs each
+  one found and restarts the instance, or says there is none; **Add a module** draws the form that
+  installs one (a folder, a link, the Git servers, a tarball), which its × closes. A rollback, a
+  removal of a module loaded and a restore restart the instance too, once made: the page has no
+  restart button. It also installs a `.tar.gz`, picked or dropped on the page (one dropped named,
+  with its size, beside the input, which cannot show it), and rolls a module back. **Remove** (D68)
+  asks first, in a dialog that names the module, then moves it aside as its previous version
   (`DELETE /modules/<id>`, sent JSON-typed as the server's same-origin rule asks of every change);
   it is disabled, its reason shown beside it on hover, while a node of the saved graph (disabled
   ones too) uses one of its plugins or another module imports it. A module removed is listed as

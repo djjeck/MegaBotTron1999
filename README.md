@@ -55,18 +55,19 @@ a new instance starts empty, and offers to add its first node, a connector. Add 
 plugins the image and the modules offer, wire its ports, set its config, then review the changes and
 click **Apply**, which saves them and restarts the instance (the page waits for it and comes back by
 itself; the login lasts 30 days, across restarts), or **Revert** to drop them. A module (a game, an
-automation) is a folder holding a `module.json`. On the Modules page, paste a public repository's
-GitHub link (`https://github.com/<owner>/<repo>`, or a folder's `…/tree/<ref>/<path>`), or click
-**Choose folder** (or drop a folder on the page) and pick a clone or an unzipped download: a
-module's own folder, or a repository's root that holds several. The page lists every module found
-(but those under `vendor/`), each with its version and whether it is new, an update, the same
-version or older; check those to install, install them, then click **Apply (restart)** to load them.
-A folder's `.gitignore` files are honoured: what they ignore is left out. A module's tests are left
-out. A private repository on your own self-hosted Git server (one with a Gitea-compatible API)
-installs the same way, once the server is added under **Git servers** on the Modules page (below).
-One installed from a link shows its commit, and the page says when its branch has a newer one that
-changed the module's own folder (checked every 6 hours, or with **Check for updates**; a commit to a
-sibling module or the docs flags nothing); **Update** installs it. Nothing is installed or restarted
+automation) is a folder holding a `module.json`. On the Modules page, click **Add a module**, then
+paste a public repository's GitHub link (`https://github.com/<owner>/<repo>`, or a folder's
+`…/tree/<ref>/<path>`), or click **Choose folder** (or drop a folder on the page) and pick a clone
+or an unzipped download: a module's own folder, or a repository's root that holds several. The page
+lists every module found (but those under `vendor/`), each with its version and whether it is new,
+an update, the same version or older; check those to install and install them: the instance restarts
+by itself to load them. A folder's `.gitignore` files are honoured: what they ignore is left out. A
+module's tests are left out. A private repository on your own self-hosted Git server (one with a
+Gitea-compatible API) installs the same way, once the server is added under **Git servers** on the
+Modules page (below). One installed from a link shows its commit, and the page says when its branch
+has a newer one that changed the module's own folder (checked every 6 hours; a commit to a sibling
+module or the docs flags nothing). **Upgrade**, at the top of the page, checks for those, installs
+each one found and restarts the instance, or says there is none. Nothing is installed or restarted
 but by you. The Modules page also installs a `.tar.gz` and rolls a module back to its previous
 version. In the graph, each node shows what belongs to it: its state, a connector's connection, and
 in its panel what it costs and, while it runs, its status, settings, reads and actions; the
