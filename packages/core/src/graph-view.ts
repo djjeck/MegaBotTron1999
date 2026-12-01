@@ -355,6 +355,8 @@ export interface PluginView {
   model?: boolean;
   /** The keys of its config whose values are never shown back (D124): written, said set or not. */
   configSensitive?: string[];
+  /** The paths of its config it takes live (D205): put in force with no restart, edited in views. */
+  configLive?: string[];
   /** The event types it registers (§4.4). */
   events: string[];
   /** Where its nodes declare their own inputs in their config, and of which types (D80). */
@@ -590,6 +592,7 @@ export function describePlugin(
       })),
     },
     ...(m.configSensitive.length === 0 ? {} : { configSensitive: [...m.configSensitive] }),
+    ...(m.configLive.length === 0 ? {} : { configLive: [...m.configLive] }),
     ...(m.login ? { login: true } : {}),
     ...(m.model ? { model: true } : {}),
     events: Object.keys(m.events).sort(),

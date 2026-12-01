@@ -18,6 +18,7 @@ describe('parseManifest', () => {
       levels: {},
       answers: [],
       configSensitive: [],
+      configLive: [],
       login: false,
       model: false,
       chat: true,

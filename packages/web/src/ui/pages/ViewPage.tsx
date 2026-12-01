@@ -40,6 +40,8 @@ import { emptyOf, SectionBody, useNow } from '#src/ui/graph/Widget.tsx';
 import { at, countOf, itemsOf, sectionLabel, words } from '#src/ui/graph/widget-text.ts';
 import { useLoad } from '#src/ui/hooks.ts';
 import { colsOf } from '#src/ui/view/cells.tsx';
+import type { ConfigPage, ConfigSet } from '#src/ui/view/ConfigField.tsx';
+import { ConfigContext, ConfigForm } from '#src/ui/view/ConfigField.tsx';
 import type { Opening } from '#src/ui/view/DataTable.tsx';
 import { Gallery } from '#src/ui/view/Gallery.tsx';
 import { ActionForm, SettingsForm, StatTile } from '#src/ui/view/Leaves.tsx';
@@ -169,6 +171,38 @@ function rowsOf(c: Context, leaf: ViewLeaf, row?: unknown): unknown[] {
   if (!('read' in leaf)) return [];
   const a = answerOf(c, leaf.from, leaf.read, withSelected(leaf.input, c.address.s, row));
   return a === undefined || 'error' in a ? [] : (itemsOf(at(a.value, leaf.path)) ?? []);
+}
+
+/**
+ * The inputs whose node's config the page edits (D205): those of its config forms, and of its
+ * tables' and drawers' config fields, on every tab.
+ */
+export function configInputs(sections: readonly ViewSection[]): Set<string> {
+  const out = new Set<string>();
+  const fields = (from: string, list: readonly unknown[] | undefined): void => {
+    for (const f of list ?? [])
+      if (typeof f === 'object' && f !== null && 'config' in f && f.config !== undefined)
+        out.add(from);
+  };
+  const leaf = (l: ViewLeaf): void => {
+    if (l.show === 'form') {
+      if (l.config !== undefined) out.add(l.from);
+      return;
+    }
+    if (l.show === 'table') fields(l.from, l.columns);
+    const detail = 'detail' in l ? l.detail : undefined;
+    fields(l.from, detail?.fields);
+    for (const d of detail?.sections ?? []) leaf(d as ViewLeaf);
+  };
+  const walk = (list: readonly ViewSection[]): void => {
+    for (const s of list) {
+      if (s.show === 'tabs') for (const t of s.tabs) walk(t.sections);
+      else if (s.show === 'grid' || s.show === 'card') walk(s.sections);
+      else leaf(s);
+    }
+  };
+  walk(sections);
+  return out;
 }
 
 /** The reads the page shows now: the open tabs', the counts, the selector, the drawer, the forms'. */
@@ -302,11 +336,46 @@ export function ViewPage(props: PageProps) {
   }, [keys]);
   // The changes of the nodes it shows (D173): the reads on screen of those that changed, asked
   // again; all of them when the tab shows again and at the safety refresh.
+  // The config of the nodes it edits (D205), as each runs: read as the page opens, as it hears
+  // the node change, and after each write.
+  const [configs, setConfigs] = useState<Record<string, Record<string, unknown>>>({});
+  const editing = useMemo(() => {
+    const inputs = configInputs(page?.sections ?? []);
+    return [...new Set([...inputs].flatMap((i) => (bound[i] === undefined ? [] : [bound[i]])))];
+  }, [page, bound]);
+  const loadConfig = useCallback(
+    (of: string): Promise<void> =>
+      api<{ config: Record<string, unknown> }>(`/plugins/${seg(of)}/config`).then(
+        ({ config }) => setConfigs((was) => ({ ...was, [of]: config })),
+        (e: unknown) => {
+          if (e instanceof ApiError && e.status === 401) props.loggedOut();
+        }
+      ),
+    [props.loggedOut]
+  );
+  const editingKey = editing.join(',');
+  useEffect(() => {
+    for (const n of editing) void loadConfig(n);
+  }, [editingKey]);
+  const writeConfig = useCallback(
+    async (of: string, set: readonly ConfigSet[]): Promise<void> => {
+      try {
+        await api(`/plugins/${seg(of)}/config`, { view: node?.id, set });
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) props.loggedOut();
+        throw e;
+      } finally {
+        await loadConfig(of);
+      }
+    },
+    [node?.id, loadConfig, props.loggedOut]
+  );
   // Its layout is read again once the instance restarted (a module upgraded), else every ten
   // minutes.
   useLive(
     Object.values(bound),
     (changed) => {
+      for (const n of editing) if (changed === undefined || changed.has(n)) void loadConfig(n);
       bump(changed ?? Object.values(bound));
       void ask(
         current.current.filter((a) => changed === undefined || changed.has(a.node)),
@@ -354,6 +423,13 @@ export function ViewPage(props: PageProps) {
     );
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const shown = [...new Set(Object.values(bound))];
+  const configPage: ConfigPage = {
+    view: node.id,
+    selector: address.s,
+    configOf: (n) => configs[n],
+    schemaOf: (n) => byId.get(n)?.configSchema,
+    write: writeConfig,
+  };
   const c: Context = {
     bound,
     byId,
@@ -391,23 +467,30 @@ export function ViewPage(props: PageProps) {
           </>
         )}
       </p>
-      <div className="view-body" data-view-body={node.id}>
-        {page.selector === undefined ? null : (
-          <Selector
-            selector={page.selector}
-            node={bound[page.selector.from]}
-            answer={answerOf(c, page.selector.from, page.selector.read, page.selector.input ?? {})}
-            selected={address.s}
-            choose={(s) => set({ s, row: undefined })}
-          />
-        )}
-        {page.sections.length === 0 ? (
-          <p className="muted">No section yet: add its sections in its node’s config.</p>
-        ) : (
-          <Sections sections={page.sections} c={c} />
-        )}
-        <WidgetDialogs dialogs={dialogs.dialogs} />
-      </div>
+      <ConfigContext.Provider value={configPage}>
+        <div className="view-body" data-view-body={node.id}>
+          {page.selector === undefined ? null : (
+            <Selector
+              selector={page.selector}
+              node={bound[page.selector.from]}
+              answer={answerOf(
+                c,
+                page.selector.from,
+                page.selector.read,
+                page.selector.input ?? {}
+              )}
+              selected={address.s}
+              choose={(s) => set({ s, row: undefined })}
+            />
+          )}
+          {page.sections.length === 0 ? (
+            <p className="muted">No section yet: add its sections in its node’s config.</p>
+          ) : (
+            <Sections sections={page.sections} c={c} />
+          )}
+          <WidgetDialogs dialogs={dialogs.dialogs} />
+        </div>
+      </ConfigContext.Provider>
     </div>
   );
 }
@@ -494,7 +577,7 @@ function Leaf(props: { leaf: ViewLeaf; c: Context; row?: unknown; titled?: boole
   const label =
     leaf.label ??
     (leaf.show === 'form'
-      ? (leaf.action ?? 'Settings')
+      ? (leaf.action ?? (leaf.config === undefined ? 'Settings' : 'Config'))
       : (sectionLabel(leaf as Widget, reads) ?? leaf.read));
   const card = (body: ReactNode, cls = '') => (
     <section className={`card leaf leaf-${leaf.show}${cls}`} aria-label={label}>
@@ -514,6 +597,8 @@ function Leaf(props: { leaf: ViewLeaf; c: Context; row?: unknown; titled?: boole
   if (node === undefined)
     return card(<p className="muted">Its input {leaf.from} is not wired: draw an edge to it.</p>);
   if (leaf.show === 'form') {
+    if (leaf.config !== undefined)
+      return card(<ConfigForm leaf={leaf} label={label} node={node.id} row={row} />);
     if (leaf.settings !== undefined)
       return card(
         <SettingsForm

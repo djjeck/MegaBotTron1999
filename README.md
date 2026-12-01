@@ -95,6 +95,11 @@ with its own authentication, rather than publishing the port.
   count every 10 minutes. `LOG_LEVEL` in the environment (`debug`, `info`, `warning`, `error`) sets
   the instance's; a node sets its own in the graph (`logLevel`), in force at Apply with no restart,
   to follow it closely for a while.
+- **Live config** ([docs/bot-os.md](docs/bot-os.md) D205): a plugin marks the paths of its config it
+  takes live (`configLive`); a save that changes only those is in force with no restart, and a
+  module's view page may show and edit them (a toggle, a number in a table's row), written to the
+  graph and its history as the editor's changes are. A view edits live paths alone: the check and
+  the server refuse any other.
 - **Restart policy:** run it with `--restart unless-stopped` (or Compose's
   `restart: unless-stopped`): the owner applies a saved graph or an installed module by
   `POST /restart`, which stops the instance, its state kept, and exits for Docker to start it again.

@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { answerSchema } from './answers.ts';
+import { configJson, configSchemaAt, LIVE_PATH } from './live-config.ts';
 import { LEVELS } from './notices.ts';
 import {
   COMMANDS_PORT,
@@ -20,6 +21,7 @@ import {
 } from './ports.ts';
 import { type MemberSchemas } from './schema-fit.ts';
 import {
+  configFieldsOf,
   layoutIssues,
   optionsIssues,
   placementsOf,
@@ -214,6 +216,16 @@ export const manifestSchema = z
      * node only, never shown back (the editor writes them, and says whether they are set).
      */
     configSensitive: z.array(z.string().min(1)).default([]),
+    /**
+     * The paths of its `config` it reads at the moment of use, so that a change to them needs no
+     * restart (bot-os.md D205): a save of the graph that changes only these (and a node's own live
+     * fields) is put in force at once, `ctx.config` reading the new values and `configChanged`
+     * told; and a view may edit them, none other. Dotted, `*` any one key (`ads.*.weight`), each
+     * covering what is under it. None by default: nothing becomes live by accident.
+     */
+    configLive: z
+      .array(z.string().regex(LIVE_PATH, 'expected a dotted config path, * for any key'))
+      .default([]),
     /**
      * A connector that logs in from its node (docs/bot-os-api.md §4.5, bot-os.md D116): its
      * instance offers a `login` and keeps the credentials in its store, the one place a plugin
@@ -421,6 +433,13 @@ export const manifestSchema = z
     if (m.widget !== undefined) {
       for (const i of widgetIssues(m.widget, reads, actions))
         ctx.addIssue({ code: 'custom', path: ['widget', ...i.path], message: i.message });
+      // A config field is edited in a view only (D205), never on a card of the editor.
+      for (const f of configFieldsOf(m.widget))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['widget', ...f.path, 'config'],
+          message: 'a config field is edited in a view only (D205)',
+        });
       // A module's widget runs in a view's page only (D200), not on a card of the editor.
       for (const p of placementsOf(m.widget))
         ctx.addIssue({
@@ -436,6 +455,30 @@ export const manifestSchema = z
         message:
           'a node page is no longer read (D178): put its sections in a view, a plugin of kind view that declares them in view, each from an interface input bound to this node (docs/views.md)',
       });
+    // Its live config paths (D205) are paths of its config, and never a sensitive one (D124).
+    m.configLive.forEach((p, i) => {
+      const at = ['configLive', i];
+      if (m.config === undefined) {
+        ctx.addIssue({ code: 'custom', path: at, message: 'it declares no config' });
+        return;
+      }
+      const parts = p.split('.');
+      const top = parts[0] ?? '';
+      if (top === '*' ? m.configSensitive.length > 0 : m.configSensitive.includes(top))
+        ctx.addIssue({
+          code: 'custom',
+          path: at,
+          message: `${p} covers a sensitive key (configSensitive): a live key is shown in views`,
+        });
+      const json = configJson(m.config);
+      if (
+        configSchemaAt(
+          json,
+          parts.map((k) => (k === '*' ? undefined : k))
+        ) === undefined
+      )
+        ctx.addIssue({ code: 'custom', path: at, message: `its config has no ${p}` });
+    });
     // A view's sections read the nodes on its interface inputs (D170).
     if (m.view !== undefined) {
       if (!m.kinds.includes('view'))

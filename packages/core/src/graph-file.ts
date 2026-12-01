@@ -22,6 +22,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 import { type Graph, GRAPH_VERSION, type GraphEdge, type GraphNode } from './graph.ts';
 import {
   GRAPH_HISTORY_DIR,
@@ -32,6 +33,7 @@ import {
   HISTORY_KEEP,
 } from './graph-history.ts';
 import { GRAPH_FILE, graphText, lineDiff, stableJson, writeGraphFile } from './graph-view.ts';
+import { isLive, setAt } from './live-config.ts';
 import { parseLevel } from './log-levels.ts';
 
 /**
@@ -83,6 +85,15 @@ export interface GraphChecker {
   applyLive?(graph: Graph): void;
   /** Why the saved graph was not run at start; none when it was. */
   graphProblems(): GraphProblem[];
+  /**
+   * What a view may write of a node's config in a saved graph (bot-os.md D205): the live paths its
+   * plugin marks, when the view runs and shows that node; else why not, with the HTTP status.
+   */
+  liveFor?(
+    raw: unknown,
+    node: string,
+    view: string
+  ): { live: readonly string[] } | { error: string; status: number };
   /** The nodes whose ports their config declares, as the editor draws them (bot-os.md D74). */
   nodeViews?(raw: unknown): Record<string, unknown>;
   /** Each node's input ports as the check resolves them from its config, by node (#6). */
@@ -259,6 +270,16 @@ export function diffSummary(d: GraphDiff, max = SUMMARY_ITEMS): string {
 
 const EMPTY: Graph = { version: GRAPH_VERSION, nodes: [], edges: [] };
 
+/** A view's write of a node's live config (D205): its view, and each path set (no value: taken out). */
+const CONFIG_WRITE = z.strictObject({
+  view: z.string().min(1),
+  set: z
+    .array(
+      z.strictObject({ path: z.array(z.string().min(1)).min(1), value: z.unknown().optional() })
+    )
+    .min(1),
+});
+
 /** Strings, of a list that should hold only them. */
 const strings = (v: unknown): string[] | undefined =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
@@ -400,7 +421,10 @@ export class GraphFile {
   }
 
   /** Keeps `graph` as the newest version, its summary what changed from the one before. */
-  private keep(graph: unknown, meta: { source: GraphVersionSource; restores?: string }): void {
+  private keep(
+    graph: unknown,
+    meta: { source: GraphVersionSource; restores?: string; view?: string }
+  ): void {
     const before = this.history.latest();
     this.history.record(graph, {
       ...meta,
@@ -421,9 +445,13 @@ export class GraphFile {
 
   /**
    * Writes a graph, kept as the newest version of the history (a rollback's naming the version it
-   * `restores`); false if nothing changed. A file that no version holds is kept first.
+   * `restores`, a view's edit the view it came from, D205); false if nothing changed. A file that no
+   * version holds is kept first.
    */
-  save(graph: Graph, o: { source?: 'save' | 'rollback'; restores?: string } = {}): boolean {
+  save(
+    graph: Graph,
+    o: { source?: 'save' | 'view' | 'rollback'; restores?: string; view?: string } = {}
+  ): boolean {
     this.keepFile();
     fs.mkdirSync(this.dir, { recursive: true });
     const changed = writeGraphFile(this.dir, graph);
@@ -432,6 +460,7 @@ export class GraphFile {
       this.keep(graph, {
         source: o.source ?? 'save',
         ...(o.restores === undefined ? {} : { restores: o.restores }),
+        ...(o.view === undefined ? {} : { view: o.view }),
       });
     return changed;
   }
@@ -462,6 +491,15 @@ export interface GraphFileControls {
   check(raw: unknown): unknown;
   /** A graph checked and saved; refused (GraphFileError) with its problems. */
   save(raw: unknown, by?: string): unknown;
+  /**
+   * Live paths of a node's config written from a view (bot-os.md D205), `{ view, set: [{ path,
+   * value? }] }`, each path a list of keys (no value: the key taken out, its default holding):
+   * refused (GraphFileError, 403) for a path its plugin does not mark live or a view that does not
+   * show the node, then saved as a save is, its version saying the view.
+   */
+  setConfig(node: string, body: unknown, by?: string): unknown;
+  /** The config a node runs with (its sensitive values shown as set), or undefined for none. */
+  nodeConfig(node: string): { config: Record<string, unknown> } | undefined;
   /** The version before the current one back; refused (GraphFileError) when there is none. */
   rollback(by?: string): unknown;
   /** Why the saved graph was not run at start: none when it was. */
@@ -508,6 +546,26 @@ export function graphFileControls(
       ...(by === undefined ? {} : { by }),
       ...(version === undefined ? {} : { version }),
     });
+  };
+  /** A graph checked and saved (a view's edit naming its view), put in force where it can be. */
+  const write = (raw: unknown, by: string | undefined, view?: string): unknown => {
+    const checked = core.check(raw);
+    if (!checked.ok) throw new GraphFileError('the graph is refused', checked.problems);
+    const before = saved() ?? EMPTY;
+    const changed = file.save(
+      seal(checked.graph),
+      view === undefined ? {} : { source: 'view', view }
+    );
+    if (changed) written(before, checked.graph, view === undefined ? 'save' : 'view', by);
+    // A node's file limit, level and live config hold at once (D201, D204, D205): a save that
+    // changes nothing else needs no restart.
+    core.applyLive?.(checked.graph);
+    return {
+      saved: changed,
+      restart: !sameGraph(checked.graph, core.graph()),
+      // Saved all the same (D89): a warning refuses nothing.
+      warnings: checked.warnings ?? [],
+    };
   };
   const rollbackTo = (id: string, by?: string): unknown => {
     const checked = core.check(version(id).graph);
@@ -560,20 +618,46 @@ export function graphFileControls(
         ...(core.nodeInputs === undefined ? {} : { inputs: core.nodeInputs(raw) }),
       });
     },
-    save: (raw, by) => {
-      const checked = core.check(raw);
-      if (!checked.ok) throw new GraphFileError('the graph is refused', checked.problems);
-      const before = saved() ?? EMPTY;
-      const changed = file.save(seal(checked.graph));
-      if (changed) written(before, checked.graph, 'save', by);
-      // A node's file limit holds at once (D201): a save that changes nothing else needs no restart.
-      core.applyLive?.(checked.graph);
-      return {
-        saved: changed,
-        restart: !sameGraph(checked.graph, core.graph()),
-        // Saved all the same (D89): a warning refuses nothing.
-        warnings: checked.warnings ?? [],
+    save: (raw, by) => write(raw, by),
+    setConfig: (node, body, by) => {
+      const parsed = CONFIG_WRITE.safeParse(body);
+      if (!parsed.success)
+        throw new GraphFileError(
+          `expected { view, set: [{ path, value? }] }: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ')}`,
+          [],
+          400
+        );
+      const { view, set } = parsed.data;
+      const now = saved();
+      if (now === undefined) throw new GraphFileError('there is no saved graph', [], 409);
+      const may = core.liveFor?.(now, node, view) ?? {
+        error: 'no view writes a config here',
+        status: 403,
       };
+      if ('error' in may) throw new GraphFileError(may.error, [], may.status);
+      // The shell's rule, whatever the view says (D205): a view writes live paths alone.
+      for (const { path } of set)
+        if (!isLive(may.live, path)) {
+          const key = path.join('.');
+          throw new GraphFileError(
+            `config ${key} of ${node} is not live: a view edits only the paths its plugin marks live (configLive)`,
+            [{ text: `config ${key} is not live`, node, config: key }],
+            403
+          );
+        }
+      const next = structuredClone(now) as { nodes: Record<string, unknown>[] };
+      const n = next.nodes.find((x) => x['id'] === node);
+      if (n === undefined) throw new GraphFileError(`there is no node ${node}`, [], 404);
+      let config = record(n['config']);
+      for (const { path, value } of set) config = setAt(config, path, value);
+      n['config'] = config;
+      return write(next, by, view);
+    },
+    nodeConfig: (node) => {
+      const n = core.graph()?.nodes.find((x) => x.id === node);
+      if (n === undefined) return undefined;
+      const shown = hide({ ...EMPTY, nodes: [{ ...n, config: n.config ?? {} }] });
+      return redact({ config: shown.nodes[0]?.config ?? {} });
     },
     rollback: (by) => {
       // The version before the current one: the second newest, or the newest when the file is

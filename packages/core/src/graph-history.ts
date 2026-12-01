@@ -14,7 +14,8 @@
  * }
  * ```
  *
- * - `source`: a save (`PUT /graph/file`), a rollback (which names the version it `restores`), a
+ * - `source`: a save (`PUT /graph/file`), a view's edit of a node's live config (`view`, which names
+ *   the view node, bot-os.md D205), a rollback (which names the version it `restores`), a
  *   file found at a start that no version holds (written by hand, or there before the history:
  *   `found`); `migrated`, written by releases up to 0.1.26 (the files the history replaced, and the
  *   first starts' migrations, bot-os.md D110), is still read.
@@ -48,7 +49,7 @@ export interface GraphStart {
 }
 
 /** Where a version comes from; nothing writes `migrated` any more (bot-os.md D110). */
-export type GraphVersionSource = 'save' | 'rollback' | 'found' | 'migrated';
+export type GraphVersionSource = 'save' | 'view' | 'rollback' | 'found' | 'migrated';
 
 /** A version of the graph, without its graph. */
 export interface GraphVersionMeta {
@@ -60,6 +61,8 @@ export interface GraphVersionMeta {
   summary: string;
   /** A rollback's: the version it restored. */
   restores?: string;
+  /** A view's edit's (D205): the view node it was made from. */
+  view?: string;
   /** How the instance last started on it; none if it never did. */
   start?: GraphStart;
 }
@@ -71,7 +74,7 @@ export interface GraphVersion extends GraphVersionMeta {
 
 /** An id that names a file of the history, and nothing outside it. */
 const ID = /^[0-9A-Za-z][0-9A-Za-z.-]*$/u;
-const SOURCES: readonly string[] = ['save', 'rollback', 'found', 'migrated'];
+const SOURCES: readonly string[] = ['save', 'view', 'rollback', 'found', 'migrated'];
 
 /** Newest first: by time, then by id (`…Z-1` after `…Z`). */
 const newestFirst = (a: GraphVersionMeta, b: GraphVersionMeta): number =>
@@ -128,7 +131,7 @@ export class GraphHistory {
     } catch {
       return undefined;
     }
-    const { time, source, summary, restores, start, graph } = r;
+    const { time, source, summary, restores, view, start, graph } = r;
     if (typeof time !== 'string' || typeof source !== 'string' || !SOURCES.includes(source))
       return undefined;
     return {
@@ -137,6 +140,7 @@ export class GraphHistory {
       source: source as GraphVersionSource,
       summary: typeof summary === 'string' ? summary : '',
       ...(typeof restores === 'string' ? { restores } : {}),
+      ...(typeof view === 'string' ? { view } : {}),
       ...(typeof start === 'object' && start !== null ? { start: start as GraphStart } : {}),
       graph,
     };
@@ -148,7 +152,13 @@ export class GraphHistory {
    */
   record(
     graph: unknown,
-    meta: { source: GraphVersionSource; summary: string; restores?: string; time?: number }
+    meta: {
+      source: GraphVersionSource;
+      summary: string;
+      restores?: string;
+      view?: string;
+      time?: number;
+    }
   ): GraphVersionMeta {
     fs.mkdirSync(this.dir, { recursive: true });
     const time = new Date(meta.time ?? this.now()).toISOString();
@@ -161,6 +171,7 @@ export class GraphHistory {
       source: meta.source,
       summary: meta.summary,
       ...(meta.restores === undefined ? {} : { restores: meta.restores }),
+      ...(meta.view === undefined ? {} : { view: meta.view }),
       graph,
     };
     this.write(version);

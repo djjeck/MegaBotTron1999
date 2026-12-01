@@ -56,6 +56,7 @@ instance does not start.
 | `config`          | A zod object: what is set at deploy. The core validates it at load; a bad value names the plugin and the key. Every default is in the schema, per field (`.default()`, nested ones included), never merged in code after parsing, and each field says what it is (`.describe()`): the editor shows both. Two more keys, through `.meta()`, shape its form (bot-os.md D127): `choices: { value: 'label' }` on an enum draws it as radio buttons by those labels, and `shownWhen: { key: value }` on a field shows it only while a sibling key has that value (its default counted), the field taken away when a change makes it not apply                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `settings`        | A zod object: what the owner changes at runtime, each key with its default and its help (`.describe()`). Kept in the plugin's store, offered to every control surface (P11)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `configSensitive` | The keys of its `config` whose values are sensitive (§4.9, bot-os.md D124): sealed in the graph's file and its history under `bot_os_key`, opened for the running node only, never shown back by any view of the graph; the editor writes them and says whether they are set. Any kind of plugin                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `configLive`      | The paths of its `config` it reads at the moment of use (bot-os.md D205), dotted, `*` any one key (`ads.*.weight`), each covering what is under it: a save of the graph that changes only these (and a node's `filesMaxMb` and `logLevel`) is put in force with no restart, and a view may edit them, none other. Each must be a path of its config, none a sensitive key. None by default                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `login`           | A connector that logs in from its node (§4.5, bot-os.md D116, D118): its instance offers a `login` and keeps the credentials in its store, never in Docker secrets, which no plugin receives (D189). Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `model`           | A connector to a model that bills by the call (§4.5, bot-os.md D117): the editor marks its node with a coin (bot-os.md D180), and it logs each call with its cost. Only a `connector`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `chat`            | Whether a connector's account has a chat (§2.1, bot-os.md D148): by default `true`, its node a chat-in output and a chat-out input, both `chat`; `false` for a service connector (an API's account, as `anthropic`), which has neither and offers its interface alone, and serves no chat commands and monitors no chat. Only a `connector` says `false`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -109,11 +110,24 @@ chat-out) is the owner's to add.
 settings, before any plugin starts (`start` loads if it was not called). Each plugin instance's
 configuration comes from its node of the graph, or from the deployment through the core
 (`CoreOptions.config`, by instance id), and `ctx.config` holds it as the plugin's schema made it; a
-bad value fails the start, `plugin irc: config port: …`. The owner's settings are kept in each
-plugin's store (the core's `_settings` document), and the core's own (`CoreOptions.settings`) in its
-own. `core.settings` is the registry the control surfaces use (`set`, `current`, `kept`): a bare key
-names the one plugin that has it, `plugin.key` names it when two share it, and the plugin hears each
-change through `settingsChanged`.
+bad value fails the start, `plugin irc: config port: …`.
+
+**Live config** (bot-os.md D205). A save of the graph restarts the instance to put a node's config
+in force, but for the paths its plugin marks live (`configLive`): a save (or a rollback) that
+changes only those, with the node's `filesMaxMb` and `logLevel`, needs no restart (`Core.applyLive`,
+`restart: false`). The core copies the live parts of the saved config onto the one the node runs
+with (objects and maps only: a list on the way waits for a restart), parses the result with the
+plugin's schema (nothing changes if it refuses it), and puts it in `ctx.config`, which is read anew
+each time, so that a plugin reads a live path where it uses it, never once at `create`; then its
+instance's `configChanged(paths)` hears the paths changed, dotted (`ads.guru.weight`), for what it
+made of them (a timer to plan again), and the views that show it hear it changed. A save that also
+changes another path restarts as before, the live ones in force already. Only a path the plugin
+reads at the moment of use qualifies: one that decides its ports, its edges or what it set up at
+`start` is not live. A view edits live paths alone (Views, below). The owner's settings are kept in
+each plugin's store (the core's `_settings` document), and the core's own (`CoreOptions.settings`)
+in its own. `core.settings` is the registry the control surfaces use (`set`, `current`, `kept`): a
+bare key names the one plugin that has it, `plugin.key` names it when two share it, and the plugin
+hears each change through `settingsChanged`.
 
 A plugin whose settings live in its own objects puts them in force itself: its instance offers
 `settings` (`apply(key, value)`, `read(key)`), and `ctx.settings` gives it the owner's values as
@@ -358,19 +372,20 @@ the kind of section and nothing else; `format` says how a value is drawn.
   `gallery`, a list's items as cards (`image: { path, source?, carousel? }`, or a module's widget in
   the picture's place, `card: { widget, path?, reads?, actions?, options? }`; `caption`, `badges`,
   `actions`, `search`, `pageSize`); `form`, several fields sent at once: an action's input
-  (`action`, `input`, `fields`, `current` a read that presets them, `submit`, `confirm`) or the
-  node's live settings (`settings`, their keys); `chart` and `timeseries` (D174), a list's items
-  drawn by Observable Plot: points by `x` (a category or a number; a time series' a time, gathered
-  by `interval`, `minute` to `month`, in `timeZone`, UTC by default), `mark` (`bar`, `line`, `area`,
-  `dot`), `y` (a measure or up to 8, each a series; a measure a path, summed, or
-  `{ path?, reduce?, label?, format?, unit? }`, `reduce` `sum`, `count`, `mean`, `min` or `max`, no
-  path counting the rows), `series` (a row's value naming its series, renamed by `seriesLabels`),
-  `stack`, `value` (a second measure, in each point's tooltip) and `height`; its colours the view's
-  `--view-chart-<n>` (D175), its tooltip's box the card's surface, Plot loaded only on a view with a
-  chart (a chunk of its own). The check refuses an `x`, a measure or a `series` its rows have not, a
-  measure that is no number, a time series' `x` that is no time. Every leaf says what it says when
-  empty (`empty`, else `Nothing yet`), says it is loading while its read is asked, and, when its
-  read fails, says so in its own card, naming its input and its read.
+  (`action`, `input`, `fields`, `current` a read that presets them, `submit`, `confirm`), the node's
+  live settings (`settings`, their keys), or paths of its config its plugin marks live (`config`,
+  D205, below); `chart` and `timeseries` (D174), a list's items drawn by Observable Plot: points by
+  `x` (a category or a number; a time series' a time, gathered by `interval`, `minute` to `month`,
+  in `timeZone`, UTC by default), `mark` (`bar`, `line`, `area`, `dot`), `y` (a measure or up to 8,
+  each a series; a measure a path, summed, or `{ path?, reduce?, label?, format?, unit? }`, `reduce`
+  `sum`, `count`, `mean`, `min` or `max`, no path counting the rows), `series` (a row's value naming
+  its series, renamed by `seriesLabels`), `stack`, `value` (a second measure, in each point's
+  tooltip) and `height`; its colours the view's `--view-chart-<n>` (D175), its tooltip's box the
+  card's surface, Plot loaded only on a view with a chart (a chunk of its own). The check refuses an
+  `x`, a measure or a `series` its rows have not, a measure that is no number, a time series' `x`
+  that is no time. Every leaf says what it says when empty (`empty`, else `Nothing yet`), says it is
+  loading while its read is asked, and, when its read fails, says so in its own card, naming its
+  input and its read.
 - **A table** may be searched (`search: true`, every column, or the paths named), sorted
   (`sort: true`, by its headers; `defaultSort: { path, direction }`) and paged (`pageSize`); it
   scrolls sideways in its card. **A column** (and a drawer's field, a gallery's badge) is a path or
@@ -380,6 +395,23 @@ the kind of section and nothing else; `format` says how a value is drawn.
   `badge` (coloured by `tones`, `'*'` any other value: `neutral`, `info`, `success`, `warning`,
   `danger`), `tags`, `image`, `carousel`; phase 1's `{ show, from }` of a picture column is still
   read, as `{ format, source }`.
+- **A config field** (D205): a table's column or a drawer's field `{ config, label? }` shows a path
+  of its node's config, as the node runs it (else its schema's default), as an input that writes it:
+  a toggle, a choice (an enum), a number or a text, by its schema. `config` is dotted, a part may be
+  its row's value (`{$row.<path>}`, `{$row}` the row itself) or the selector's (`{$selector}`):
+  `{ config: 'ads.{$row.id}.weight', label: 'Weight' }` in a table of categories. A form names
+  several, `{ show: 'form', from, config: ['pauseOnGameHealth'] }`, each changed one written at once
+  on its button. A write goes through the graph, as the editor's does: `POST /plugins/<id>/config`
+  (§4.11), checked against the plugin's schema, saved in the graph's file and its history (its
+  version's `source` `view`, naming the view), behind the owner's login, and in force at once.
+  **Only live paths, enforced by the shell:** the graph's check refuses a field whose every path is
+  not covered by the plugin's `configLive` (a part filled in on the page is any key, which only a
+  `*` covers), naming it (`config ads.{$row.id}.perDay is not live`), as it refuses an unknown read,
+  and a path its schema has not or that holds no such value; the server refuses a write of a path
+  not live (403), so that a request made by hand cannot either. A config field is a view's alone: on
+  a node's card in the editor, a key-value's field or a gallery's badge, it is refused. The page
+  reads the node's config (`GET /plugins/<id>/config`) as it opens, as it hears the node change, and
+  after each write.
 - **A drawer** (`detail: { title?, fields?, actions?, sections? }`, on a table or a gallery): a row
   opens it at the side of the page, the whole screen on a phone; its key (`key`, a path of the rows,
   `id` by default) is in the address, `?row=`, so that a link opens it. Its `sections` are leaves
@@ -959,13 +991,14 @@ millisecond), holding the graph as written and its metadata:
 }
 ```
 
-`source` is `save`, `rollback` (which names the version it `restores`) or `found` (a file that no
-version holds, written by hand or there before the history: kept at the next start, or before the
-next write replaces it); `migrated`, which releases up to 0.1.26 wrote (the files the history
-replaced, the first starts' migrations), is still read, and nothing writes it now. `summary` is what
-changed from the version before (`diffSummary`): `+` added, `−` removed, `~` changed with the fields
-that changed, nodes then edges, at most 8 named and the rest counted (`… 3 more`). `start` is how
-the instance last started on it, set at each start once the graph is loaded (`GraphFile.started`):
+`source` is `save`, `view` (a view's edit of a node's live config, bot-os.md D205, which names the
+`view` node), `rollback` (which names the version it `restores`) or `found` (a file that no version
+holds, written by hand or there before the history: kept at the next start, or before the next write
+replaces it); `migrated`, which releases up to 0.1.26 wrote (the files the history replaced, the
+first starts' migrations), is still read, and nothing writes it now. `summary` is what changed from
+the version before (`diffSummary`): `+` added, `−` removed, `~` changed with the fields that
+changed, nodes then edges, at most 8 named and the rest counted (`… 3 more`). `start` is how the
+instance last started on it, set at each start once the graph is loaded (`GraphFile.started`):
 `ran`, or `refused` with its `problems`; none if it never started on it. A write that leaves the
 graph the same (its keys reordered) is no new version. Versions are kept 7 days, and never fewer
 than the 5 latest; the others are pruned at each new one. A version kept by an older release, in a
@@ -1051,6 +1084,16 @@ key not set, a gated input off), and what the drop leaves unbound (a required in
   and type written out), and kept as a version of the history; `saved` (false when nothing changed),
   `restart` (whether it differs from what runs) and its `warnings` (saved all the same). A graph
   refused is not saved: 400, with its `problems`.
+- `GET /plugins/<id>/config`: the config a node runs with, `{ config }`, its sensitive values shown
+  as set (404 for no node); `POST /plugins/<id>/config`,
+  `{ "view": "<view node>", "set": [{ "path": ["ads", "guru", "weight"], "value": 3 }] }`: a view's
+  edit of the node's live config (bot-os.md D205), each path a list of keys, one with no `value`
+  taken out (its default then holds). Refused with 403 for a path its plugin does not mark live
+  (`configLive`), naming it, or a view that is not a view node running with an input bound to the
+  node; 404 for a node not in the saved graph, 409 with no saved graph, 400 for a body that is no
+  such edit or a value the plugin's schema refuses (with its `problems`). Otherwise saved as
+  `PUT /graph/file` saves (the same check, the history, the audit of D75), and put in force at once:
+  `{ saved, restart, warnings }`, `restart` true only for other changes the file holds unapplied.
 - `GET /graph/layout`: the graph editor's layout (bot-os.md D196), `<data>/graph-layout.json`:
   `{ "version": 1, "views": { "map": { "chat": 0, "::deck:Quest": 2 }, "subgraph:Quest": { … } } }`,
   the column each drawn id (a card, a connector's `<id>::out` card, a subgraph's `::deck:<group>`)
@@ -1177,6 +1220,8 @@ interface Instance {
   pause?(reason: string): void; // the core stopped it (§2.1, Node states)
   /** The owner changed settings; the new values are already in ctx.settings. */
   settingsChanged?(keys: string[]): void;
+  /** A save changed live paths of its config (D205), already in force in ctx.config. */
+  configChanged?(paths: string[]): void;
   off?(): void; // the owner turned the instance off (§4.11)
   on?(): string | undefined; // back on: what came of it
   kill?(): string | { text: string; buttons?: Buttons } | undefined; // its safety stop
@@ -2491,14 +2536,14 @@ login, §4.5, bot-os.md D116: its `LoginState`) and `POST /plugins/<id>/login`,
 `{ "action", "values"? }`, its answer, which says where it stands next, an answer it refused in its
 `error` (404 for a node that offers no login, 409 for one not running or an action it does not offer
 now, 400 for a body that is no answer); `GET /instances` (§2.2); `GET /graph/file`,
-`POST /graph/check`, `PUT /graph/file`, `GET /graph/history`, `GET /graph/history/<id>`,
-`POST /graph/history/<id>/rollback`, `POST /graph/rollback`, `GET /graph/layout`,
-`PUT /graph/layout` and `POST /restart` (§2.3); `GET /available`, `GET /modules`, `POST /modules`,
-`POST /modules/plan`, `POST /modules/link` (or `POST /modules/github`), `POST /modules/updates`,
-`GET /modules/hosts`, `POST /modules/hosts`, `DELETE /modules/hosts/<host>`,
-`POST /modules/github-token`, `POST /modules/<id>/rollback` and `DELETE /modules/<id>` (§7.4); Ids
-and names in a path may be URL-encoded. The control API is the owner's alone: no agent is ever given
-it (P11), so no agent installs a module (P1).
+`POST /graph/check`, `PUT /graph/file`, `GET` and `POST /plugins/<id>/config`, `GET /graph/history`,
+`GET /graph/history/<id>`, `POST /graph/history/<id>/rollback`, `POST /graph/rollback`,
+`GET /graph/layout`, `PUT /graph/layout` and `POST /restart` (§2.3); `GET /available`,
+`GET /modules`, `POST /modules`, `POST /modules/plan`, `POST /modules/link` (or
+`POST /modules/github`), `POST /modules/updates`, `GET /modules/hosts`, `POST /modules/hosts`,
+`DELETE /modules/hosts/<host>`, `POST /modules/github-token`, `POST /modules/<id>/rollback` and
+`DELETE /modules/<id>` (§7.4); Ids and names in a path may be URL-encoded. The control API is the
+owner's alone: no agent is ever given it (P11), so no agent installs a module (P1).
 
 **The health endpoint** (`packages/core/src/health.ts`), for a container's healthcheck, apart from
 the control API: on `HEALTH_PORT` (every interface; off unless set, and the image sets 8080; an irc

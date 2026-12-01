@@ -179,6 +179,57 @@ A form of the node's live settings instead:
 
 Each sends on its button, says it is busy, then done or why not.
 
+### config: the node's live config, edited in place
+
+An owner changes some of a node's config often, from the page where they watch it: a category's
+weight, whether it is on, a pause. Its plugin marks those paths live (bot-os.md D205), and a view
+may then show and edit them, written to the graph and its history as the editor's changes are, and
+in force at once with no restart:
+
+```ts
+// The plugin's manifest: these paths are read at the moment of use.
+config: z.object({
+  pauseOnGameHealth: z.boolean().default(false),
+  ads: z.record(z.string(), z.object({
+    state: z.enum(['off', 'manual', 'auto']).default('auto'),
+    weight: z.number().min(0).default(1),
+    perDay: z.number().int().min(0).default(3),
+  })).default({}),
+}),
+configLive: ['pauseOnGameHealth', 'ads.*.state', 'ads.*.weight', 'ads.*.perDay'],
+```
+
+```ts
+{
+  show: 'table', from: 'shop', read: 'categories', label: 'Categories',
+  columns: [
+    'name',
+    { config: 'ads.{$row.id}.state', label: 'State' },
+    { config: 'ads.{$row.id}.weight', label: 'Weight' },
+    { config: 'ads.{$row.id}.perDay', label: 'Per day' },
+  ],
+}
+{ show: 'form', from: 'shop', label: 'Pausing', config: ['pauseOnGameHealth'] }
+```
+
+A config field is a table's column or a drawer's field: `config` is a dotted path of the node's
+config, a part of it the row's value (`{$row.<path>}`) or the selector's (`{$selector}`). Its cell
+shows the value the node runs with (its schema's default when none is set) as an input, by its
+schema: a toggle (a yes or no), a choice (an enum), a number or a text; a toggle and a choice write
+at once, a number or a text once the field is left or Enter is pressed, and a refusal says why in
+the cell. A form of config writes each changed path at once on its button. The rows come from any
+read (here, a read that lists the categories); the values come from the node's config.
+
+**Only live paths.** The check refuses a field that may stand for a path the plugin does not mark
+live, naming it, and the server refuses such a write whoever sends it:
+
+```text
+node home: view sections.0.columns.1.config: config ads.{$row.id}.perDay is not live: its plugin marks no live path that covers it (configLive), and a view edits live paths alone (from shop, bound to shop)
+```
+
+A part filled in on the page stands for any key, so only a `*` of a live path covers it. A path that
+holds an object or a list is no value a view edits; a sensitive key is never live.
+
 ### keyValue, counter, list, progress, until
 
 ```ts

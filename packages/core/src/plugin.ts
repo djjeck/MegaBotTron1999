@@ -73,7 +73,12 @@ export interface PluginContext {
    * again, it says what holds then. Other kinds of plugin receive none.
    */
   readers?(): ReadFilter[];
-  /** Its configuration, as the deployment set it and its schema made it (§2). */
+  /**
+   * Its configuration, as the deployment set it and its schema made it (§2). Read anew each time:
+   * a save that changes only the paths its manifest marks live (`configLive`, bot-os.md D205)
+   * puts them in force with no restart, so a plugin reads those where it uses them, never once
+   * at `create`.
+   */
   readonly config: Readonly<Record<string, unknown>>;
   /** Its own durable timers, which fire through its instance's `onTimer` (§4.3). */
   readonly scheduler: Scheduler;
@@ -284,6 +289,13 @@ export interface Instance {
    * what it asks next, and the owner's answers (`GET` and `POST /plugins/<id>/login`).
    */
   readonly login?: Login;
+  /**
+   * A save of the graph changed live paths of its config (bot-os.md D205), already in force in
+   * `ctx.config`: each path changed, dotted (`ads.guru.weight`). For a plugin that holds
+   * something made from them (a timer to plan again); one that reads them at the moment of use
+   * needs none.
+   */
+  configChanged?(paths: string[]): void;
   /** The owner changed one of its settings, already in force (§2). */
   settingsChanged?(): void;
   /**

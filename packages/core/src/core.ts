@@ -86,6 +86,7 @@ import {
 } from './graph-view.ts';
 import { holdUnloaded, type Unloaded } from './held.ts';
 import { type InstanceInfo, InstanceRegistry } from './instance-registry.ts';
+import { graftLive, liveChanges } from './live-config.ts';
 import {
   COLLAPSE_WINDOW_MS,
   keeps,
@@ -1343,9 +1344,10 @@ export class Core {
   }
 
   /**
-   * What of a graph saved the instance puts in force without a restart (bot-os.md D201): each
-   * node's file limit, for a node that runs on the same instance of the same plugin in both. The
-   * graph it runs takes the change too, so that a save that changes nothing else needs no restart.
+   * What of a graph saved the instance puts in force without a restart (bot-os.md D201, D204,
+   * D205): each node's file limit and level, and the paths of its config its plugin marks live, for
+   * a node that runs on the same instance of the same plugin in both. The graph it runs takes the
+   * change too, so that a save that changes nothing else needs no restart.
    */
   applyLive(graph: Graph): void {
     const running = this.loadedGraph;
@@ -1361,6 +1363,70 @@ export class Core {
       if (m.logLevel === undefined) delete n.logLevel;
       else n.logLevel = m.logLevel;
       this.levelNode(n);
+      this.liveConfig(n, m);
+    }
+  }
+
+  /**
+   * The live paths of a node's saved config (D205) put in force: copied onto the config it runs
+   * with, parsed by its plugin's schema, its context reading them at once, its `configChanged`
+   * told, and the views that show it told it changed. Nothing when the result does not parse.
+   */
+  private liveConfig(n: GraphNode, m: GraphNode): void {
+    const live = this.liveKeys(n.plugin);
+    if (live.length === 0) return;
+    const next = graftLive(n.config, m.config, live);
+    const changed = liveChanges(n.config, next, live);
+    if (changed.length === 0) return;
+    const entry = this.entries.get(n.id);
+    const schema = entry?.manifest.config;
+    if (entry !== undefined && schema !== undefined) {
+      const parsed = schema.safeParse(next ?? {});
+      if (!parsed.success) return;
+      entry.config = parsed.data as Record<string, unknown>;
+    }
+    if (next === undefined) delete n.config;
+    else n.config = next;
+    if (entry === undefined) return;
+    try {
+      entry.instance?.configChanged?.(changed);
+    } catch (e) {
+      this.logger(n.id).error(`configChanged: ${message(e)}`);
+    }
+    this.changes.touch(n.id);
+  }
+
+  /**
+   * What a view may write of a node's config in a saved graph (D205): the live paths of its
+   * plugin, when the node is in that graph and the view is a view node that runs and has an input
+   * bound to it; else why not, with the HTTP status.
+   */
+  liveFor(
+    raw: unknown,
+    node: string,
+    view: string
+  ): { live: readonly string[] } | { error: string; status: number } {
+    const nodes = isObject(raw) && Array.isArray(raw['nodes']) ? (raw['nodes'] as unknown[]) : [];
+    const n = nodes.find((x) => isObject(x) && x['id'] === node);
+    if (!isObject(n) || typeof n['plugin'] !== 'string')
+      return { error: `there is no node ${node} in the saved graph`, status: 404 };
+    const shows =
+      this.entries.get(view)?.manifest.view !== undefined &&
+      (this.loadedGraph?.edges ?? []).some(
+        (e) => e.to.startsWith(`${view}.`) && e.from.split('.')[0] === node
+      );
+    if (!shows) return { error: `${view} is no view that shows ${node}`, status: 403 };
+    return { live: this.liveKeys(n['plugin']) };
+  }
+
+  /** The live config paths of a plugin's nodes (D205), by its id. */
+  private liveKeys(plugin: string): readonly string[] {
+    const p = this.plugins.find((x) => x.manifest.id === plugin);
+    if (p === undefined) return [];
+    try {
+      return parseManifest(p.manifest).configLive;
+    } catch {
+      return [];
     }
   }
 
@@ -2266,7 +2332,10 @@ export class Core {
       log,
       clock: this.o.clock,
       store: this.stores.open(node.instance),
-      config: entry.config,
+      // Read anew each time: a live save (D205) puts its new values here.
+      get config() {
+        return entry.config;
+      },
       ...(entry.manifest.kinds.includes('connector')
         ? { secrets: this.secretsOf(id), readers: () => this.readersOf(id) }
         : {}),

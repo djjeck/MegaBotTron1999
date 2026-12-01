@@ -264,6 +264,21 @@ export {
   ORPHAN_MS,
 } from './instance-registry.ts';
 export {
+  CONFIG_REF,
+  configJson,
+  configSchemaAt,
+  configValueAt,
+  coversAll,
+  editableKind,
+  graftLive,
+  isLive,
+  LIVE_PATH,
+  liveChanges,
+  type RefPart,
+  refParts,
+  setAt,
+} from './live-config.ts';
+export {
   COLLAPSE_WINDOW_MS,
   LEVEL_KEY,
   levelOfRecord,
@@ -594,6 +609,8 @@ export {
   type ChartMeasure,
   type ChartSpec,
   chartSpecSchema,
+  configFieldsOf,
+  configRefIssues,
   type CountAt,
   countIssues,
   DENSITIES,

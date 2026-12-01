@@ -296,7 +296,7 @@ describe('a view’s layout (D170, phase 2)', () => {
         .safeParse({ show: 'form', from: 'shop', ...form })
         .error?.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
     expect(bad({})).toEqual([
-      'action: a form runs an action (action) or sets settings (settings): name one',
+      'action: a form runs an action (action), sets settings (settings) or edits its node’s config (config): name one',
     ]);
     expect(bad({ action: 'price', settings: ['rate'] })).toHaveLength(1);
     expect(bad({ settings: ['rate'], fields: ['rate'] })).toEqual([

@@ -130,8 +130,16 @@ export function fieldsOf(
     const path = typeof f === 'string' ? f : (f.path ?? '');
     const own = typeof f === 'string' ? undefined : f.label;
     // A module widget's column of the row itself (D200): named after its widget.
+    // A config field (D205): named after its path's last key.
     if (path === '' && typeof f === 'object')
-      return { path, label: own ?? f.widget?.split('/').at(-1) ?? '' };
+      return {
+        path,
+        label:
+          own ??
+          f.widget?.split('/').at(-1) ??
+          f.config?.split('.').at(-1)?.replace(/[{}$]/gu, '') ??
+          '',
+      };
     return { path, label: own ?? labelAt(w, reads, join(join(w.path, within), path) ?? path) };
   });
 }

@@ -44,6 +44,7 @@
  * Nothing in here knows of any game.
  */
 import { z } from 'zod';
+import { configJson } from './live-config.ts';
 import { ACCOUNT_ID, type Manifest, parseManifest, PLUGIN_ID } from './manifest.ts';
 import { LEVELS } from './notices.ts';
 import {
@@ -933,8 +934,8 @@ function kindWarnings(
  * What the views of a graph refuse (bot-os.md D170): a path on a node that is no view, two views of
  * one path (a view's is its node's `path`, else its id), and each section, and the selector, as the
  * node bound to its input declares its reads and actions: a read it has not, an input it refuses, a
- * path its output has not, an action its rows cannot run. An input left unbound is checked when
- * it is bound.
+ * path its output has not, an action its rows cannot run, a config field its node's plugin does not
+ * mark live (D205). An input left unbound is checked when it is bound.
  */
 function viewProblems(
   written: readonly { id: string; path?: string | undefined }[],
@@ -988,7 +989,12 @@ function viewProblems(
           : parent === undefined
             ? 'open'
             : rowsOf(drawerOf, parent.manifest.interface.state ?? {});
-      const options = { selector, ...(rows === undefined ? {} : { rows }) };
+      // Its config fields (D205), held to the bound node's schema and live paths.
+      const config =
+        of.manifest.config === undefined
+          ? { schema: {}, live: [] }
+          : { schema: configJson(of.manifest.config), live: of.manifest.configLive };
+      const options = { selector, config, ...(rows === undefined ? {} : { rows }) };
       const issues =
         leaf.show === 'form'
           ? formIssues(leaf, { reads, actions, settings: of.manifest.settings }, options)

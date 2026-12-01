@@ -18,6 +18,7 @@
  */
 import { INTERVALS, MARKS, REDUCES } from '@megabottron1999/chart/chart.ts';
 import { z } from 'zod';
+import { CONFIG_REF, configSchemaAt, coversAll, editableKind, refParts } from './live-config.ts';
 import { WIDGET_REF } from './module-widget.ts';
 
 /**
@@ -101,14 +102,25 @@ const placement = {
 };
 
 /**
+ * A path of a node's config a view edits (D205): dotted keys, each may be the row's value
+ * (`{$row.<path>}`) or the selector's (`{$selector}`), as `ads.{$row.id}.weight`.
+ */
+const configRef = z
+  .string()
+  .regex(CONFIG_REF, 'expected a dotted config path, a part may be {$row.<path>} or {$selector}');
+
+/**
  * A column of a table, a field of a drawer or a gallery's badge: its path, a label if not its
  * schema's, and how its value is formatted (`format`), or a module's widget that draws it (D200;
- * in a view only), its path then optional (the row itself without). Phase 1's columns said a
- * picture's with `show` and `from` (D157, D163), still read as `format` and `source`.
+ * in a view only), its path then optional (the row itself without); or, in a view's table or
+ * drawer, a path of its node's config the owner edits there (`config`, D205), its value the
+ * node's. Phase 1's columns said a picture's with `show` and `from` (D157, D163), still read as
+ * `format` and `source`.
  */
 const formatted = z
   .strictObject({
     path: path.optional(),
+    config: configRef.optional(),
     label: label.optional(),
     widget: placement.widget.optional(),
     reads: placement.reads,
@@ -124,6 +136,28 @@ const formatted = z
     from: source.optional(),
   })
   .superRefine((c, ctx) => {
+    if (c.config !== undefined) {
+      for (const k of [
+        'path',
+        'widget',
+        'reads',
+        'actions',
+        'options',
+        'format',
+        'show',
+        'unit',
+        'tones',
+        'source',
+        'from',
+      ] as const)
+        if (c[k] !== undefined)
+          ctx.addIssue({
+            code: 'custom',
+            path: [k],
+            message: `a config field shows its own value and input: no ${k}`,
+          });
+      return;
+    }
     if (c.widget !== undefined) {
       for (const k of ['format', 'show', 'unit', 'tones', 'source', 'from'] as const)
         if (c[k] !== undefined)
@@ -449,8 +483,9 @@ function viewLeafKinds<O extends z.ZodRawShape>(opening: O) {
 /**
  * A form (D170): several fields set at once, then sent: an action's input (`action`), its fields
  * the owner's but those `input` gives (constants, `'$selector'`), shown only those of `fields` if
- * named, preset from a read (`current`); or the node's live settings (`settings`, their keys),
- * each changed one set.
+ * named, preset from a read (`current`); the node's live settings (`settings`, their keys), each
+ * changed one set; or paths of the node's config its plugin marks live (`config`, D205), each
+ * changed one written to the graph at once.
  */
 const formSchema = z
   .strictObject({
@@ -462,6 +497,7 @@ const formSchema = z
       .regex(/^[a-z][A-Za-z0-9_]*$/u, 'expected an action’s name such as repaint')
       .optional(),
     settings: z.array(z.string().min(1)).min(1).optional(),
+    config: z.array(configRef).min(1).optional(),
     input: z.record(z.string(), z.unknown()).optional(),
     fields: z.array(z.string().min(1)).min(1).optional(),
     current: z
@@ -471,16 +507,20 @@ const formSchema = z
     confirm: z.string().min(1).optional(),
   })
   .superRefine((f, ctx) => {
-    if ((f.action === undefined) === (f.settings === undefined))
+    const named = [f.action, f.settings, f.config].filter((x) => x !== undefined).length;
+    if (named !== 1)
       ctx.addIssue({
         code: 'custom',
         path: ['action'],
-        message: 'a form runs an action (action) or sets settings (settings): name one',
+        message:
+          'a form runs an action (action), sets settings (settings) or edits its node’s config (config): name one',
       });
-    if (f.settings !== undefined)
+    const kind =
+      f.settings !== undefined ? 'settings' : f.config !== undefined ? 'config' : undefined;
+    if (kind !== undefined)
       for (const k of ['input', 'fields', 'current'] as const)
         if (f[k] !== undefined)
-          ctx.addIssue({ code: 'custom', path: [k], message: `a settings form takes no ${k}` });
+          ctx.addIssue({ code: 'custom', path: [k], message: `a ${kind} form takes no ${k}` });
   });
 
 /** An error that names every kind a section may be. */
@@ -860,6 +900,83 @@ export interface CheckOptions {
   selector?: boolean;
   /** Its section is in a row's drawer: `'$row.<path>'` stands for a value of that row's. */
   rows?: JsonSchema | 'open' | undefined;
+  /**
+   * The bound node's config (D205): its schema, as JSON Schema, and the paths its plugin marks
+   * live; a config field is checked against them. None: its paths' own form alone.
+   */
+  config?: { schema: JsonSchema; live: readonly string[] } | undefined;
+}
+
+/**
+ * What is wrong with a view's config field (D205), given its rows (a table's or a drawer's; none
+ * outside one): a row's value its rows have not, or with none; a selector the view has not; and,
+ * against the bound node's config, a path its schema has not, one its plugin does not mark live
+ * (a view edits live paths alone, whoever writes it), or one that holds no value a view edits.
+ */
+export function configRefIssues(
+  ref: string,
+  rows: JsonSchema | 'open' | undefined,
+  options: CheckOptions = {}
+): WidgetIssue[] {
+  const issues: WidgetIssue[] = [];
+  const parts = refParts(ref);
+  for (const p of parts)
+    if ('row' in p) {
+      if (rows === undefined)
+        issues.push({
+          path: [],
+          message: `${ref}: only a table’s or a drawer’s field has a row ($row)`,
+        });
+      else if (p.row !== '' && rows !== 'open' && schemaAt(rows, p.row) === undefined)
+        issues.push({ path: [], message: `its rows have no ${p.row}` });
+    } else if ('selector' in p && options.selector !== true)
+      issues.push({ path: [], message: `${ref}: the view has no selector ($selector)` });
+  const c = options.config;
+  if (c === undefined) return issues;
+  const keys = parts.map((p) => ('key' in p ? p.key : undefined));
+  const at = configSchemaAt(c.schema, keys);
+  if (at === undefined) return [...issues, { path: [], message: `its config has no ${ref}` }];
+  if (!coversAll(c.live, keys))
+    issues.push({
+      path: [],
+      message: `config ${ref} is not live: its plugin marks no live path that covers it (configLive), and a view edits live paths alone`,
+    });
+  else if (editableKind(at) === undefined)
+    issues.push({
+      path: [],
+      message: `config ${ref} is no value a view edits: a yes or no, a number, a text or a choice`,
+    });
+  return issues;
+}
+
+/** A view's config field (D205) in a list of columns, with its index; none for the others. */
+const configFields = (list: readonly WidgetField[] | undefined): { ref: string; index: number }[] =>
+  (list ?? []).flatMap((c, index) =>
+    typeof c === 'object' && c.config !== undefined ? [{ ref: c.config, index }] : []
+  );
+
+/**
+ * The config fields of a leaf (D205), each with its path within the leaf: a table's columns and
+ * a drawer's fields (`editable`), and those a field may not be (a key-value's, a gallery's badge).
+ */
+export function configFieldsOf(
+  leaf: ReadLeaf | ViewLeaf
+): { ref: string; path: (string | number)[]; editable: boolean }[] {
+  const out: { ref: string; path: (string | number)[]; editable: boolean }[] = [];
+  const add = (
+    list: readonly WidgetField[] | undefined,
+    at: (string | number)[],
+    editable: boolean
+  ) => {
+    for (const { ref, index } of configFields(list))
+      out.push({ ref, path: [...at, index], editable });
+  };
+  if (leaf.show === 'table') add(leaf.columns, ['columns'], true);
+  if (leaf.show === 'keyValue') add(leaf.fields, ['fields'], false);
+  if (leaf.show === 'gallery') add(leaf.badges, ['badges'], false);
+  if ('detail' in leaf && leaf.detail !== undefined)
+    add(leaf.detail.fields, ['detail', 'fields'], true);
+  return out;
 }
 
 /** A leaf that shows a value of a read: every section but a form and a layout. */
@@ -877,6 +994,34 @@ export function widgetIssues(
   reads: Readonly<Record<string, DeclaredRead>>,
   actions: Readonly<Record<string, DeclaredAction>> = {},
   options: CheckOptions = {}
+): WidgetIssue[] {
+  const issues = readLeafIssues(w, reads, actions, options);
+  const read = Object.hasOwn(reads, w.read) ? reads[w.read] : undefined;
+  if (read === undefined) return issues;
+  // Its config fields (D205), within its rows: a table's columns, a drawer's fields; checked
+  // whatever its read says, so that a field on an open read is still held to the live paths.
+  const at = schemaAt(outputSchema(read), w.path);
+  const rows = at === undefined || at === 'open' ? 'open' : (itemsOf(at) ?? 'open');
+  for (const f of configFieldsOf(w)) {
+    if (!f.editable) {
+      issues.push({
+        path: [...f.path, 'config'],
+        message: 'a config field is a table’s column or a drawer’s field',
+      });
+      continue;
+    }
+    for (const i of configRefIssues(f.ref, rows, options))
+      issues.push({ path: [...f.path, 'config', ...i.path], message: i.message });
+  }
+  return issues;
+}
+
+/** What is wrong with a leaf against its read, its config fields aside (`widgetIssues`). */
+function readLeafIssues(
+  w: ReadLeaf,
+  reads: Readonly<Record<string, DeclaredRead>>,
+  actions: Readonly<Record<string, DeclaredAction>>,
+  options: CheckOptions
 ): WidgetIssue[] {
   const read = Object.hasOwn(reads, w.read) ? reads[w.read] : undefined;
   if (read === undefined)
@@ -1112,6 +1257,13 @@ export function formIssues(
   },
   options: CheckOptions = {}
 ): WidgetIssue[] {
+  if (f.config !== undefined)
+    return f.config.flatMap((ref, i) =>
+      configRefIssues(ref, options.rows, options).map((issue) => ({
+        path: ['config', i, ...issue.path],
+        message: issue.message,
+      }))
+    );
   if (f.settings !== undefined) {
     const keys = inputKeys(node.settings ?? z.object({}))?.keys ?? [];
     return f.settings.flatMap((k, i) =>

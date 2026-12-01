@@ -17,6 +17,7 @@ import type {
 import type { CarouselAt } from '#src/ui/graph/TableRow.tsx';
 import { CarouselCell, PictureCell, pictureSrc } from '#src/ui/graph/TableRow.tsx';
 import { at, fieldsOf, relative, timeOf, utc, words } from '#src/ui/graph/widget-text.ts';
+import { ConfigCell } from './ConfigField.tsx';
 import { ModuleWidget } from './ModuleWidget.tsx';
 
 /** A column as drawn: its path, its label, and how it is formatted. */
@@ -29,6 +30,8 @@ export interface Col {
   source: 'files' | 'media';
   /** A module's widget that draws it (D200), in a view; its path `''` for the row itself. */
   widget?: WidgetPlacement | undefined;
+  /** A path of its node's config it edits (D205), in a view: `ads.{$row.id}.weight`. */
+  config?: string | undefined;
 }
 
 /** The columns as drawn: each its label (its own, else its schema's) and its format. */
@@ -50,6 +53,7 @@ export function colsOf(
       tones: o?.tones,
       source: o?.source ?? 'files',
       ...(o?.widget === undefined ? {} : { widget: o as WidgetPlacement }),
+      ...(o?.config === undefined ? {} : { config: o.config }),
     };
   });
 }
@@ -117,6 +121,7 @@ export function Cell(props: {
   const { col: c, row, node, name } = props;
   const v = c.path === '' ? row : at(row, c.path);
   if (c.widget !== undefined) return <ModuleWidget placement={c.widget} value={v} row={row} />;
+  if (c.config !== undefined) return <ConfigCell refText={c.config} row={row} node={node} />;
   switch (c.format) {
     case 'image':
       return node === undefined ? null : (

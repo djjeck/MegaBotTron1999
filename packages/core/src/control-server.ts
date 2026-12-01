@@ -46,6 +46,15 @@
  * - `POST /graph/history/<id>/rollback`: that version written as the current graph, kept as a new
  *   version that names it (404 for none, 409 when it is the current graph already).
  * - `POST /graph/rollback`: the version before the current one back, as above (409 when none).
+ * - `GET /plugins/<id>/config`: the config a node runs with, `{ config }`, its sensitive values
+ *   shown as set; 404 for no node.
+ * - `POST /plugins/<id>/config {"view": "<view node>", "set": [{"path": ["ads", "guru", "weight"],
+ *   "value": 3}]}`: a view's edit of the node's live config (bot-os.md D205), each path a list of
+ *   keys, one with no value taken out: refused with 403 for a path its plugin does not mark live
+ *   (`configLive`) or a view that does not show the node, 400 with the problems for a value its
+ *   schema refuses; else saved in the graph's file and its history (its version's `source`
+ *   `view`, naming the view), and put in force with no restart: `{ saved, restart, warnings }`,
+ *   `restart` true only for other changes the file still holds.
  * - `POST /restart`: the instance stops, its state kept, and exits to be started again: how a
  *   saved graph, or a module installed, takes effect.
  * - `POST /plugins/<id>/kill`: that node's kill (D44): its own safety stop, then stopped (D64),
@@ -510,6 +519,24 @@ export function controlHandler(
         } catch (e) {
           if (e instanceof GraphFileError)
             return reply(400, { error: e.message, problems: e.problems });
+          throw e;
+        }
+      }
+      const config = /^\/plugins\/([^/]+)\/config$/u.exec(route);
+      if (gf !== undefined && config !== null && !put) {
+        const id = decodeURIComponent(config[1] ?? '');
+        if (!post) {
+          const shown = gf.nodeConfig(id);
+          return shown === undefined ? reply(404, { error: `no node ${id}` }) : reply(200, shown);
+        }
+        try {
+          return reply(200, gf.setConfig(id, await body(req), actorOf(req)));
+        } catch (e) {
+          if (e instanceof GraphFileError)
+            return reply(e.status ?? 400, {
+              error: e.message,
+              ...(e.problems.length === 0 ? {} : { problems: e.problems }),
+            });
           throw e;
         }
       }

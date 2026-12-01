@@ -31,6 +31,7 @@ const when = (iso: string): string => {
 /** Where a version comes from, when not a save. */
 const ORIGIN: Record<GraphVersionMeta['source'], string | undefined> = {
   save: undefined,
+  view: 'from a view',
   rollback: 'rollback',
   found: 'written outside the UI',
   migrated: 'from before the history',
@@ -83,7 +84,7 @@ function Versions(props: {
                     {v.restores === undefined
                       ? ''
                       : ` to ${restored === undefined ? v.restores : when(restored.time)}`}
-                    :{' '}
+                    {v.view === undefined ? '' : ` ${v.view}`}:{' '}
                   </span>
                 )}
                 <code>{v.summary}</code>
