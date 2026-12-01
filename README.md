@@ -89,6 +89,12 @@ with its own authentication, rather than publishing the port.
   space, D201), in force at Apply with no restart; `FILES_MAX_MB` is then the total of the nodes
   that set none. The files a plugin's nodes share (`shared/<plugin>/`) count against each of those
   nodes' totals (D202).
+- **Log levels** ([docs/bot-os.md](docs/bot-os.md) D204): the event log keeps every record at `info`
+  and above, and leaves out the routine steps (`debug`: a sitting planned, a sitting that sent
+  nothing); the process log prints `info` and above, the same line repeated printed once with its
+  count every 10 minutes. `LOG_LEVEL` in the environment (`debug`, `info`, `warning`, `error`) sets
+  the instance's; a node sets its own in the graph (`logLevel`), in force at Apply with no restart,
+  to follow it closely for a while.
 - **Restart policy:** run it with `--restart unless-stopped` (or Compose's
   `restart: unless-stopped`): the owner applies a saved graph or an installed module by
   `POST /restart`, which stops the instance, its state kept, and exits for Docker to start it again.

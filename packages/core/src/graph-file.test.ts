@@ -11,7 +11,7 @@ import { FakeConnector, fakeConnectorPlugin } from './devkit.ts';
 import { type Graph, type GraphInput } from './graph.ts';
 import { graphDiff, GraphFile, graphFileControls, locateProblem } from './graph-file.ts';
 import { graphText } from './graph-view.ts';
-import { definePlugin, type Plugin } from './plugin.ts';
+import { definePlugin, type Plugin, type PluginContext } from './plugin.ts';
 import { shutdown } from './shutdown.ts';
 import { sharedStoreId, type StoreFiles, Stores } from './store.ts';
 
@@ -414,6 +414,45 @@ describe('the core on the graph file', () => {
     // A node of another instance in the graph saved takes nothing of it.
     controls.save(graph({ instance: 'other', filesMaxMb: 5 }));
     expect(usage()).toMatchObject({ limit: 256 * MB });
+    await core.stop();
+  });
+
+  it('puts a node’s level in force at a save, with no restart (D204)', async () => {
+    let log: PluginContext['log'] | undefined;
+    const stepper = definePlugin({
+      manifest: { id: 'stepper', kinds: ['actor'], description: 'takes steps' },
+      create: (ctx) => {
+        log = ctx.log;
+        return {};
+      },
+    });
+    const graph = (node: Record<string, unknown>): GraphInput => ({
+      version: 2,
+      nodes: [{ id: 'stepper', plugin: 'stepper', ...node }],
+      edges: [],
+    });
+    write('graph.json', graph({}));
+    const { core, file, lines } = instance(stepper);
+    await core.start();
+    const said = () => lines.filter((l) => l.startsWith('stepper: '));
+    log?.debug('planned');
+    log?.info('sent');
+    expect(said()).toEqual(['stepper: sent']);
+    const controls = graphFileControls(file, core);
+    // Followed closely: its debug lines printed at once, with no restart.
+    expect(controls.save(graph({ logLevel: 'debug' }))).toMatchObject({ restart: false });
+    expect(graphText(core.graph() as Graph)).toContain('stepper (stepper), log debug');
+    log?.debug('planned again');
+    expect(said()).toContain('stepper: debug: planned again');
+    // Raised to warnings: its info lines no more; taken out, the instance's again.
+    controls.save(graph({ logLevel: 'warning' }));
+    log?.info('sent again');
+    log?.warn('slow');
+    expect(said().slice(-1)).toEqual(['stepper: warning: slow']);
+    expect(controls.save(graph({}))).toMatchObject({ restart: false });
+    expect(core.graph()?.nodes[0]).not.toHaveProperty('logLevel');
+    log?.info('back');
+    expect(said().slice(-1)).toEqual(['stepper: back']);
     await core.stop();
   });
 

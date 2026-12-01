@@ -32,6 +32,7 @@ import {
   HISTORY_KEEP,
 } from './graph-history.ts';
 import { GRAPH_FILE, graphText, lineDiff, stableJson, writeGraphFile } from './graph-view.ts';
+import { parseLevel } from './log-levels.ts';
 
 /**
  * One problem of a graph, located where it can be; a warning (bot-os.md D89) has the same shape,
@@ -276,6 +277,7 @@ export function printable(raw: unknown): Graph {
       if (r === undefined || id === undefined) return [];
       const [instance, account] = [text(r['instance']), text(r['account'])];
       const [config, settings] = [obj(r['config']), obj(r['settings'])];
+      const level = parseLevel(text(r['logLevel']));
       return [
         {
           id,
@@ -284,6 +286,7 @@ export function printable(raw: unknown): Graph {
           ...(account === undefined ? {} : { account }),
           ...(r['disabled'] === true ? { disabled: true } : {}),
           ...(typeof r['filesMaxMb'] === 'number' ? { filesMaxMb: r['filesMaxMb'] } : {}),
+          ...(level === undefined ? {} : { logLevel: level }),
           ...(config === undefined ? {} : { config }),
           ...(settings === undefined ? {} : { settings }),
         },

@@ -27,7 +27,7 @@ export {
   type PackagesLoad,
   type PackageSpec,
 } from './boot.ts';
-export { type BusEvent, type BusHandle, type EventHandler } from './bus.ts';
+export { type BusEvent, type BusHandle, type EventHandler, type PublishOptions } from './bus.ts';
 export { chartFontFile, type ChartPictureOptions, chartPng, chartSvg } from './chart-render.ts';
 export { type Clock, type TimerHandle, VirtualClock, wallClock } from './clock.ts';
 export {
@@ -264,6 +264,14 @@ export {
   ORPHAN_MS,
 } from './instance-registry.ts';
 export {
+  COLLAPSE_WINDOW_MS,
+  LEVEL_KEY,
+  levelOfRecord,
+  LineCollapser,
+  parseLevel,
+  shapeOf,
+} from './log-levels.ts';
+export {
   type Login,
   type LoginAction,
   loginAnswer,
@@ -458,6 +466,7 @@ export {
   type PluginContext,
   type PluginInterface,
   type PluginSettingsHandle,
+  type RecordOptions,
 } from './plugin.ts';
 export {
   ANY_CHAT,

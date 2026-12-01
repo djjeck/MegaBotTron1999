@@ -150,7 +150,15 @@ export function react(ctx: PluginContext, reaction: Reaction): () => void {
   let live = true;
   const trace = (fields: Omit<ReactionTrace, 'reaction' | 'on'>): void => {
     const t: ReactionTrace = { reaction: name, on: trigger, ...fields };
-    ctx.record(reaction.record, { ...t });
+    // Its level (bot-os.md D204): a reaction skipped (played back, too old, a value missing) is
+    // routine, `debug`; one refused or failed, a `warning`; a send, `info`.
+    const level =
+      t.outcome === 'skipped'
+        ? 'debug'
+        : t.outcome === 'refused' || t.outcome === 'failed'
+          ? 'warning'
+          : 'info';
+    ctx.record(reaction.record, { ...t }, { level });
     reaction.observe?.(t);
   };
 

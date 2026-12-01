@@ -21,8 +21,9 @@
  * - `GET /accounts/<id>/people?search=&limit=200`: the people a connector has seen (bot-os.md
  *   D167), most recently first, for the editor's senders: `running` false until it runs.
  * - `GET /drift`: each parser's counts of what it read and could not read (§4.7).
- * - `GET /events?limit=100&type=core.&hours=24`: the event log's latest records, newest first,
- *   those whose type starts with `type` (when the wiring gives the log).
+ * - `GET /events?limit=100&type=core.&hours=24&level=warning`: the event log's latest records,
+ *   newest first, those whose type starts with `type` and whose level (bot-os.md D204, `@level`,
+ *   `info` when absent) is `level` or above (when the wiring gives the log).
  * - `POST /off`, `POST /on`: the off switch; `POST /kill`: the kill switch.
  * - `GET /settings`, `POST /settings {"key": "verbose", "value": true}`: every setting, as in force.
  * - `GET /graph`: the graph the instance runs (§2.1), every edge written out.
@@ -137,6 +138,7 @@ import { type GraphFileControls, GraphFileError } from './graph-file.ts';
 import { type GraphLayoutFile } from './graph-layout.ts';
 import { describeNodes } from './graph-view.ts';
 import { type InstanceInfo } from './instance-registry.ts';
+import { atLeast, levelOfRecord, parseLevel } from './log-levels.ts';
 import { loginAnswer } from './login.ts';
 import { bytesJson } from './media.ts';
 import { type TreeListing } from './module-files.ts';
@@ -580,8 +582,11 @@ export function controlHandler(
         const limit = bounded(url.searchParams.get('limit'), 100, 1000);
         const hours = bounded(url.searchParams.get('hours'), 24, 24 * 7);
         const type = url.searchParams.get('type') ?? '';
+        const level = parseLevel(url.searchParams.get('level') ?? undefined) ?? 'debug';
         const now = (o.now ?? Date.now)();
-        const records = o.records(now - hours * HOUR, now).filter((r) => r.type.startsWith(type));
+        const records = o
+          .records(now - hours * HOUR, now)
+          .filter((r) => r.type.startsWith(type) && atLeast(levelOfRecord(r), level));
         return reply(200, records.slice(-limit).reverse());
       }
       if (!post && route === '/graph' && o.graph !== undefined)

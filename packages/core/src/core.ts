@@ -29,7 +29,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { type z } from 'zod';
 import { answerWindowMs, type BackoffView, readAnswer } from './answers.ts';
-import { Bus, type BusEvent, type BusHandle } from './bus.ts';
+import { Bus, type BusEvent, type BusHandle, type RecordMeta } from './bus.ts';
 import { Changes } from './changes.ts';
 import { type Clock } from './clock.ts';
 import {
@@ -86,10 +86,18 @@ import {
 } from './graph-view.ts';
 import { holdUnloaded, type Unloaded } from './held.ts';
 import { type InstanceInfo, InstanceRegistry } from './instance-registry.ts';
+import {
+  COLLAPSE_WINDOW_MS,
+  keeps,
+  type Level,
+  LEVEL_KEY,
+  LineCollapser,
+  withoutLevel,
+} from './log-levels.ts';
 import { type Manifest, parseManifest } from './manifest.ts';
 import { type Media } from './media.ts';
 import { type ModuleWidgetFile } from './module-widget.ts';
-import { levelOf, type Notice, Notices } from './notices.ts';
+import { atLeast, levelOf, type Notice, Notices } from './notices.ts';
 import {
   Outbox,
   type OutboxHandle,
@@ -202,8 +210,20 @@ export interface CoreOptions {
    * with the event, for those that keep a cursor into the log.
    */
   record?: (
-    r: CoreRecord | BusEvent | SendRecord | QueueRecord | SendFailedRecord | DriftRecord
+    r: CoreRecord | BusEvent | SendRecord | QueueRecord | SendFailedRecord | DriftRecord,
+    meta?: Partial<RecordMeta>
   ) => unknown;
+  /**
+   * The instance's level (bot-os.md D204), for a node that sets none (`logLevel`): `info` by
+   * default, so that the log keeps no `debug` record and the process log prints no `debug` line;
+   * `debug` follows every node closely. Records at `info` and above are kept whatever it is.
+   */
+  logLevel?: Level;
+  /**
+   * How long the process log counts a node's repeated line before it prints its count (D204):
+   * 10 minutes by default; 0 prints every line as it comes (the dev kit's, for its tests).
+   */
+  collapseMs?: number;
   /**
    * Each plugin instance's configuration, by its id, as the deployment sets it: checked against
    * its plugin's `config` schema at load, a bad value naming the instance and the key. A node of
@@ -441,11 +461,17 @@ export class Core {
   private readonly widgets = new Map<string, ModuleWidgetFile & { version: string }>();
   /** The owner's summary (D92): its contributors, and the core's own counts. */
   private readonly summaries: Summaries;
+  /** Each node's own level (D204), as its graph node sets it; the instance's for the others. */
+  private readonly logLevels = new Map<string, Level>();
+  /** The event types an events input of a node declares it needs (a state's): never left out. */
+  private needed: ReadonlySet<string> = new Set();
+  /** The process log's repeated lines, printed once with a count (D204). */
+  private readonly lines: LineCollapser;
 
   constructor(given: CoreOptions) {
     const secrets = given.secrets;
     // Whatever the core prints or records passes through the redaction of the secrets.
-    this.o =
+    const redacted: CoreOptions =
       secrets === undefined
         ? given
         : {
@@ -460,7 +486,18 @@ export class Core {
                     given.record?.(secrets.redactDeep(r)),
                 }),
           };
+    // And through its level (D204): a `debug` record kept only while its node is followed.
+    const write = redacted.record;
+    this.o =
+      write === undefined
+        ? redacted
+        : { ...redacted, record: (r, meta) => this.recordAt(write, r, meta) };
     const options = this.o;
+    this.lines = new LineCollapser(
+      options.clock,
+      (line) => options.print?.(line),
+      options.collapseMs ?? COLLAPSE_WINDOW_MS
+    );
     this.noticeFeed = new Notices({
       error: (plugin, line) => this.logger(plugin).error(line),
       ...(secrets === undefined ? {} : { redact: (text: string) => secrets.redact(text) }),
@@ -597,7 +634,9 @@ export class Core {
   private newBus(): Bus {
     return new Bus({
       now: () => this.o.clock.now(),
-      ...(this.o.record === undefined ? {} : { record: this.o.record }),
+      ...(this.o.record === undefined
+        ? {}
+        : { record: (event: BusEvent, meta: RecordMeta) => this.o.record?.(event, meta) }),
       validate: this.o.validateEvents ?? process.env['NODE_ENV'] !== 'production',
       time: (plugin, fn) => this.costs.time(plugin, fn),
     });
@@ -1152,7 +1191,7 @@ export class Core {
     const n = { ...raised, level: levelOf(raised) };
     this.noticeFeed.raise({ ...n, t });
     this.summaries.noticed(n.kind);
-    this.o.record?.({ type: 'core.notice', t, ...n });
+    this.o.record?.({ type: 'core.notice', t, ...n }, { level: n.level });
   }
 
   /** The owner's notices raised since the start (D91), the newest kept, in order. */
@@ -1267,6 +1306,34 @@ export class Core {
     return out;
   }
 
+  /** A node's own level (D204), or the instance's when it sets none. */
+  private levelNode(n: GraphNode): void {
+    if (n.logLevel === undefined) this.logLevels.delete(n.id);
+    else this.logLevels.set(n.id, n.logLevel);
+  }
+
+  /** The level in force for a node (D204): its own, else the instance's (`info` by default). */
+  private levelFor(node: string | undefined): Level {
+    return (node === undefined ? undefined : this.logLevels.get(node)) ?? this.o.logLevel ?? 'info';
+  }
+
+  /**
+   * A record written, at its level (D204): its own (`meta`), else the core's for its type
+   * (`coreLevel`); left out when it is `debug` and its node is not followed closely, unless a
+   * state needs its type. The log's line says its level when it is not `info` (`@level`).
+   */
+  private recordAt(
+    write: NonNullable<CoreOptions['record']>,
+    r: Parameters<NonNullable<CoreOptions['record']>>[0],
+    meta: Partial<RecordMeta> | undefined
+  ): unknown {
+    const level = meta?.level ?? coreLevel(r);
+    const plugin = (r as Record<string, unknown>)['plugin'];
+    const node = meta?.node ?? (typeof plugin === 'string' ? plugin : undefined);
+    if (!keeps(level, this.levelFor(node), this.needed.has(r.type))) return undefined;
+    return write(level === 'info' ? r : { ...r, [LEVEL_KEY]: level });
+  }
+
   /** A node's own total for its instance's files (D201), or the deployment's when it sets none. */
   private limitFiles(n: GraphNode): void {
     this.stores.setFilesTotal(
@@ -1291,6 +1358,9 @@ export class Core {
       if (m.filesMaxMb === undefined) delete n.filesMaxMb;
       else n.filesMaxMb = m.filesMaxMb;
       this.limitFiles(n);
+      if (m.logLevel === undefined) delete n.logLevel;
+      else n.logLevel = m.logLevel;
+      this.levelNode(n);
     }
   }
 
@@ -1409,7 +1479,19 @@ export class Core {
     }
     this.entries = compiled.entries;
     this.loadedGraph = compiled.graph;
-    for (const n of compiled.graph.nodes) this.limitFiles(n);
+    for (const n of compiled.graph.nodes) {
+      this.limitFiles(n);
+      this.levelNode(n);
+    }
+    // The types a node's events input says it needs: a state's, which it reduces (D72), are
+    // kept in the log whatever their level, so that its catch-up finds them (D204).
+    this.needed = new Set(
+      [...this.entries.values()].flatMap((e) =>
+        Object.values(e.manifest.inputs).flatMap((i) =>
+          i.type === 'events' ? (i.types ?? []) : []
+        )
+      )
+    );
     // Each instance's plugin, whose shared files count against its own total (D202).
     this.stores.setPlugins(
       [...this.entries.values()].map((e) => [e.node.instance, e.manifest.id] as const)
@@ -1548,6 +1630,8 @@ export class Core {
       ms: now - from,
       stopped,
     });
+    // The counts of the lines left out, printed before the process ends (D204).
+    this.lines.flush();
   }
 
   /**
@@ -2096,7 +2180,8 @@ export class Core {
           heard = true;
           // Before its subscribers hear it: one that sends again finds its send settled, and the guard's
           // count of its refusals.
-          const read = readAnswer(entry.manifest.answers, type, payload, t ?? this.o.clock.now());
+          const at = (typeof t === 'number' ? t : t?.t) ?? this.o.clock.now();
+          const read = readAnswer(entry.manifest.answers, type, payload, at);
           if (read !== undefined && payload['playback'] !== true) outbox?.answered(m, read);
         }
         own.publish(type, payload, t);
@@ -2302,17 +2387,15 @@ export class Core {
         read: (options) => this.readEvents(entry, options),
         after: (cursor, options = {}) => this.tailEvents(entry, cursor, options.types),
       },
-      record: (type, fields) => {
+      record: (type, fields, options = {}) => {
         const ns = type.slice(0, type.indexOf('.'));
         const own = [...entry.manifest.games.registers, entry.manifest.id];
         if (!type.includes('.') || !own.includes(ns))
           throw new Error(`${id} cannot record ${type}: its namespaces are ${own.join(', ')}`);
-        this.o.record?.({
-          ...fields,
-          type,
-          t: this.o.clock.now(),
-          instance: node.instance,
-        } as BusEvent);
+        this.o.record?.(
+          { ...fields, type, t: this.o.clock.now(), instance: node.instance } as BusEvent,
+          { level: options.level ?? entry.manifest.levels[type] ?? 'info', node: id }
+        );
       },
       ...(node.account === undefined ? {} : { account: node.account }),
       ...(restored === undefined ? {} : { restored }),
@@ -2330,7 +2413,10 @@ export class Core {
     if (log === undefined) return [];
     const until = o.until ?? this.o.clock.now();
     const since = o.since ?? log.firstDay() ?? until;
-    return log.recordsSince(since, until).filter(keep);
+    return log
+      .recordsSince(since, until)
+      .filter(keep)
+      .map((r) => withoutLevel(r));
   }
 
   /**
@@ -2344,7 +2430,12 @@ export class Core {
     const log = this.o.events;
     if (log === undefined) return { entries: [], cursor: { ...cursor } };
     const tail = log.after(cursor);
-    return { entries: tail.entries.filter((e) => keep(e.entry)), cursor: tail.cursor };
+    return {
+      entries: tail.entries
+        .filter((e) => keep(e.entry))
+        .map((e) => ({ entry: withoutLevel(e.entry), at: e.at })),
+      cursor: tail.cursor,
+    };
   }
 
   /**
@@ -2570,12 +2661,21 @@ export class Core {
     });
   }
 
+  /**
+   * A node's log lines (D204): printed at or above its level, the core's own (`core`) at or above
+   * the instance's, each prefixed with its node and its level but `info`, the same line repeated
+   * collapsed into one with a count.
+   */
   private logger(id: string): Logger {
-    const print = this.o.print ?? (() => {});
+    const line = (level: Level, text: string): void => {
+      if (!atLeast(level, this.levelFor(id))) return;
+      this.lines.line(id, `${id}: ${level === 'info' ? '' : `${level}: `}${text}`);
+    };
     return {
-      info: (line) => print(`${id}: ${line}`),
-      warn: (line) => print(`${id}: warning: ${line}`),
-      error: (line) => print(`${id}: error: ${line}`),
+      debug: (text) => line('debug', text),
+      info: (text) => line('info', text),
+      warn: (text) => line('warning', text),
+      error: (text) => line('error', text),
     };
   }
 
@@ -2744,3 +2844,17 @@ const sha256Of = (v: unknown): string =>
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The level of a record the core writes (D204) when its writer gives none: a send that failed or
+ * was refused, and a drift, a `warning`; an error nothing caught, an `error`; a notice, its own;
+ * every other one, `info`.
+ */
+function coreLevel(r: { type: string; [field: string]: unknown }): Level {
+  if (r.type === 'core.notice') return levelOf(r as unknown as { kind: string; level?: Level });
+  if (r.type === 'core.uncaught') return 'error';
+  if (r.type === 'core.send-failed' || r.type === 'core.drift') return 'warning';
+  if (r.type === 'core.send' && (r['outcome'] === 'failed' || r['outcome'] === 'refused'))
+    return 'warning';
+  return 'info';
+}

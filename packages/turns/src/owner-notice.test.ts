@@ -628,11 +628,10 @@ describe('owner-notice: levels and the digest (D171)', () => {
     r.count('a').add('quest.tick', 3);
     r.at(60 * S);
     expect(r.sent()).toEqual([`${OWNER}: a refused quest.gain: no room`]);
-    // Every level is recorded, and shown with what became of it.
+    // Every level is shown with what became of it; the log keeps `info` and above (D204).
     expect(r.records('core.notice').map((n) => [n['kind'], n['level']])).toEqual([
       ['refused', 'warning'],
       ['quota', 'info'],
-      ['coalesced', 'debug'],
       ['told', 'info'],
     ]);
     const recent = () =>

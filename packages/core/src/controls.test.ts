@@ -679,8 +679,8 @@ describe('controlServer', () => {
     await core.start();
     const records = [
       { type: 'core.power', t: 1000, off: true },
-      { type: 'game.move', t: 2000 },
-      { type: 'core.drift', t: 3000, plugin: 'p', event: 'unread' },
+      { type: 'game.move', t: 2000, '@level': 'debug' },
+      { type: 'core.drift', t: 3000, plugin: 'p', event: 'unread', '@level': 'warning' },
       { type: 'core.power', t: 4000, off: false },
     ];
     const spans: number[][] = [];
@@ -718,6 +718,10 @@ describe('controlServer', () => {
     expect((await get('/events?type=core.&limit=2&hours=2'))[1]).toEqual([records[3], records[2]]);
     expect(spans.at(-1)).toEqual([8 * 3_600_000, 10 * 3_600_000]);
     expect((await get('/events?limit=nope&hours=-1'))[1]).toHaveLength(4);
+    // By level (D204): a record without one is `info`; a level unknown, every record.
+    expect((await get('/events?level=warning'))[1]).toEqual([records[2]]);
+    expect((await get('/events?level=info'))[1]).toEqual([records[3], records[2], records[0]]);
+    expect((await get('/events?level=loud'))[1]).toHaveLength(4);
     expect(spans.at(-1)?.[0]).toBe(10 * 3_600_000 - 24 * 3_600_000);
     expect((await get('/plugins/act%6Fr/state/st%61tus'))[1]).toEqual({ count: 0 });
   });

@@ -79,6 +79,7 @@ import {
   type BotCommand,
   counted,
   definePlugin,
+  type Level,
   type Plugin,
   type PluginContext,
   type SummaryWindow,
@@ -309,6 +310,10 @@ const stepSchema = z.object({
   detail: z.string(),
 });
 export type PlayerStep = z.infer<typeof stepSchema>;
+
+/** A step's level by its kind (D204); a sitting's end says its own, by whether it sent anything. */
+const levelOfStep = (event: PlayerStep['event']): Level =>
+  event === 'sitting' ? 'debug' : event === 'failed' || event === 'waiting' ? 'warning' : 'info';
 
 const clock = (t: number) => new Date(t).toISOString().slice(11, 16);
 
@@ -747,9 +752,15 @@ class Player {
 
   private end(why: string, event: 'done' | 'stopped' = 'done'): void {
     const id = this.state.sitting?.id;
+    // A sitting that sent nothing is routine (D204): its end as well as its start.
+    const sent = (this.state.sitting?.count ?? 0) > 0;
     delete this.state.sitting;
     this.keep();
-    this.step(event, `sitting #${String(id)} ${event === 'done' ? 'done' : 'dropped'}: ${why}`);
+    this.step(
+      event,
+      `sitting #${String(id)} ${event === 'done' ? 'done' : 'dropped'}: ${why}`,
+      event === 'done' && !sent ? 'debug' : 'info'
+    );
   }
 
   /**
@@ -955,13 +966,25 @@ class Player {
     return parts.length === 0 ? [] : [parts.join(', ')];
   }
 
-  private step(event: PlayerStep['event'], detail: string): void {
-    this.ctx.bus.publish(`${PLAYER}.step`, {
-      player: this.ctx.id,
-      chat: this.chat,
-      event,
-      detail,
-    } satisfies PlayerStep);
-    this.ctx.log.info(`${event}: ${detail}`);
+  /**
+   * A step, published and printed at its level (bot-os.md D204): a sitting started, and one done
+   * with nothing sent, are routine, `debug`, kept and printed only while its node is followed
+   * closely; a send, an answer read, a sitting done after a send and a stop are `info`; a failed
+   * send and a wait for the account, `warning`.
+   */
+  private step(
+    event: PlayerStep['event'],
+    detail: string,
+    level: Level = levelOfStep(event)
+  ): void {
+    this.ctx.bus.publish(
+      `${PLAYER}.step`,
+      { player: this.ctx.id, chat: this.chat, event, detail } satisfies PlayerStep,
+      { level }
+    );
+    const line = `${event}: ${detail}`;
+    if (level === 'debug') this.ctx.log.debug(line);
+    else if (level === 'warning') this.ctx.log.warn(line);
+    else this.ctx.log.info(line);
   }
 }

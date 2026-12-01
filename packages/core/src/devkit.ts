@@ -352,6 +352,17 @@ export interface DevKitOptions {
   history?: readonly LogEntry[];
   /** Where log lines go; nowhere by default. */
   print?: (line: string) => void;
+  /**
+   * The run's level (`CoreOptions.logLevel`, bot-os.md D204): `info` as an instance's by
+   * default, so that the kit's log leaves out the `debug` records as an instance's does;
+   * `debug` keeps them, for a test of a routine step.
+   */
+  logLevel?: CoreOptions['logLevel'];
+  /**
+   * How long a repeated line is counted before its count is printed (`CoreOptions.collapseMs`,
+   * D204): 0 by default, every line printed as it comes, for a test that reads them.
+   */
+  collapseMs?: number;
   /** Whether events are checked against their schemas (by default, outside production). */
   validateEvents?: boolean;
   /** Whether an archived plugin may run (`CoreOptions.allowArchived`): off unless said. */
@@ -387,6 +398,8 @@ export class DevKit {
       ...(o.files === undefined ? {} : { files: o.files }),
       ...(o.fileLimits === undefined ? {} : { fileLimits: o.fileLimits }),
       ...(o.print === undefined ? {} : { print: o.print }),
+      ...(o.logLevel === undefined ? {} : { logLevel: o.logLevel }),
+      collapseMs: o.collapseMs ?? 0,
       ...(o.validateEvents === undefined ? {} : { validateEvents: o.validateEvents }),
       ...(o.allowArchived === undefined ? {} : { allowArchived: o.allowArchived }),
       ...(o.build === undefined ? {} : { build: o.build }),

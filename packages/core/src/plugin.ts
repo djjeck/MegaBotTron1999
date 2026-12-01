@@ -17,7 +17,7 @@ import { type DriftReporter } from './drift.ts';
 import { type LogCursor, type LogEntry, type LogTail } from './event-log.ts';
 import { type Login } from './login.ts';
 import { type ManifestInput } from './manifest.ts';
-import { type NoticeOptions, type NoticesHandle } from './notices.ts';
+import { type Level, type NoticeOptions, type NoticesHandle } from './notices.ts';
 import { type OutboxHandle } from './outbox.ts';
 import { type Render } from './render.ts';
 import { type Scheduler } from './scheduler.ts';
@@ -26,8 +26,14 @@ import { type StateView } from './state-view.ts';
 import { type Store } from './store.ts';
 import { type SummaryHandle } from './summary.ts';
 
-/** A plugin's log lines, on stdout, prefixed with its id. */
+/**
+ * A plugin's log lines, on stdout, prefixed with its id (bot-os.md D204): each printed while it is
+ * at or above its node's level (`info` by default, so `debug` lines only for a node lowered to it),
+ * the same line repeated collapsed into one with a count.
+ */
 export interface Logger {
+  /** A routine step, printed only while its node is followed closely (its level `debug`). */
+  debug(line: string): void;
   info(line: string): void;
   warn(line: string): void;
   error(line: string): void;
@@ -192,11 +198,19 @@ export interface PluginContext {
    * Writes a record to the event log (§4.4), `{ type, t, instance, ...fields }`, `t` now and
    * `instance` its node's instance (§2.2): of a type in a
    * namespace it registers or of its plugin's id (`dice-roller.turn`), with no schema; the bus's
-   * events are written as they are published.
+   * events are written as they are published. Its level (D204) is `options.level`, else its type's
+   * in the manifest's `levels`, else `info`: a `debug` one is kept only while its node is
+   * followed closely.
    */
-  record(type: string, fields: Record<string, unknown>): void;
+  record(type: string, fields: Record<string, unknown>, options?: RecordOptions): void;
   /** A connector's account (§4.5): its node's, or its manifest's. */
   readonly account?: string;
+}
+
+/** What a plugin says of a record or an event beside its fields (bot-os.md D204). */
+export interface RecordOptions {
+  /** Its level: `debug` for a routine step, kept only while its node is followed closely. */
+  level?: Level;
 }
 
 /** Which of the event log's records a plugin reads (`ctx.events.read`). */

@@ -95,6 +95,7 @@ export function graphText(graph: Graph): string {
       n.group === undefined ? '' : `group ${n.group}`,
       n.path === undefined ? '' : `path ${n.path}`,
       n.filesMaxMb === undefined ? '' : `files ${n.filesMaxMb} MB`,
+      n.logLevel === undefined ? '' : `log ${n.logLevel}`,
     ].filter((x) => x !== '');
     lines.push(`  ${n.id} (${n.plugin})${about.map((x) => `, ${x}`).join('')}`);
     for (const [part, values] of [

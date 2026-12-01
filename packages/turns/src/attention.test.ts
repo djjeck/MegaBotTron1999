@@ -4,6 +4,7 @@ import {
   FakeConnector,
   fakeConnectorPlugin,
   type GraphInput,
+  levelOfRecord,
   parseManifest,
   type Plugin,
   resolveGraph,
@@ -88,8 +89,11 @@ async function run(
   } = {}
 ) {
   const steps: string[] = [];
+  /** Each step by its kind, with its level in the log (D204). */
+  const levels: string[] = [];
   const account = new FakeConnector({ account: 'telegram:alice', selfId: '1001' });
   const kit = new DevKit({
+    logLevel: 'debug',
     start: T0,
     plugins: [
       attentionPlugin(),
@@ -121,8 +125,10 @@ async function run(
     }),
     ...(o.documents === undefined ? {} : { documents: o.documents }),
     record: (r) => {
-      if (r.type === `${ATTENTION}.step`)
+      if (r.type === `${ATTENTION}.step`) {
         steps.push(`${String(r['event'])}: ${String(r['detail'])}`);
+        levels.push(`${String(r['event'])} ${levelOfRecord(r)}`);
+      }
     },
   });
   await kit.start();
@@ -136,7 +142,7 @@ async function run(
   /** Someone writes `text` in `chat`, known by their id alone, not marked as the account's own. */
   const sayAs = (chat: string, text: string, senderId: string): void =>
     account.hear({ chat, senderId, time: kit.clock.now(), text });
-  return { kit, steps, status, say, sayAs };
+  return { kit, steps, levels, status, say, sayAs };
 }
 
 describe('attentionConfig', () => {
@@ -376,6 +382,8 @@ describe('attention', () => {
     const r = await run([fakePlayer('a', log, { hand: () => hand })]);
     // At its start, the owner had played 5 minutes before: a gap after it.
     expect(r.steps[1]).toBe('seen: played by hand at 11:55');
+    // Planned is routine, debug; seen by hand, info (D204).
+    expect(r.levels.slice(0, 2)).toEqual(['planned debug', 'seen info']);
     expect(r.status()).toMatchObject({ last: T0 - 5 * MIN, byHand: true });
     expect(r.status().next).toBeGreaterThanOrEqual(T0 + 12 * MIN);
     const due = r.status().next as number;

@@ -11,11 +11,14 @@
  *   every subscriber before `publish` returns. A subscriber that throws is logged, and the others
  *   still get the event.
  * - Every event published is written to the event log, `{ type, t, instance, ...payload }`, its
- *   `instance` the one whose state the publishing node runs on.
+ *   `instance` the one whose state the publishing node runs on, with its level (bot-os.md D204):
+ *   the publish's, else its type's as the manifest declares it, else `info`. The log may leave out
+ *   a `debug` one; every subscriber hears it all the same.
  */
 import { type z } from 'zod';
 import { type LogPosition } from './event-log.ts';
 import { type Manifest } from './manifest.ts';
+import { type Level } from './notices.ts';
 import { type Logger } from './plugin.ts';
 
 /** An event as subscribers get it, and as the log keeps it. */
@@ -25,9 +28,20 @@ export interface BusEvent {
   [field: string]: unknown;
 }
 
+/** What a publish says beside the payload: its time and its level (bot-os.md D204). */
+export interface PublishOptions {
+  /** Its time (ms); now without. */
+  t?: number;
+  /** Its level, for the log: `debug` for a routine step; its type's, else `info`, without. */
+  level?: Level;
+}
+
 export interface BusHandle {
-  /** Publishes an event of a type the plugin registered, at `t` (now if not given). */
-  publish(type: string, payload: Record<string, unknown>, t?: number): void;
+  /**
+   * Publishes an event of a type the plugin registered, at `t` (now if not given), or as
+   * `options` say: its time and its level (D204).
+   */
+  publish(type: string, payload: Record<string, unknown>, at?: number | PublishOptions): void;
   /**
    * Hears every event of `pattern`: a type, or a namespace, each with where the event log put it
    * (`at`, bot-os.md D72; undefined without a log). Returns the way to stop.
@@ -61,10 +75,19 @@ interface Subscription {
   log: Logger;
 }
 
+/** What the bus tells the log of an event beside it: its level, and the node that published it. */
+export interface RecordMeta {
+  level: Level;
+  node: string;
+}
+
 export interface BusOptions {
   now: () => number;
-  /** Where every event published goes: the event log, which may say where it put it (`LogPosition`). */
-  record?: (event: BusEvent) => unknown;
+  /**
+   * Where every event published goes: the event log, which may say where it put it (`LogPosition`),
+   * or leave it out (a `debug` one, D204).
+   */
+  record?: (event: BusEvent, meta: RecordMeta) => unknown;
   /** Whether payloads are checked against their schemas: outside production. */
   validate: boolean;
   /** Runs a subscriber's handler, counting its time for its node (bot-os.md D77). */
@@ -83,7 +106,10 @@ const isPosition = (v: unknown): v is LogPosition =>
 export class Bus {
   private readonly o: BusOptions;
   /** Each type, with the plugin that registers it (any of its instances publishes it). */
-  private readonly types = new Map<string, { owner: string; schema: z.ZodType }>();
+  private readonly types = new Map<
+    string,
+    { owner: string; schema: z.ZodType; level: Level | undefined }
+  >();
   private subscriptions: Subscription[] = [];
 
   constructor(options: BusOptions) {
@@ -100,7 +126,7 @@ export class Bus {
       const other = this.types.get(type);
       if (other !== undefined && other.owner !== manifest.id)
         problems.push(`plugin ${instance}: event ${type} is registered by ${other.owner} too`);
-      else this.types.set(type, { owner: manifest.id, schema });
+      else this.types.set(type, { owner: manifest.id, schema, level: manifest.levels[type] });
     }
     return problems;
   }
@@ -129,7 +155,8 @@ export class Bus {
       return ns === '' ? undefined : ns;
     };
     const handle: BusHandle = {
-      publish: (type, payload, t) => {
+      publish: (type, payload, when) => {
+        const o: PublishOptions = typeof when === 'number' ? { t: when } : (when ?? {});
         const entry = this.types.get(type);
         if (entry === undefined) throw new Error(`no event type ${type} is registered`);
         // Its plugin's type, of a namespace its node registers: two nodes of one plugin whose
@@ -146,9 +173,12 @@ export class Bus {
         // The type, the time and the instance whose state the writer runs on (`kept`, §2.2), as
         // every plugin's record of the log has them; the payload's own `type`, `t` or `instance`, if
         // any, never replaces them.
-        const head = { type, t: t ?? this.o.now(), instance: kept };
+        const head = { type, t: o.t ?? this.o.now(), instance: kept };
         const event: BusEvent = Object.assign({ ...head }, payload, head);
-        const placed = this.o.record?.(event);
+        const placed = this.o.record?.(event, {
+          level: o.level ?? entry.level ?? 'info',
+          node: instance,
+        });
         const at = isPosition(placed) ? placed : undefined;
         for (const s of [...this.subscriptions])
           if ((s.pattern === type || s.pattern === namespaceOf(type)) && s.from.has(instance)) {

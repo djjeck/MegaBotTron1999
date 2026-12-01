@@ -34,6 +34,7 @@ import {
   type ModulesLoad,
   ModuleStore,
   type PackageSpec,
+  parseLevel,
   SealedStore,
   Sealer,
   Secrets,
@@ -88,6 +89,9 @@ const megabytes = (name: string): number | undefined => {
 const fileMax = megabytes('FILE_MAX_MB');
 const filesMax = megabytes('FILES_MAX_MB');
 const events = new CoreEventLog(dataDir);
+const logLevel = parseLevel(env['LOG_LEVEL']);
+if (env['LOG_LEVEL'] && logLevel === undefined)
+  console.warn(`LOG_LEVEL ${env['LOG_LEVEL']} is no level (debug, info, warning, error): info`);
 const clock = wallClock();
 // The instance's composition, saved in the volume (D50): read at load, edited by the owner.
 const graphFile = new GraphFile(dataDir, () => clock.now());
@@ -108,6 +112,9 @@ const core = new Core({
   events,
   print: (line) => console.log(line),
   record: (r) => events.write(secrets.redactDeep(r)),
+  // The instance's level (D204): `info` unless LOG_LEVEL says otherwise; a node sets its own in the
+  // graph (logLevel), in force at a save.
+  ...(logLevel === undefined ? {} : { logLevel }),
 });
 // The plugin packages the image offers, each imported on its own in the background (D143): one that
 // fails to load holds only the nodes of its plugins. The connectors (docs/bot-os-api.md §5), each

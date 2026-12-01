@@ -50,6 +50,7 @@ instance does not start.
 | `requires`        | Shorthand (§2.1): the plugins it needs started first, by id, read as input ports. The load order follows them; a missing one or a cycle fails the start, naming it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `games`           | `registers`: the namespaces whose event types it defines (its game's, or its own id); `consumes`: those whose events it reads (P7)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `events`          | The event types it registers, `<namespace>.<name>` → zod schema of the payload (§4.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `levels`          | Optional: the level of its event types and records not at `info`, by type (`{ 'quest.tick': 'debug' }`, of its own namespaces; bot-os.md D204, §4.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `answers`         | Optional, a parser's: which of its own events answer which commands (bot-os.md D98), `[{ event, commands, when?, unless?, status, reason?, reasonFrom?, withinS? }]` (§4.6, Command answers)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `uses`            | Shorthand (§2.1): the other plugins' interfaces it calls, by id and member (`{ dice: ['state.game'] }`): reviewed with both (P6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `config`          | A zod object: what is set at deploy. The core validates it at load; a bad value names the plugin and the key. Every default is in the schema, per field (`.default()`, nested ones included), never merged in code after parsing, and each field says what it is (`.describe()`): the editor shows both. Two more keys, through `.meta()`, shape its form (bot-os.md D127): `choices: { value: 'label' }` on an enum draws it as radio buttons by those labels, and `shownWhen: { key: value }` on a field shows it only while a sibling key has that value (its default counted), the field taken away when a change makes it not apply                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -762,15 +763,19 @@ node may name its `path` (bot-os.md D170): it is served at `/v/<path>/`, its id 
 view has one, and no two views one. A node may set how much its instance's files may take together,
 in MB (`"filesMaxMb": 512`, a whole number above zero; absent: the deployment's, §4.2, bot-os.md
 D201): the core holds it from the next write, and a save or a rollback that changes nothing else
-needs no restart (the save answers `restart: false`). An edge goes from `node.port` (or `node`, when
-one of its outputs fits) to `node.port`, with its type and, for a chat, what it carries: a chat-in
-its `reads` and `senders`, a chat-out its `sends` and `commands` (each carries only its own). The
-core checks it with zod and against the manifests at load, and fails the start naming the node and
-the port: a plugin not in the image, a node twice, an instance named by two nodes or kept by another
-plugin (`node b: its instance tally is of the plugin other, not counter`), a setting the plugin does
-not have or refuses, an edge between ports of two types or to a port that is not there, an interface
-member not declared, a single input (or a chat-out output) bound twice, a connector account held
-twice, a required input or chat-out output unbound
+needs no restart (the save answers `restart: false`). A node may set its level
+(`"logLevel": "debug"`, one of `debug`, `info`, `warning`, `error`; absent: the instance's,
+`LOG_LEVEL`, else `info`; bot-os.md D204, §4.4): `debug` keeps its routine steps in the log and
+prints its `debug` lines, to follow it closely; `warning` prints only its warnings and errors. In
+force at a save, as its file space is, with no restart. An edge goes from `node.port` (or `node`,
+when one of its outputs fits) to `node.port`, with its type and, for a chat, what it carries: a
+chat-in its `reads` and `senders`, a chat-out its `sends` and `commands` (each carries only its
+own). The core checks it with zod and against the manifests at load, and fails the start naming the
+node and the port: a plugin not in the image, a node twice, an instance named by two nodes or kept
+by another plugin (`node b: its instance tally is of the plugin other, not counter`), a setting the
+plugin does not have or refuses, an edge between ports of two types or to a port that is not there,
+an interface member not declared, a single input (or a chat-out output) bound twice, a connector
+account held twice, a required input or chat-out output unbound
 (`node actor: input port channel (chat-in of irc) is not bound`), a cycle of required edges.
 
 Each instance has its own id (`ctx.id`), configuration, store, settings, state, timers and drift;
@@ -1195,8 +1200,8 @@ It never holds a credential (P9).
 ```ts
 interface PluginContext<Config, Settings> {
   id: string;
-  log: Logger; // stdout, prefixed with the id, secrets redacted (§4.9)
-  record(type: string, fields: object): void; // to the event log (§4.4), with its instance
+  log: Logger; // stdout: debug, info, warn, error, by its node's level, repeats collapsed (§4.4)
+  record(type: string, fields: object, options?: { level? }): void; // to the event log (§4.4)
   events: {
     read(query?: EventQuery): LogEntry[]; // the log read back, its instance's (§4.4)
     after(cursor: LogCursor, options?: { types? }): LogTail; // what was written after a cursor
@@ -1373,11 +1378,12 @@ wake.
   events output's types with it (bot-os.md D71). It is optional; a type without one is listed by
   name. The namespace is a game's, or the registering plugin's own id for what belongs to no game
   (`player.step`); `core.*` is the core's.
-- `bus.publish(type, payload, t?)` fails for a type nobody registered, or one in a namespace the
-  plugin does not register (its node's, for a plugin whose nodes register their own, bot-os.md D74:
-  two such nodes never publish each other's types). In tests and in development (`NODE_ENV` not
-  `production`) the payload is validated against its schema; in production it is not, to spare the
-  parse on every message.
+- `bus.publish(type, payload, t?)`, or `bus.publish(type, payload, { t?, level? })` (its time and
+  its level, below), fails for a type nobody registered, or one in a namespace the plugin does not
+  register (its node's, for a plugin whose nodes register their own, bot-os.md D74: two such nodes
+  never publish each other's types). In tests and in development (`NODE_ENV` not `production`) the
+  payload is validated against its schema; in production it is not, to spare the parse on every
+  message.
 - `bus.subscribe(type or namespace, handler)` delivers only what the plugin declared it consumes:
   the namespaces of its events inputs, from the instances their edges bind, and its own (§2.1).
   Handlers run in order of subscription, synchronously: a message has reached every consumer before
@@ -1394,10 +1400,31 @@ wake.
   JSON line per record in a file per UTC day (`packages/core/src/event-log.ts`); `instance` is the
   instance whose state the publishing node runs on (§2.2). `type`, `t` and `instance` are the
   core's: a payload's own fields of those names never replace them.
-- **Its own records:** `ctx.record(type, fields)` writes `{ type, t, instance, ...fields }` (`t`
-  now, `instance` its node's) to the log, with no schema and to no subscriber, for what a plugin
-  keeps a trace of without publishing it: a type of a namespace it registers or of its plugin's id
-  (`dice-roller.turn`); any other is refused.
+- **Its own records:** `ctx.record(type, fields, { level? })` writes
+  `{ type, t, instance, ...fields }` (`t` now, `instance` its node's) to the log, with no schema and
+  to no subscriber, for what a plugin keeps a trace of without publishing it: a type of a namespace
+  it registers or of its plugin's id (`dice-roller.turn`); any other is refused.
+- **Levels** (bot-os.md D204): every event and record has one, `debug`, `info`, `warning` or
+  `error`: the publish's or the record's (`{ level }`), else its type's in its manifest's `levels`
+  (§2), else `info`; the core's own records are `info`, but a send failed or refused, a drift and
+  `core.send-failed` (`warning`), `core.uncaught` (`error`) and a notice (its own). **The log keeps
+  every record at `info` and above**, whatever the node: the plugins read it back. **A `debug`
+  record** (a routine step: a sitting planned, a sitting that sent nothing) is kept only while its
+  node's level is `debug` (its graph node's `logLevel`, §2.1, else the instance's, `LOG_LEVEL` in
+  its environment, `info` unset), or when its type is one an events input of a node declares it
+  needs (`types`, a state's `consumes`): what a state reduces is never left out, so that its
+  catch-up finds it (D72). **Every event still reaches its subscribers,** whatever its level and
+  whatever the log keeps. A line of the log holds a level not `info` as `"@level": "debug"` (a name
+  no payload uses: a game's own `level` stays its own); `ctx.events` reads the records without it.
+- **Log lines** (`ctx.log`, D204): `debug`, `info`, `warn` and `error`, on stdout, prefixed with the
+  node's id, and with `debug: ` or `warning: ` or `error: ` but for `info`; each printed when it is
+  at or above its node's level, as above (`info` by default, so a `debug` line only for a node
+  followed closely, and a node raised to `warning` prints only its warnings and errors), secrets
+  redacted (§4.9). **The same line repeated collapses:** a line of the same shape (its words with a
+  digit masked) from the same node is printed at once the first time, then counted, and printed once
+  more at the end of a 10-minute window with its count (`… (×3,278 since 16:24 UTC)`), a line a
+  window while it goes on; the counts still open are printed as the instance stops
+  (`CoreOptions.collapseMs`, 0 for every line as it comes).
 - **Reading the log back:** `ctx.events.read({ type?, since?, until?, all? })` gives the log's
   records in time order, of the namespaces it registers, of its plugin's id, and of those its events
   inputs consume (asking for another is refused, naming what it reads): one type (`dice.roll`), one
@@ -2294,9 +2321,11 @@ public API (`packages/core/src/devkit.ts`):
   before the run (`history`), which the plugins read with `ctx.events`; `kit.log` is that log in
   memory, every record of the run added (`MemoryEventLog`). The stores' files (`ctx.store.files`,
   §4.2) are in memory too, their times on the virtual clock, within the core's limits or the run's
-  (`fileLimits`). An archived plugin runs on a kit only when the run says so (`allowArchived`).
-  `start` refuses a setting refused and a run with a plugin failed; `runUntil(t)` runs the clock.
-  The core is the instance's own, unchanged.
+  (`fileLimits`). An archived plugin runs on a kit only when the run says so (`allowArchived`). Its
+  level is an instance's, `info` (bot-os.md D204: `kit.log` leaves out the `debug` records);
+  `logLevel: 'debug'` keeps them, for a test of a routine step; its `print` gets every line as it
+  comes (`collapseMs`, 0 unless the run says). `start` refuses a setting refused and a run with a
+  plugin failed; `runUntil(t)` runs the clock. The core is the instance's own, unchanged.
 - **Script nodes** (§5, bot-os.md D76) run on a kit in the main thread
   (`scriptPlugin({ isolation: 'in-process' })`), on its virtual clock, so that a test of one stays
   deterministic.
@@ -2416,11 +2445,12 @@ a name; none from a connector that keeps no directory; 404 for a node that is no
 `[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`, `store` an
 instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the plugin,
 none for an instance no node uses; read whatever the nodes' state);
-`GET /events?limit=100&type=<prefix>&hours=24` (the event log's latest records, newest first);
-`POST /off`, `/on`, `/kill`; `GET` and `POST /settings`; `GET /graph` and `GET /graph/view` (§4.12);
-`POST /plugins/<id>/kill` and `POST /plugins/<id>/clear-stop` (409 with why when refused, such as
-`actor is not stopped`); `GET /plugins/<id>/state/<name>?<field>=<value>` (a read, its input the
-query's fields, §2; a read that answers a promise, any thenable, answers an error instead,
+`GET /events?limit=100&type=<prefix>&hours=24&level=<level>` (the event log's latest records, newest
+first, those at `level` or above, bot-os.md D204; every level without); `POST /off`, `/on`, `/kill`;
+`GET` and `POST /settings`; `GET /graph` and `GET /graph/view` (§4.12); `POST /plugins/<id>/kill`
+and `POST /plugins/<id>/clear-stop` (409 with why when refused, such as `actor is not stopped`);
+`GET /plugins/<id>/state/<name>?<field>=<value>` (a read, its input the query's fields, §2; a read
+that answers a promise, any thenable, answers an error instead,
 `<node>.<read> answered a promise: a read answers at once`, here, in `POST /reads` and as a widget's
 read in `GET /status`, and raises an `async-read` notice, a `warning`, once per node and read: D176;
 `ctx.use` within the process takes what the read returns, as it is);
@@ -2898,6 +2928,8 @@ interface Reaction {
   `{ reaction, on, outcome, reason?, chat?, text? }`, its outcome the outbox's (`sent`, `dry-run`,
   `refused`, with why) or `skipped`; the same trace (`ReactionTrace`) is told to `observe`, if
   given, so that a plugin shows its reactions without reading the log back (the reactor's `status`).
+  Its level (bot-os.md D204): `skipped` is routine, `debug`, kept only while its node is followed
+  closely; `refused` and `failed` a `warning`; a send `info`.
 
 `react` throws, as the context does, for a namespace no events input of the plugin consumes, an
 event type nobody registers, and a message trigger on a chat-in input no edge binds. `valueAt`,
@@ -2955,9 +2987,10 @@ the notices raised since the instance started first (the newest `NOTICES_KEPT`, 
 load's warnings and a node failed at its start reach a node started after them, then each as it is
 raised, while its node is up; the time its handler takes is its node's (D77). The notices live in
 memory (`core.notices()` lists them), and **each is recorded** as it is raised (`core.notice`:
-`kind`, `level`, `node?`, `text`, `detail?`), so that the editor's events panel shows every notice
-whether a node tells it or not (D94), beside the records it was raised with (`core.plugin`,
-`core.drift`, `core.queue`, `<id>.refused`).
+`kind`, `level`, `node?`, `text`, `detail?`), at its level (bot-os.md D204: a `debug` one, as
+`coalesced`, only while the instance's level is `debug`), so that the editor's events panel shows
+every notice whether a node tells it or not (D94), beside the records it was raised with
+(`core.plugin`, `core.drift`, `core.queue`, `<id>.refused`).
 
 `owner-notice` (§5) tells a kind it does not name as `other`, at once or in its digest by level. Its
 view (`GET /plugins/<id>/view`, D72) shows its levels (at once, in the digest, the next digest), the
@@ -3364,9 +3397,11 @@ its bytes is for later.
   last sitting (and whether by hand) and its next (a time; not scheduled, `follows your play`, or
   `never: …`), which its node's widget (its next sitting) and a view (`attention-view`,
   **Sittings**, its input `person` bound to it; its page until 0.1.79, D177) show (D112). Each step
-  is published as `attention.step` (`planned`, `sitting`, `seen`, `busy`, `heard`, `stopped`); its
-  sittings (those that followed the owner counted apart: `3 sittings (1 following you)`), and those
-  by hand, go in the owner's summary (§4.17).
+  is published as `attention.step` (`planned`, `sitting`, `seen`, `busy`, `heard`, `stopped`), and
+  printed: `planned`, `busy` and `sitting` are routine, `debug` (bot-os.md D204), in the log and the
+  process log only while its node is followed closely, the others `info`; its sittings (those that
+  followed the owner counted apart: `3 sittings (1 following you)`), and those by hand, go in the
+  owner's summary (§4.17).
 - **`player`** (`packages/turns/src/player.ts`, bot-os.md D134): one plugin run as one node per game
   bot (P3, P17), in place of the turn actor, each with its own id, configuration, store, timer and
   state. Its ports: `chat`, a chat-out output on `telegram`, which sends to the private chat with
@@ -3438,14 +3473,16 @@ its bytes is for later.
   else its person's next sitting, or `follows your play`), which its node's widget and a view
   (`player-view`, **Plays**, its input `player` bound to it; its page until 0.1.79, D177) show
   (D112). Each step is published as `player.step` (`sitting`, `sent`, `read`, `done`, `waiting`,
-  `failed`, `stopped`); its commands sent, by command, go in the owner's summary (§4.17, D92). The
-  image offers both (`src/main.ts`): the editor adds one `attention` node per person and one player
-  per bot, each on its own instance, its `chat` edge to the owner's `telegram-user` node, its
-  `state` edge from its bot's readiness state and its `attention` edge from its person. The turn
-  parsers and the readiness states are not the image's: each is made from a game's grammar and
-  mechanics, so a game's module offers them. **A game's module declares its commands' mechanics** on
-  its state's side (`ReadinessSpec.mechanics`, D132, D141): a cooldown
-  (`{ "/daily": { cooldownMin: 1440 } }`), a reset at set wall-clock times
+  `failed`, `stopped`), and printed, at its level (bot-os.md D204): a sitting started, and one
+  `done` with nothing sent, are routine, `debug`; `failed` and `waiting` a `warning`; the others
+  `info`; its commands sent, by command, go in the owner's summary (§4.17, D92). The image offers
+  both (`src/main.ts`): the editor adds one `attention` node per person and one player per bot, each
+  on its own instance, its `chat` edge to the owner's `telegram-user` node, its `state` edge from
+  its bot's readiness state and its `attention` edge from its person. The turn parsers and the
+  readiness states are not the image's: each is made from a game's grammar and mechanics, so a
+  game's module offers them. **A game's module declares its commands' mechanics** on its state's
+  side (`ReadinessSpec.mechanics`, D132, D141): a cooldown (`{ "/daily": { cooldownMin: 1440 } }`),
+  a reset at set wall-clock times
   (`{ "/market": { resetsAt: { times: ["00:00"], timeZone: "Europe/Rome" } } }`, D165), an announced
   unlock (`{ "/chest": { unlock: { forMin: 30 } } }`, the announcement its parser's `announcedBy` or
   a reading's `unlocks`) and a reset

@@ -88,6 +88,7 @@ async function run(
   const account = new FakeConnector({ account: 'telegram:alice' });
   const seen: { ctx?: PluginContext } = {};
   const kit = new DevKit({
+    logLevel: 'debug',
     start: T0,
     graph: graph(config, o.events, o.live),
     ...(o.documents === undefined ? {} : { documents: o.documents }),
@@ -153,6 +154,7 @@ describe('the reactor', () => {
       type: 'events',
     });
     const other = new DevKit({
+      logLevel: 'debug',
       graph: graph({ ...ON_GAIN, on: 'dice.roll' }),
       plugins: [
         fakeConnectorPlugin('tg', new FakeConnector({ account: 'telegram:alice' })),
@@ -174,6 +176,7 @@ describe('the reactor', () => {
 
   it('is refused on events that no edge binds, which it would never hear', () => {
     const kit = new DevKit({
+      logLevel: 'debug',
       graph: graph(ON_GAIN, false),
       plugins: [
         fakeConnectorPlugin('tg', new FakeConnector({ account: 'telegram:alice' })),

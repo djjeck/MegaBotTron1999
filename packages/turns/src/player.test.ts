@@ -285,6 +285,19 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     await r.kit.stop();
   });
 
+  it('keeps a sitting that sent nothing out of the log, a routine step (D204)', async () => {
+    // The daily command alone: sent in the first sitting, nothing ready in the next ones.
+    const r = await runSittings({ player: { commands: [{ command: '/daily' }] } });
+    await r.until(T0 + 2 * HOUR);
+    const levels = r.levels('player.step');
+    expect(levels.filter((l) => l.startsWith('sitting ')).every((l) => l === 'sitting debug')).toBe(
+      true
+    );
+    expect(levels).toContain('done info');
+    expect(levels.filter((l) => l === 'done debug').length).toBeGreaterThan(2);
+    await r.kit.stop();
+  });
+
   it('takes an unlock announced in an answer, and a reset’s extra turn, in the same sitting', async () => {
     const r = await runSittings();
     await r.until(T0 + 2 * HOUR);
@@ -306,6 +319,9 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     expect(steps[0]).toBe('sitting: #1');
     expect(steps).toContain('read: /play: 32 characters');
     expect(steps).toContain('done: sitting #1 done: nothing left to play');
+    // A sitting start is routine, debug; a send, an answer and the end of a sitting that sent, info.
+    const levels = new Set(r.levels('player.step'));
+    expect([...levels].sort()).toEqual(['done info', 'read info', 'sent info', 'sitting debug']);
     await r.kit.stop();
   });
 

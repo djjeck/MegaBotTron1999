@@ -10,6 +10,7 @@ import {
   DevKit,
   fakeConnectorPlugin,
   type GraphInput,
+  levelOfRecord,
   type Store,
 } from '@megabottron1999/core';
 import { ATTENTION, attentionPlugin, type AttentionStatus } from '#src/attention.ts';
@@ -90,6 +91,7 @@ export async function runSittings(o: RunOptions = {}) {
   const events: BusEvent[] = [];
   const stores = new Map<string, Store>();
   const kit = new DevKit({
+    logLevel: 'debug',
     start: o.start ?? T0,
     graph: sittingsGraph(o),
     ...(o.documents === undefined ? {} : { documents: o.documents }),
@@ -139,6 +141,9 @@ export async function runSittings(o: RunOptions = {}) {
     events
       .filter((e) => e.type === type)
       .map((e) => `${String(e['event'])}: ${String(e['detail'])}`);
+  /** Each step of a type, by its kind, with its level in the log (bot-os.md D204). */
+  const levels = (type: string) =>
+    events.filter((e) => e.type === type).map((e) => `${String(e['event'])} ${levelOfRecord(e)}`);
   /** The sends, each with its time and the sitting it went in (its index in `sittings()`). */
   const sends = () => {
     const starts = sittings();
@@ -162,6 +167,7 @@ export async function runSittings(o: RunOptions = {}) {
     person,
     sittings,
     steps,
+    levels,
     sends,
     summary,
     read,

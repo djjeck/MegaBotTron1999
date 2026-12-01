@@ -26,7 +26,8 @@
  *   config leaves unresolved fails the start, naming the node.
  * - A node may name the `group` it is drawn in (bot-os.md D69), which the run ignores.
  * - A node may set how much its instance's files may take (`filesMaxMb`, bot-os.md D201): the core
- *   puts it in force at a save, with no restart (`Core.applyLive`).
+ *   puts it in force at a save, with no restart (`Core.applyLive`); and its level (`logLevel`,
+ *   D204), `debug` to follow it closely: its routine steps kept in the log and printed, as well.
  * - A plugin's chat commands are served through a commands edge (bot-os.md D109), from a
  *   connector's commands output to the plugin's commands input, with which commands it `serves`
  *   (none: all), the `chats` it answers in and every private chat (`privateChats`), who may ask
@@ -44,6 +45,7 @@
  */
 import { z } from 'zod';
 import { ACCOUNT_ID, type Manifest, parseManifest, PLUGIN_ID } from './manifest.ts';
+import { LEVELS } from './notices.ts';
 import {
   type ChatBinding,
   describePort,
@@ -130,6 +132,11 @@ export const graphSchema = z.strictObject({
         .positive()
         .max(2 ** 30)
         .optional(),
+      /**
+       * Its level (bot-os.md D204): its `debug` records kept and its lines printed from it; absent,
+       * the instance's (`LOG_LEVEL`, else `info`). Put in force by a save, without a restart.
+       */
+      logLevel: z.enum(LEVELS).optional(),
     })
   ),
   edges: z

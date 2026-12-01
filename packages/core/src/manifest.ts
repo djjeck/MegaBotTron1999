@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { answerSchema } from './answers.ts';
+import { LEVELS } from './notices.ts';
 import {
   COMMANDS_PORT,
   type DeclaredInput,
@@ -189,6 +190,14 @@ export const manifestSchema = z
       .default({ registers: [], consumes: [] }),
     events: z
       .record(z.string().regex(EVENT_TYPE, 'expected <namespace>.<name>'), schema)
+      .default({}),
+    /**
+     * The level of its event types or records (bot-os.md D204), by type, for those not at `info`:
+     * `debug` for a routine step the log keeps only while its node is followed closely. A publish
+     * or a record may give its own.
+     */
+    levels: z
+      .record(z.string().regex(EVENT_TYPE, 'expected <namespace>.<name>'), z.enum(LEVELS))
       .default({}),
     /**
      * A parser's: which of its own events answer which commands (bot-os.md D98, #59), the first
@@ -628,6 +637,15 @@ export const manifestSchema = z
         path: ['requires'],
         message: 'a plugin cannot require itself',
       });
+    for (const type of Object.keys(m.levels)) {
+      const ns = type.slice(0, type.indexOf('.'));
+      if (!m.games.registers.includes(ns) && ns !== m.id)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['levels', type],
+          message: `namespace ${ns} is neither among games.registers nor its id`,
+        });
+    }
     for (const type of Object.keys(m.events)) {
       const ns = type.slice(0, type.indexOf('.'));
       if (!m.games.registers.includes(ns))

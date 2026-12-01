@@ -870,6 +870,7 @@ describe('the owner’s messages (bot-os-api.md §4.8, bot-os.md D94)', () => {
         text: 'made',
         detail: { buttons: [[{ label: 'Go', action: '/go' }]] },
         level: 'warning',
+        '@level': 'warning',
       },
       {
         type: 'core.notice',
@@ -878,6 +879,7 @@ describe('the owner’s messages (bot-os-api.md §4.8, bot-os.md D94)', () => {
         node: 'teller',
         text: 'plain',
         level: 'warning',
+        '@level': 'warning',
       },
     ]);
     expect(connector.sent).toEqual([]);

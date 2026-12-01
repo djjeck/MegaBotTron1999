@@ -15,6 +15,7 @@ describe('parseManifest', () => {
       },
       games: { registers: [] },
       events: {},
+      levels: {},
       answers: [],
       configSensitive: [],
       login: false,

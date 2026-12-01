@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { DevKit, FakeConnector, fakeConnectorPlugin } from './devkit.ts';
+import { levelOfRecord } from './log-levels.ts';
 import { definePlugin, type PluginContext } from './plugin.ts';
 import { fill, matches, react, type Reaction, valueAt } from './react.ts';
 
@@ -23,6 +24,7 @@ async function run(state: 'live' | 'dry-run' | 'stopped' = 'live') {
   let quest: PluginContext | undefined;
   let watcher: PluginContext | undefined;
   const kit = new DevKit({
+    logLevel: 'debug',
     start: T0,
     graph: (g) => ({
       ...g,
@@ -78,7 +80,13 @@ async function run(state: 'live' | 'dry-run' | 'stopped' = 'live') {
     kit.log
       .recordsSince(0, Number.MAX_SAFE_INTEGER)
       .filter((r) => r.type === 'watcher.reaction')
-      .map(({ type: _, t: __, instance: ___, ...r }) => r);
+      .map(({ type: _, t: __, instance: ___, '@level': ____, ...r }) => r);
+  /** Each reaction's outcome and its level in the log (D204). */
+  const levels = () =>
+    kit.log
+      .recordsSince(0, Number.MAX_SAFE_INTEGER)
+      .filter((r) => r.type === 'watcher.reaction')
+      .map((r) => `${String(r['outcome'])} ${levelOfRecord(r)}`);
   const sends = () =>
     kit.log
       .recordsSince(0, Number.MAX_SAFE_INTEGER)
@@ -91,6 +99,7 @@ async function run(state: 'live' | 'dry-run' | 'stopped' = 'live') {
     on: (r: Omit<Reaction, 'record'> & { record?: string }) =>
       react(watcher as PluginContext, { record: 'watcher.reaction', ...r }),
     records,
+    levels,
     sends,
   };
 }
@@ -174,7 +183,7 @@ describe('react on an event', () => {
   });
 
   it('skips an event older than a limit it sets: a backstop for unmarked replays', async () => {
-    const { quest, on, records, account } = await run();
+    const { quest, on, records, levels, account } = await run();
     on({
       on: 'quest.turn',
       when: { 'outcome.sure': true },
@@ -194,6 +203,8 @@ describe('react on an event', () => {
       reason: `an event of ${new Date(T0 - MAX_AGE_MS - 1).toISOString()}, too old`,
     });
     expect(records()).toHaveLength(2);
+    // Skipped is routine (D204): a `debug` record, the send an `info` one.
+    expect(levels()).toEqual(['skipped debug', 'sent info']);
   });
 
   it('keeps to the reach of its edge, a dry run through a dry-run one, and its stop', async () => {
@@ -226,6 +237,9 @@ describe('react on an event', () => {
     live.quest.bus.publish('quest.turn', gain('lantern'));
     await flush();
     expect(live.account.sent).toEqual([]);
+    // A refusal is a warning in the log (D204); a dry run, a send.
+    expect(live.levels()).toEqual(['refused warning', 'refused warning', 'refused warning']);
+    expect(dry.levels()).toEqual(['dry-run info']);
     expect(live.records().map((r) => `${String(r['outcome'])}: ${String(r['reason'])}`)).toEqual([
       'refused: watcher has no reach on the account nothing: no edge binds a chat-out of it',
       expect.stringMatching(/^refused: .*\/drop/u),

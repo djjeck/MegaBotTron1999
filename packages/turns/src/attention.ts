@@ -278,6 +278,9 @@ const stepSchema = z.object({
 });
 export type AttentionStep = z.infer<typeof stepSchema>;
 
+/** Its routine steps (D204): `debug`, out of the log unless its node is followed closely. */
+const ROUTINE_STEPS: ReadonlySet<AttentionStep['event']> = new Set(['planned', 'busy', 'sitting']);
+
 const clock = (t: number) => new Date(t).toISOString().slice(11, 16);
 
 /** The `attention` plugin, one node per person. */
@@ -705,12 +708,19 @@ class Attention {
     ];
   }
 
+  /**
+   * A step, published and printed at its level (bot-os.md D204): a sitting planned, put off or
+   * started is routine, `debug`, kept and printed only while its node is followed closely; one seen
+   * played by hand, a message of the owner's heard and the plan dropped are `info`.
+   */
   private step(event: AttentionStep['event'], detail: string): void {
-    this.ctx.bus.publish(`${ATTENTION}.step`, {
-      attention: this.ctx.id,
-      event,
-      detail,
-    } satisfies AttentionStep);
-    this.ctx.log.info(`${event}: ${detail}`);
+    const level = ROUTINE_STEPS.has(event) ? 'debug' : 'info';
+    this.ctx.bus.publish(
+      `${ATTENTION}.step`,
+      { attention: this.ctx.id, event, detail } satisfies AttentionStep,
+      { level }
+    );
+    if (level === 'debug') this.ctx.log.debug(`${event}: ${detail}`);
+    else this.ctx.log.info(`${event}: ${detail}`);
   }
 }
