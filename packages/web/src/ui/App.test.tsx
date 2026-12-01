@@ -130,7 +130,7 @@ describe('App', () => {
       within(screen.getByRole('navigation', { name: 'main' }))
         .getAllByRole('link')
         .map((l) => l.textContent)
-    ).toEqual(['Graph', 'Modules', 'History', 'Drift', 'Events']);
+    ).toEqual(['Graph', 'Views', 'Modules', 'History', 'Drift', 'Events']);
     // The bottom bar, for small print, stays on every page: the release the instance runs, how
     // long it has run and its memory (D111).
     const bar = screen.getByRole('contentinfo');

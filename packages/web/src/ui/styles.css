@@ -4762,3 +4762,58 @@ button.sort {
     transition: none;
   }
 }
+
+/* The views of the graph (ViewsPage.tsx, D197): a row each, its tile in the view kind's colours, its
+   title (a link to its page while it runs), its path, what it is and shows, its state, and the way
+   to it in the editor. */
+.views-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.view-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.6rem 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.view-row .view-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.view-row .view-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.view-row .view-name code {
+  font-size: 0.8rem;
+}
+
+.view-row small {
+  overflow-wrap: anywhere;
+}
+
+.view-row .view-edit {
+  flex: none;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.view-row a {
+  color: var(--accent);
+}

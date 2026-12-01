@@ -1,7 +1,7 @@
 /**
  * The web UI (docs/bot-os.md P16, D43, D55): the owner's login, then the graph editor, the home
  * page and the main UI, where what belongs to a node is shown on it and the instance's switches
- * are on the map's bar (D111), beside the modules, the History page (`#/admin`, D59, D111: the
+ * are on the map's bar (D111), beside the views the graph serves (D197), the modules, the History page (`#/admin`, D59, D111: the
  * graph's history, which has no node), drift and events. The whole app is the owner's console,
  * in one menu.
  *
@@ -30,6 +30,7 @@ import { DriftPage } from './pages/DriftPage.tsx';
 import { EventsPage } from './pages/EventsPage.tsx';
 import { ModulesPage } from './pages/ModulesPage.tsx';
 import { ViewPage } from './pages/ViewPage.tsx';
+import { ViewsPage } from './pages/ViewsPage.tsx';
 import { appChanged } from './stale.ts';
 
 /**
@@ -61,6 +62,7 @@ export const NOTICE_MS = 30_000;
 /** The pages, in the menus' order; the first is the home page. */
 export const PAGES: Page[] = [
   { route: 'graph', title: 'Graph', wide: true, fill: true, page: (p) => <GraphPage {...p} /> },
+  { route: 'views', title: 'Views', wide: false, page: (p) => <ViewsPage {...p} /> },
   { route: 'modules', title: 'Modules', wide: true, page: (p) => <ModulesPage {...p} /> },
   { route: 'admin', title: 'History', wide: false, page: (p) => <AdminPage {...p} /> },
   { route: 'drift', title: 'Drift', wide: false, page: (p) => <DriftPage {...p} /> },
