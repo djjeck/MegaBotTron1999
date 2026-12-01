@@ -344,7 +344,13 @@ nav a[aria-current='page'] {
   box-sizing: border-box;
   width: 100%;
   max-width: 72rem;
-  padding: 0 1rem 1rem;
+  padding: 1.25rem 1rem 1rem;
+}
+
+/* Every page starts the same distance below the tabs: its padding, not what it shows first. */
+.shell > main > .page > :first-child,
+.shell > main > .page > :first-child > :first-child {
+  margin-top: 0;
 }
 
 .shell > main > .banner {
@@ -2576,7 +2582,7 @@ button.plugin:focus-visible {
 }
 
 .add-node .lede {
-  margin: 0.75rem 0 1rem;
+  margin: 0 0 1rem;
   color: var(--muted);
   line-height: 1.45;
 }
