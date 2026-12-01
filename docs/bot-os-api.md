@@ -393,8 +393,11 @@ the kind of section and nothing else; `format` says how a value is drawn.
   `{ path?, label?, widget, reads?, actions?, options? }` (D200; the row itself without a path,
   neither sorted nor searched), `format` one of `text`, `number`, `percent`, `datetime`, `relative`,
   `badge` (coloured by `tones`, `'*'` any other value: `neutral`, `info`, `success`, `warning`,
-  `danger`), `tags`, `image`, `carousel`; phase 1's `{ show, from }` of a picture column is still
-  read, as `{ format, source }`.
+  `danger`), `tags`, `image`, `carousel`, `person` (a person's id, or a list of them, by name:
+  `@username`, else their display name, the id on hover; an id no connector has seen, the id marked
+  unknown; D206); phase 1's `{ show, from }` of a picture column is still read, as
+  `{ format, source }`. A column with no `format` whose schema marks a person's id
+  (`.meta({ person: true })`, D206) is drawn as `person`.
 - **A config field** (D205): a table's column or a drawer's field `{ config, label? }` shows a path
   of its node's config, as the node runs it (else its schema's default), as an input that writes it:
   a toggle, a choice (an enum), a number or a text, by its schema. `config` is dotted, a part may be
@@ -455,12 +458,14 @@ the kind of section and nothing else; `format` says how a value is drawn.
   (the row's value at its `path`, or the row). `reads` and `actions` name the members of its node it
   may use: checked against the bound node and added to the input's members, as a row action's. The
   page imports its bundle from the instance (`GET /widgets/<module>/<name>.js?v=<hash>`, §4.11) and
-  draws it with `WidgetProps` (`module-widget.ts`, widget API `"1"`): `value`, `row`, `options`,
-  `node`, `revision` (one more each time the view hears its node change, D173), `read` and `act`
-  (its node's reads and actions its placement names, as the view's own reads and a row's buttons; an
-  action asks the node's leaves again), `openDialog` (the page's modal `<dialog>`, in the view's
-  body) and `tokens` (`var(--view-<name>)`). It runs in the page, with the page's React: its
-  `react`, `react/jsx-runtime` and `react-dom` imports are the app's, through the page's import map
+  draws it with `WidgetProps` (`module-widget.ts`, widget API `"2"`, which still draws a widget
+  built for `"1"`): `value`, `row`, `options`, `node`, `revision` (one more each time the view hears
+  its node change, D173), `read` and `act` (its node's reads and actions its placement names, as the
+  view's own reads and a row's buttons; an action asks the node's leaves again), `openDialog` (the
+  page's modal `<dialog>`, in the view's body), `tokens` (`var(--view-<name>)`) and, since `"2"`,
+  `people(ids)` (the graph's people, D206: each `{ id, known, username?, name?, bot?, label }`, in
+  order). It runs in the page, with the page's React: its `react`, `react/jsx-runtime` and
+  `react-dom` imports are the app's, through the page's import map
   (`packages/web/src/widget-runtime.ts`). One unknown, refused, not loaded or failing shows why in
   its place, the page going on. A module's widget is never drawn on a node's card.
 
@@ -1255,6 +1260,7 @@ interface PluginContext<Config, Settings> {
     after(cursor: LogCursor, options?: { types? }): LogTail; // what was written after a cursor
   };
   clock: Clock; // now(), and timers; virtual in tests and simulators
+  people: { person(idOrUsername: string): Person | undefined }; // the graph's people (§4.5, D206)
   store: Store; // §4.2
   scheduler: Scheduler; // §4.3
   bus: Bus; // §4.4
@@ -1658,6 +1664,20 @@ Each keeps its directory in its store (`people`), written when someone is new or
 on (`telegram-bot`'s since D168, in memory only before). `irc`'s is always empty: a nick has no id.
 A connector built on `ConnectorBase` keeps one by calling `keepPeople(store?)`;
 `Connector.people(query)` lists it, most recently seen first, for the editor's picker.
+
+**The graph's people** (bot-os.md D206): every running connector's directory, merged by id, read
+only, so that a person is keyed by id everywhere and shown by name everywhere. Each id is the person
+as the connector that saw them last knows them (where two accounts disagree, the latest sighting
+wins). A plugin reads it through its context, with no edge, as it reads the clock:
+`ctx.people.person(idOrUsername)` (a state reduced from a parser's events, a table, a seed from an
+export: whatever holds ids it cannot name), undefined for one no running connector has seen; it
+keeps no copy of a name, which would go stale. The owner's pages read it through
+`POST /people/resolve` (§4.11): a view's column `format: 'person'`, a field a read's schema marks,
+the state viewer, and a module widget's `people(ids)` (§2, Views). **A schema marks a person's id**
+with zod's `.meta({ person: true })` (`"person": true` in its JSON Schema): on a text or a number,
+on a list's items, or on a record's keys (`z.record(z.string().meta({ person: true }), …)`, its
+`propertyNames`). Nothing is looked up from the network: an id no connector has seen is drawn as the
+id, marked unknown.
 
 **Edits** (bot-os.md D144): a message is heard once, as it was sent (`onMessage`). A plugin that
 reads what a message becomes (a bot's menu, which its buttons edit in place) asks for edits as well:
@@ -2489,10 +2509,13 @@ by any name, nor its own account's chat (a chat with itself), bot-os.md D96);
 `GET /accounts/<id>/people?search=&limit=200` (the people its directory knows, §4.5, bot-os.md D167:
 `{ running, people }`, most recently seen first, a search matching an id, or a part of a username or
 a name; none from a connector that keeps no directory; 404 for a node that is not a connector);
-`GET /drift`; `GET /files` (every store that keeps files, bot-os.md D203:
-`[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`, `store` an
-instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the plugin,
-none for an instance no node uses; read whatever the nodes' state);
+`POST /people/resolve` `{ ids }` (the graph's people, §4.5, bot-os.md D206:
+`{ people: { <id>: Person } }`, each id, a text or a whole number, or a username, that some running
+connector has seen, as the one that saw them last knows them, the others left out; at most 1000 ids,
+400 for a body that is no list of them); `GET /drift`; `GET /files` (every store that keeps files,
+bot-os.md D203: `[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`,
+`store` an instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the
+plugin, none for an instance no node uses; read whatever the nodes' state);
 `GET /events?limit=100&type=<prefix>&hours=24&level=<level>` (the event log's latest records, newest
 first, those at `level` or above, bot-os.md D204; every level without); `POST /off`, `/on`, `/kill`;
 `GET` and `POST /settings`; `GET /graph` and `GET /graph/view` (§4.12); `POST /plugins/<id>/kill`
@@ -4048,17 +4071,17 @@ A module is a directory, `/data/modules/<id>/`, holding its `module.json` and it
 }
 ```
 
-| Field         | Meaning                                                                                                                                                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`          | Lower-case words and dashes; the name of its directory, which must match                                                                                                                                                                                                                   |
-| `version`     | `MAJOR.MINOR.PATCH`, with an optional pre-release                                                                                                                                                                                                                                          |
-| `api`         | The plugin API it targets: the shell's (`PLUGIN_API`, today `"1"`) exactly, or it is refused                                                                                                                                                                                               |
-| `provides`    | Its import name, an npm package name: `<provides>/<path>` is `<its directory>/src/<path>`, and `<provides>` alone `src/index.ts`, as a package's `exports` maps `./*` to `./src/*`                                                                                                         |
-| `imports`     | Optional: the modules it imports, by the name each provides, each with a version range (`1.2.3`, `^`, `~`, `>=`, `<`, `*`, spaces for all, `\|\|` for either)                                                                                                                              |
-| `plugins`     | Optional: its plugin entry files, relative to its directory; a module without any is a library for others                                                                                                                                                                                  |
-| `description` | Optional: one line, for the owner                                                                                                                                                                                                                                                          |
-| `widgets`     | Optional: its widgets (bot-os.md D200), `{ "<name>": { "bundle": "widgets/<name>.js", "api": "1" } }`: each its built ES module, in the module, and the widget API it was built against; one refused (another API, its bundle missing) leaves the module loaded ([widgets.md](widgets.md)) |
-| `files`       | Optional: what an install keeps, as globs from its directory (`*`, `**`, `?`; a directory names all under it), with its `module.json` always; by default all but its tests (§7.4)                                                                                                          |
+| Field         | Meaning                                                                                                                                                                                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | Lower-case words and dashes; the name of its directory, which must match                                                                                                                                                                                                                                    |
+| `version`     | `MAJOR.MINOR.PATCH`, with an optional pre-release                                                                                                                                                                                                                                                           |
+| `api`         | The plugin API it targets: the shell's (`PLUGIN_API`, today `"1"`) exactly, or it is refused                                                                                                                                                                                                                |
+| `provides`    | Its import name, an npm package name: `<provides>/<path>` is `<its directory>/src/<path>`, and `<provides>` alone `src/index.ts`, as a package's `exports` maps `./*` to `./src/*`                                                                                                                          |
+| `imports`     | Optional: the modules it imports, by the name each provides, each with a version range (`1.2.3`, `^`, `~`, `>=`, `<`, `*`, spaces for all, `\|\|` for either)                                                                                                                                               |
+| `plugins`     | Optional: its plugin entry files, relative to its directory; a module without any is a library for others                                                                                                                                                                                                   |
+| `description` | Optional: one line, for the owner                                                                                                                                                                                                                                                                           |
+| `widgets`     | Optional: its widgets (bot-os.md D200), `{ "<name>": { "bundle": "widgets/<name>.js", "api": "2" } }`: each its built ES module, in the module, and the widget API it was built against (`"1"` or `"2"`); one refused (another API, its bundle missing) leaves the module loaded ([widgets.md](widgets.md)) |
+| `files`       | Optional: what an install keeps, as globs from its directory (`*`, `**`, `?`; a directory names all under it), with its `module.json` always; by default all but its tests (§7.4)                                                                                                                           |
 
 A view plugin's stylesheet and its pictures sit in the module's `views/` (§2, Views, D175): read and
 checked as it loads, a stylesheet that is not safe refusing the module, with why at each line. Its

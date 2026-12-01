@@ -396,6 +396,7 @@ export {
   moduleWidgets,
   moduleWidgetSchema,
   WIDGET_API,
+  WIDGET_APIS,
   WIDGET_NAME,
   WIDGET_REF,
   WIDGET_TOKENS,
@@ -403,6 +404,7 @@ export {
   type WidgetComponent,
   type WidgetDialogOptions,
   type WidgetEntry,
+  type WidgetPerson,
   type WidgetProps,
   type WidgetToken,
   type WidgetTokens,
@@ -463,10 +465,14 @@ export {
 } from './outbox.ts';
 export { CORE_COMMANDS, coreCommands, lamp, showValue } from './owner-commands.ts';
 export {
+  latestOf,
+  MAX_RESOLVE,
   People,
   PEOPLE_DOC,
   PEOPLE_KEPT,
+  peopleOf,
   type PeopleQuery,
+  type PeopleReader,
   type PeopleStore,
   type Person,
   type Rename,

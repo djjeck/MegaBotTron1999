@@ -61,8 +61,11 @@ export function relative(t: number, now: number): string {
 export const utc = (t: number): string =>
   `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
-/** The description of a JSON Schema at a dotted path, through properties, items and maps. */
-function describedAt(schema: JsonSchema | undefined, path: string | undefined): string | undefined {
+/** The JSON Schema at a dotted path, through properties, items and maps; undefined for none. */
+function schemaAtPath(
+  schema: JsonSchema | undefined,
+  path: string | undefined
+): JsonSchema | undefined {
   let s = plain(schema);
   for (const key of path === undefined ? [] : path.split('.')) {
     const props = s['properties'] as Record<string, JsonSchema> | undefined;
@@ -72,8 +75,19 @@ function describedAt(schema: JsonSchema | undefined, path: string | undefined): 
       s = plain(s['additionalProperties'] as JsonSchema);
     else return undefined;
   }
-  const d = s['description'];
+  return s;
+}
+
+/** The description of a JSON Schema at a dotted path. */
+function describedAt(schema: JsonSchema | undefined, path: string | undefined): string | undefined {
+  const d = schemaAtPath(schema, path)?.['description'];
   return typeof d === 'string' && d !== '' ? d : undefined;
+}
+
+/** Whether the schema at a dotted path marks a person's id (bot-os.md D206: `person: true`). */
+function personAt(schema: JsonSchema | undefined, path: string | undefined): boolean {
+  const s = schemaAtPath(schema, path);
+  return s?.['person'] === true || plain(s?.['items'] as JsonSchema | undefined)['person'] === true;
 }
 
 /** A schema without the `anyOf` of an optional or nullable value. */
@@ -86,6 +100,7 @@ function plain(schema: JsonSchema | undefined): JsonSchema {
     ? {
         ...plain(real[0]),
         ...('description' in schema ? { description: schema['description'] } : {}),
+        ...('person' in schema ? { person: schema['person'] } : {}),
       }
     : schema;
 }
@@ -108,6 +123,8 @@ export function sectionLabel(w: Widget, reads: readonly MemberView[]): string | 
 export interface Field {
   path: string;
   label: string;
+  /** Its schema marks a person's id, or a list of them (D206). */
+  person?: true;
 }
 
 /**
@@ -140,7 +157,12 @@ export function fieldsOf(
           f.config?.split('.').at(-1)?.replace(/[{}$]/gu, '') ??
           '',
       };
-    return { path, label: own ?? labelAt(w, reads, join(join(w.path, within), path) ?? path) };
+    const full = join(join(w.path, within), path) ?? path;
+    return {
+      path,
+      label: own ?? labelAt(w, reads, full),
+      ...(personAt(outputOf(w, reads), full) ? { person: true as const } : {}),
+    };
   });
 }
 

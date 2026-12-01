@@ -109,6 +109,7 @@ import {
   type SendRecord,
 } from './outbox.ts';
 import { CORE_COMMANDS, coreCommands } from './owner-commands.ts';
+import { peopleOf } from './people.ts';
 import {
   type ActionCall,
   type EventQuery,
@@ -450,6 +451,10 @@ export class Core {
   private sweepTimer?: ReturnType<Clock['setTimeout']>;
   /** Each node's handlers' time, where the core dispatches to them (bot-os.md D77). */
   private readonly costs = new Costs();
+  /** The graph's people (D206): every running connector's directory, merged by id. */
+  private readonly people = peopleOf(() =>
+    [...this.entries.keys()].flatMap((id) => this.connector(id) ?? [])
+  );
   /** The shutdowns a runtime stop's cascade started (D64, #29): `stop` waits for them. */
   private shutting: Promise<void> = Promise.resolve();
   /** The owner's notices (D91): what needs their attention, for the nodes that tell them. */
@@ -2331,6 +2336,7 @@ export class Core {
       id,
       log,
       clock: this.o.clock,
+      people: this.people,
       store: this.stores.open(node.instance),
       // Read anew each time: a live save (D205) puts its new values here.
       get config() {

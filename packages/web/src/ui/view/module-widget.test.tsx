@@ -296,7 +296,7 @@ describe('what a widget is given (D200)', () => {
     const seen = probe(() => <span>drawn</span>);
     await screen.findByText('drawn');
     expect(seen[0]).toMatchObject({
-      api: '1',
+      api: '2',
       value: { id: 'a1' },
       row: { id: 'a1', item: 'lamp' },
       node: 'shop',
@@ -326,6 +326,24 @@ describe('what a widget is given (D200)', () => {
     expect(out).toHaveBeenCalledTimes(2);
     api.routes['POST /reads'] = [200, { answers: [] }];
     await expect(p.read('summary')).rejects.toThrow('no answer');
+  });
+
+  it('names the people of its ids (widget API 2, D206), and rejects with no answer', async () => {
+    const api = fakeApi({
+      'POST /people/resolve': [
+        200,
+        { people: { '1001': { id: '1001', username: 'alice', name: 'Alice Example', seen: 5 } } },
+      ],
+    });
+    const seen = probe(() => <span>drawn</span>);
+    await screen.findByText('drawn');
+    const p = seen[0] as WidgetProps;
+    expect(await p.people(['1001', 1009])).toEqual([
+      { id: '1001', known: true, username: 'alice', name: 'Alice Example', label: '@alice' },
+      { id: '1009', known: false, label: '1009' },
+    ]);
+    api.routes['POST /people/resolve'] = [404, { error: 'not found' }];
+    await expect(p.people(['1010'])).rejects.toThrow('the instance did not say who 1010 is');
   });
 
   it('is drawn in a view only', () => {

@@ -9,6 +9,7 @@ import { deref } from '#src/ui/graph/MediaField.tsx';
 import { SchemaForm } from '#src/ui/graph/SchemaForm.tsx';
 import { ownerFields } from '#src/ui/graph/TableRow.tsx';
 import { at, countOf, words } from '#src/ui/graph/widget-text.ts';
+import { PersonName } from '#src/ui/people.tsx';
 import { formatted, toneOf } from './cells.tsx';
 
 type StatLeaf = ViewLeaf & { show: 'stat' };
@@ -29,7 +30,13 @@ export function StatTile(props: {
     typeof props.value === 'object' && props.value !== null ? countOf(props.value) : props.value;
   return (
     <div className={`stat tone-${tone}`}>
-      <span className="stat-value">{formatted(value, leaf.format ?? 'text', leaf.unit)}</span>
+      <span className="stat-value">
+        {leaf.format === 'person' ? (
+          <PersonName value={props.value} />
+        ) : (
+          formatted(value, leaf.format ?? 'text', leaf.unit)
+        )}
+      </span>
       {total === undefined ? null : (
         <span className="stat-of muted">
           {' '}

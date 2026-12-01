@@ -16,7 +16,8 @@ sources, so that installing a module never builds anything.
 ## Declaring it
 
 The module's `module.json` lists its widgets by name, each its bundle and the widget API it was
-built against (`WIDGET_API`, today `"1"`):
+built against (`WIDGET_API`, today `"2"`; the shell still draws a widget built for `"1"`, whose
+props `"2"` only adds to):
 
 ```json
 {
@@ -26,14 +27,15 @@ built against (`WIDGET_API`, today `"1"`):
   "provides": "@example/shop",
   "plugins": ["src/plugins.ts"],
   "widgets": {
-    "content": { "bundle": "widgets/content.js", "api": "1" }
+    "content": { "bundle": "widgets/content.js", "api": "2" }
   }
 }
 ```
 
-The core checks each as the module loads. A widget whose `api` is not the shell's, or whose bundle
-is not in the module, is refused alone (the start prints why), and its place in a view says why; the
-module and its plugins load. If `files` limits what an install keeps, it must keep the bundle.
+The core checks each as the module loads. A widget whose `api` is none the shell draws, or whose
+bundle is not in the module, is refused alone (the start prints why), and its place in a view says
+why; the module and its plugins load. If `files` limits what an install keeps, it must keep the
+bundle.
 
 ## Placing it
 
@@ -64,7 +66,7 @@ Its bundle's default export is a function component of `WidgetProps`:
 
 | Prop         | What it is                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `api`        | The widget API the page draws, `"1"`                                                                         |
+| `api`        | The widget API the page draws, `"2"`                                                                         |
 | `value`      | Its bound value: a section's read at its `path`; a column's or a card's, the row's at its `path`, or the row |
 | `row`        | The row it is drawn for, in a table, a drawer or a gallery; `undefined` in a section                         |
 | `options`    | Its placement's `options`, as written; `{}` without                                                          |
@@ -73,6 +75,7 @@ Its bundle's default export is a function component of `WidgetProps`:
 | `read`       | `read(name, input?)`: one of the node's reads its placement names, as the view asks it; its value            |
 | `act`        | `act(name, input?)`: one of its actions its placement names; its output. The view's leaves are read again    |
 | `openDialog` | `openDialog(close => content, { title?, wide? })`: the page's dialog over the page; returns `close`          |
+| `people`     | `people(ids)` (API `"2"`): the people these ids name, in order (below)                                       |
 | `tokens`     | The view's theme tokens as CSS values: `tokens.accent` is `var(--view-accent)`, light or dark as the page is |
 
 A widget that throws, or whose bundle does not load or exports no component, shows why in its place;
@@ -122,6 +125,39 @@ export default function Content(props: WidgetProps<Ad>) {
       {props.value.text}
     </button>
   );
+}
+```
+
+### People by name
+
+A widget that shows people (who an ad was made for, who it is active for) keeps them by their stable
+id, and asks the shell for their names (bot-os.md D206): `people(ids)` answers, in the order asked,
+each a `WidgetPerson`: `{ id, known, username?, name?, bot?, label }`, `label` how the shell shows a
+person (`@alice`, else their display name, else the id), `known` false for an id no running
+connector has seen (show it as unknown, as the shell's cells do). The page asks the instance once
+for every id drawn at the same moment, and keeps each answer a minute; it rejects only when the
+instance gives no answer. Declare `"api": "2"` for a widget that uses it, so that an older shell
+refuses it with why rather than drawing it without `people`.
+
+```tsx
+import type { WidgetPerson, WidgetProps } from '@megabottron1999/core';
+import { useEffect, useState } from 'react';
+
+export default function Audience(props: WidgetProps<{ for: string[] }>) {
+  const [people, setPeople] = useState<WidgetPerson[]>([]);
+  const ids = props.value.for.join(',');
+  useEffect(() => {
+    void props.people(props.value.for).then(setPeople);
+  }, [ids, props.revision]);
+  return people.map((p) => (
+    <span
+      key={p.id}
+      title={`id ${p.id}`}
+      style={{ color: p.known ? undefined : props.tokens.muted }}
+    >
+      {p.known ? p.label : `${p.id} (unknown)`}{' '}
+    </span>
+  ));
 }
 ```
 
@@ -185,9 +221,10 @@ module's: a module has no npm dependencies, §7.1) holds the tools, pinned to ex
   keeps it for good, so a changed bundle loads anew even under the same module version (a module
   installed from a branch keeps its version across commits). Bump the version as a release of the
   module asks, not for the cache.
-- **The widget API:** `api` in `module.json` says which `WidgetProps` the bundle was built against.
-  When the shell's moves on (bot-os.md P13: until launch it may change, with its modules), rebuild
-  against the new types and change `api` with it.
+- **The widget API:** `api` in `module.json` says which `WidgetProps` the bundle was built against:
+  `"1"`, or `"2"` (`people`, D206), the shell drawing both. When the shell's moves on (bot-os.md
+  P13: until launch it may change, with its modules), rebuild against the new types and change `api`
+  with it.
 
 ## Checking it in CI
 

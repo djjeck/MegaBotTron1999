@@ -283,7 +283,7 @@ describe('a view’s layout (D170, phase 2)', () => {
       'columns.0.source: only a picture (format image or carousel) has a source',
     ]);
     expect(bad({ path: 'x', format: 'loud' })).toEqual([
-      'columns.0.format: expected a format: text, number, percent, datetime, relative, badge, tags, image, carousel',
+      'columns.0.format: expected a format: text, number, percent, datetime, relative, badge, tags, image, carousel, person',
     ]);
     expect(bad({ path: 'x', format: 'badge', tones: { a: 'red' } })).toEqual([
       'columns.0.tones.a: expected a tone: neutral, info, success, warning, danger',

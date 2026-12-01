@@ -514,6 +514,15 @@ form.inline {
   color: var(--bad);
 }
 
+/* A person's id drawn by name (D206): the id on hover; one no connector has seen, marked unknown. */
+.person[title] {
+  cursor: help;
+}
+.person.unknown {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
 .badge {
   display: inline-block;
   padding: 0 0.4rem;

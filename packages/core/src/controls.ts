@@ -32,7 +32,7 @@ import { type LoginState } from './login.ts';
 import { type Manifest } from './manifest.ts';
 import { type ModuleWidgetFile, WIDGET_API, type WidgetCatalog } from './module-widget.ts';
 import { type CoalescedView, type QueueEntryView } from './outbox.ts';
-import { type PeopleQuery, type Person } from './people.ts';
+import { peopleOf, type PeopleQuery, type Person } from './people.ts';
 import { type ActionCall, type Instance } from './plugin.ts';
 import { type InputPort } from './ports.ts';
 import { type SealedState } from './sealed-store.ts';
@@ -224,6 +224,8 @@ export interface Connection {
   surfaces?(query?: SurfaceQuery): Promise<Surface[]>;
   /** The people its directory knows (bot-os.md D167). */
   people?(query?: PeopleQuery): Person[];
+  /** A person its directory knows, by id or by a username they held when seen (D167). */
+  person?(idOrUsername: string): Person | undefined;
 }
 
 /**
@@ -512,6 +514,25 @@ export class Controls {
     const c = this.host.account(id).connection;
     if (c === undefined) return { running: false, people: [] };
     return { running: true, people: c.people?.(query) ?? [] };
+  }
+
+  /**
+   * The graph's people (bot-os.md D206), for the views and the editor to show an id by name: each
+   * id asked (or a username) that a running connector has seen, as the one that saw them last knows
+   * them, by what was asked; those none has seen are left out.
+   */
+  resolvePeople(ids: readonly string[]): Record<string, Person> {
+    const connections = this.host
+      .nodes()
+      .filter((n) => n.manifest.kinds.includes('connector'))
+      .flatMap((n) => this.host.account(n.id).connection ?? []);
+    const people = peopleOf(() => connections);
+    const out: Record<string, Person> = {};
+    for (const id of ids) {
+      const p = people.person(id);
+      if (p !== undefined) out[id] = p;
+    }
+    return out;
   }
 
   async surfaces(

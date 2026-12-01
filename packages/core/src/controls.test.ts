@@ -812,6 +812,68 @@ describe('controlServer', () => {
     await core.stop();
   });
 
+  it('names the graph’s people, every connector’s merged, the latest sighting winning (D206)', async () => {
+    const bot = new FakeConnector({ account: 'tg:bot', people: true });
+    const user = new FakeConnector({ account: 'tg:me', people: true });
+    let ctx: PluginContext | undefined;
+    const namer = definePlugin({
+      manifest: { id: 'namer', kinds: ['actor'], description: 'names people it keeps by id' },
+      create: (c) => {
+        ctx = c;
+        return {};
+      },
+    });
+    const core = new Core({ clock: new VirtualClock(1000) });
+    core.register(
+      fakeConnectorPlugin('bot', bot),
+      fakeConnectorPlugin('user', user),
+      fakeConnectorPlugin('chat', new FakeConnector({ account: 'chat:me' })),
+      namer
+    );
+    core.load();
+    // Nothing runs yet: no one is known.
+    expect(core.controls.resolvePeople(['1001'])).toEqual({});
+    await core.start();
+    bot.hear({ chat: '-1001', senderId: '1001', senderUsername: 'alice', text: 'hi', time: 5 });
+    user.hear({ chat: '-1001', senderId: '1001', senderUsername: 'alice_b', text: 'hi', time: 9 });
+    user.hear({ chat: '-1001', senderId: '1002', senderName: 'Bob Stone', text: 'hi', time: 6 });
+    bot.hear({ chat: '-1001', senderId: '1003', senderUsername: 'QuestBot', text: 'hi', time: 7 });
+    // A plugin with no chat edge reads them through its context.
+    expect(ctx?.people.person('1001')).toEqual({ id: '1001', username: 'alice_b', seen: 9 });
+    expect(ctx?.people.person('@questbot')?.id).toBe('1003');
+    expect(ctx?.people.person('1009')).toBeUndefined();
+    server = controlServer({ controls: core.controls, settings: core.settings });
+    await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as { port: number };
+    const post = async (body: unknown) => {
+      const res = await fetch(`http://127.0.0.1:${port}/people/resolve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return [res.status, await res.json()] as const;
+    };
+    expect(await post({ ids: ['1001', 1002, '1009'] })).toEqual([
+      200,
+      {
+        people: {
+          '1001': { id: '1001', username: 'alice_b', seen: 9 },
+          '1002': { id: '1002', name: 'Bob Stone', seen: 6 },
+        },
+      },
+    ]);
+    expect(await post({ ids: 'alice' })).toEqual([400, { error: 'ids: a list of ids' }]);
+    expect(await post({ ids: ['1001', 1.5] })).toEqual([
+      400,
+      { error: 'ids.1: an id, a text or a whole number' },
+    ]);
+    expect(await post({ ids: Array.from({ length: 1001 }, (_, i) => String(i)) })).toEqual([
+      400,
+      { error: 'ids: at most 1000' },
+    ]);
+    await core.stop();
+  });
+
   it('lists the chats its network’s other connectors see and it does not (peers, D96)', async () => {
     const lobby = { id: '-1001', title: 'The Lobby', kind: 'group' as const, aliases: ['@lobby'] };
     const ada = { id: '@ada_x', title: 'Ada', kind: 'private' as const, aliases: ['5'] };

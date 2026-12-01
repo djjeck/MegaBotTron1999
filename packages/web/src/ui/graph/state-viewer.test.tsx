@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JsonSchema, StateView } from '#src/ui/api.ts';
+import { forgetPeople } from '#src/ui/people.tsx';
+import { fakeApi } from '#test/fake-api.ts';
 import { fakeCore } from '#test/fake-core.ts';
 import { status } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
@@ -212,5 +214,79 @@ describe('the state viewer (D72)', () => {
     answer = [409, { error: 'parser is not running' }];
     fireEvent.click(await screen.findByLabelText('node parser'));
     await screen.findByText('parser is not running');
+  });
+});
+
+describe('the state viewer’s people (D206)', () => {
+  it('draws what its schema marks as a person’s id by name: a line, a list, a table, a map', async () => {
+    forgetPeople();
+    fakeApi({
+      'POST /people/resolve': [
+        200,
+        {
+          people: {
+            '1001': { id: '1001', username: 'alice', seen: 5 },
+            '1002': { id: '1002', name: 'Bob Stone', seen: 6 },
+          },
+        },
+      ],
+    });
+    const person = { type: 'string', person: true };
+    const view: StateView = {
+      schema: {
+        type: 'object',
+        properties: {
+          owner: { anyOf: [person, { type: 'null' }], description: 'Owner' },
+          guests: { type: 'array', items: person, description: 'Guests' },
+          seats: {
+            type: 'array',
+            description: 'Seats',
+            items: {
+              type: 'object',
+              properties: { who: { ...person, description: 'Who' }, seat: { type: 'number' } },
+            },
+          },
+          coins: {
+            type: 'object',
+            description: 'Coins',
+            propertyNames: person,
+            additionalProperties: { type: 'number' },
+          },
+          friends: {
+            type: 'object',
+            description: 'Friends',
+            additionalProperties: { type: 'array', items: person },
+          },
+        },
+      },
+      state: {
+        owner: '1001',
+        guests: ['1002', '1009'],
+        seats: [
+          { who: '1001', seat: 1 },
+          { who: '1002', seat: 2 },
+        ],
+        coins: { '1002': 40 },
+        friends: { club: ['1001'] },
+      },
+    };
+    render(<StateViewer view={view} />);
+    await waitFor(() =>
+      expect(screen.getByText('Owner').parentElement?.textContent).toBe('Owner @alice')
+    );
+    expect(screen.getByText('Guests').closest('details')?.textContent).toContain(
+      'Bob Stone, 1009 (unknown)'
+    );
+    expect(rows(screen.getByRole('table', { name: 'Seats' }))).toEqual([
+      ['@alice', '1'],
+      ['Bob Stone', '2'],
+    ]);
+    fireEvent.change(screen.getByLabelText('search Seats'), { target: { value: 'stone' } });
+    expect(rows(screen.getByRole('table', { name: 'Seats' }))).toEqual([['Bob Stone', '2']]);
+    const coins = screen.getByRole('table', { name: 'Coins' });
+    expect(within(coins).getByRole('rowheader').textContent).toBe('Bob Stone');
+    expect(
+      within(screen.getByRole('table', { name: 'Friends' })).getByText('@alice')
+    ).toBeDefined();
   });
 });

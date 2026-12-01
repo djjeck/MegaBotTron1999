@@ -11,6 +11,8 @@
  *   (`WidgetContext`); `read` and `act` reach that node's reads and actions the placement names,
  *   as the view's own reads (`POST /reads`) and a row's buttons do, and an action asks the node's
  *   leaves again. `revision` moves on as the view hears its node change (D173).
+ * - **People:** `people(ids)` names them from the graph's people directory (D206), with the page's
+ *   other lookups (`ui/people.tsx`).
  * - **The dialog:** `openDialog` opens the page's, a `<dialog>` in the view's body (its tokens and
  *   its stylesheet hold there), above the page, kept open while the widget's row changes or goes.
  * - **Failure:** a widget unknown, refused, whose bundle does not load or exports no component, or
@@ -29,6 +31,7 @@ import type {
   WidgetTokens,
 } from '#src/ui/api.ts';
 import { api, ApiError, seg } from '#src/ui/api.ts';
+import { resolvePeople } from '#src/ui/people.tsx';
 import { WIDGET_HOST } from '#src/widget-runtime.ts';
 import { queryFields, readAll } from './live.ts';
 
@@ -41,7 +44,7 @@ host[Symbol.for(WIDGET_HOST)] ??= {
 };
 
 /** The widget API the page draws (`WIDGET_API`): a widget built for another is refused by the core. */
-const API = '1';
+const API = '2';
 
 /** The theme's tokens as a widget is given them (D175): each a CSS variable of the view's. */
 export const TOKENS: WidgetTokens = {
@@ -248,6 +251,7 @@ export function ModuleWidget(props: { placement: WidgetPlacement; value: unknown
     act: calls.act as WidgetProps['act'],
     openDialog: scope.openDialog,
     tokens: TOKENS,
+    people: resolvePeople,
   };
   return (
     <WidgetBoundary key={url} widget={ref}>

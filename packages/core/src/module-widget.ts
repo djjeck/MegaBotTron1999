@@ -18,10 +18,17 @@ import path from 'node:path';
 import { z } from 'zod';
 
 /**
- * The widget API this shell offers: the version of `WidgetProps`. A widget whose `api` is another
- * is refused, its place in the view saying why.
+ * The widget API this shell offers: the version of `WidgetProps` (`"2"` added `people`, bot-os.md
+ * D206). A widget whose `api` is none of `WIDGET_APIS` is refused, its place in the view saying
+ * why.
  */
-export const WIDGET_API = '1';
+export const WIDGET_API = '2';
+
+/**
+ * The widget APIs this shell draws: its own, and those before it whose props it still gives (each
+ * new one only adds to them), so that a widget built for `"1"` keeps working.
+ */
+export const WIDGET_APIS: readonly string[] = ['1', WIDGET_API];
 
 /** A widget's name in its module: lower-case words and dashes, such as `content`. */
 export const WIDGET_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
@@ -78,15 +85,15 @@ export interface WidgetCatalog {
 export function moduleWidgets(
   dir: string,
   declared: Readonly<Record<string, ModuleWidgetDeclaration>> | undefined,
-  api = WIDGET_API
+  apis: readonly string[] = WIDGET_APIS
 ): Record<string, ModuleWidgetFile> {
   const out: Record<string, ModuleWidgetFile> = {};
   if (declared === undefined) return out;
   const root = fs.realpathSync(dir);
   for (const [name, w] of Object.entries(declared)) {
-    if (w.api !== api) {
+    if (!apis.includes(w.api)) {
       out[name] = {
-        error: `it targets widget API ${w.api}, and this shell offers ${api}: rebuild it against this shell's WidgetProps`,
+        error: `it targets widget API ${w.api}, and this shell offers ${apis.join(' and ')}: rebuild it against this shell's WidgetProps`,
       };
       continue;
     }
@@ -144,12 +151,31 @@ export interface WidgetDialogOptions {
 }
 
 /**
- * What a widget is given (widget API `"1"`): its value, the node it reads and acts on, the shell's
+ * A person as a widget is told of them (`WidgetProps.people`, bot-os.md D206): by the id it asked,
+ * what the graph's people directory knows, and how the shell shows them.
+ */
+export interface WidgetPerson {
+  /** The id asked, as a text. */
+  id: string;
+  /** Whether a running connector has seen them; false for an id none has (show it as unknown). */
+  known: boolean;
+  /** Their username when last seen, without `@`. */
+  username?: string;
+  /** Their display name when last seen. */
+  name?: string;
+  /** Whether they are a bot, where the network said. */
+  bot?: boolean;
+  /** How the shell shows them: `@username`, else their display name, else the id. */
+  label: string;
+}
+
+/**
+ * What a widget is given (widget API `"2"`; `"1"`'s, without `people`): its value, the node it reads and acts on, the shell's
  * dialog and the theme's tokens. A widget is a React function component of these props, its
  * bundle's default export.
  */
 export interface WidgetProps<V = unknown, O = Readonly<Record<string, unknown>>> {
-  /** The widget API the shell offers: `"1"`. */
+  /** The widget API the shell offers: `"2"`. */
   api: typeof WIDGET_API;
   /**
    * Its bound value: a section's, its read's value at its `path`; a column's, the row's value at
@@ -188,6 +214,14 @@ export interface WidgetProps<V = unknown, O = Readonly<Record<string, unknown>>>
   openDialog(render: (close: () => void) => unknown, options?: WidgetDialogOptions): () => void;
   /** The view's theme tokens, as CSS values (`tokens.accent` is `var(--view-accent)`). */
   tokens: WidgetTokens;
+  /**
+   * The people these ids name (widget API `"2"`, bot-os.md D206), in the order asked: each as the
+   * graph's people directory knows them, its `label` how the shell shows a person (`@alice`),
+   * `known` false for an id no running connector has seen. A number is taken as its digits. Asked
+   * of the instance in batches with the page's other lookups, and kept a minute; it never rejects
+   * for an id, only for no answer.
+   */
+  people(ids: readonly (string | number)[]): Promise<WidgetPerson[]>;
 }
 
 /** A widget: a React function component of `WidgetProps`, its bundle's default export. */

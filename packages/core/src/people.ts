@@ -179,3 +179,43 @@ export class People {
     this.store?.write(PEOPLE_DOC, [...this.byId.values()]);
   }
 }
+
+/**
+ * The graph's people (bot-os.md D206): the directories of every running connector merged by id, read
+ * only, for a plugin to show a person it keeps by id (`ctx.people`) without a chat edge, and for
+ * the views and the editor to draw an id by name. Kept by the connectors, as each keeps its own.
+ */
+export interface PeopleReader {
+  /**
+   * A person by id, or by a username they held when seen (without case, `@` or not), as the
+   * connector that saw them last knows them; undefined for one no running connector has seen.
+   */
+  person(idOrUsername: string): Person | undefined;
+}
+
+/** How many ids one ask of the graph's people may name (`POST /people/resolve`). */
+export const MAX_RESOLVE = 1000;
+
+/**
+ * Of what several directories know of a person, the latest sighting (D206): the one seen last,
+ * where two accounts disagree; undefined when none knows them.
+ */
+export function latestOf(found: Iterable<Person | undefined>): Person | undefined {
+  let best: Person | undefined;
+  for (const p of found)
+    if (p !== undefined && (best === undefined || p.seen > best.seen)) best = p;
+  return best;
+}
+
+/** The graph's people (D206) over the directories `sources` gives, asked anew at each lookup. */
+export function peopleOf(
+  sources: () => Iterable<{ person?(x: string): Person | undefined }>
+): PeopleReader {
+  return {
+    person: (x) => {
+      const found: (Person | undefined)[] = [];
+      for (const s of sources()) found.push(s.person?.(x));
+      return latestOf(found);
+    },
+  };
+}

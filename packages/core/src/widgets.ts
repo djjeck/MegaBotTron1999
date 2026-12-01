@@ -44,7 +44,7 @@ export function plainSchema(schema: JsonSchema | undefined): JsonSchema {
 /** The labels a wrapper carries over what it wraps. */
 const pick = (s: JsonSchema): JsonSchema =>
   Object.fromEntries(
-    ['description', 'title', 'default'].filter((k) => k in s).map((k) => [k, s[k]])
+    ['description', 'title', 'default', 'person'].filter((k) => k in s).map((k) => [k, s[k]])
   );
 
 /** A dotted path into a value: `gold`, `inventory.items`, `0.name`. */
@@ -57,7 +57,8 @@ const label = z.string().min(1);
  * default); a number (`unit` after it); a percent (a number out of 100); a time, as a date and an
  * hour (`datetime`) or as how long ago or until (`relative`); a badge coloured by its value
  * (`tones`); a list of texts as tags; a picture (`image`, D157) or a list of them one at a time
- * (`carousel`, D163), from the node's files or a media (`source`).
+ * (`carousel`, D163), from the node's files or a media (`source`); a person's id, or a list of
+ * them, by name (`person`, D206: `@username`, else their display name, the id on hover).
  */
 export const FORMATS = [
   'text',
@@ -69,6 +70,7 @@ export const FORMATS = [
   'tags',
   'image',
   'carousel',
+  'person',
 ] as const;
 export type Format = (typeof FORMATS)[number];
 
@@ -1228,7 +1230,22 @@ function columnIssues(
     ];
   if ((f === 'number' || f === 'percent') && !isNumber(s))
     return [{ path: [], message: `${p} is not a number` }];
+  if (f === 'person' && !isPersonId(s))
+    return [{ path: [], message: `${p} is not a person’s id, nor a list of them` }];
   return [];
+}
+
+/** Whether a schema holds a person's id (D206), a text or a number, or a list of them. */
+function isPersonId(s: JsonSchema): boolean {
+  const t = types(s);
+  const item = t.includes('array') ? plainSchema(s['items'] as JsonSchema | undefined) : undefined;
+  return (
+    t.length === 0 ||
+    t.includes('string') ||
+    isNumber(s) ||
+    (item !== undefined &&
+      (types(item).length === 0 || types(item).includes('string') || isNumber(item)))
+  );
 }
 
 /**

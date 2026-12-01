@@ -11,12 +11,17 @@
  * - a list of plain values: the values, in a line;
  * - a plain value: a line, labelled by its schema's description (its key without one).
  *
+ * A value its schema marks as a person's id (`person: true`, zod's `.meta({ person: true })`, bot-os.md
+ * D206), a list of them, or a map's key so marked (`propertyNames`), is drawn by name: `@username`,
+ * else their display name, the id on hover; an id no connector has seen, as the id marked unknown.
+ *
  * Read only: nothing here changes the state.
  */
 import { useEffect, useState } from 'react';
 import type { JsonSchema, SectionFreshness, StateView } from '#src/ui/api.ts';
 import { api, ApiError, seg } from '#src/ui/api.ts';
 import { poll } from '#src/ui/hooks.ts';
+import { peopleSearchText, PersonName } from '#src/ui/people.tsx';
 
 /** How often the panel reads the state again while it is open. */
 const EVERY_MS = 5000;
@@ -32,7 +37,7 @@ export function plainOf(schema: JsonSchema | undefined): JsonSchema {
     const real = choices.filter((c) => c['type'] !== 'null');
     if (real.length === 1) {
       const labels = Object.fromEntries(
-        ['description', 'title'].filter((k) => k in schema).map((k) => [k, schema[k]])
+        ['description', 'title', 'person'].filter((k) => k in schema).map((k) => [k, schema[k]])
       );
       return { ...plainOf(real[0]), ...labels };
     }
@@ -68,6 +73,12 @@ const labelOf = (schema: JsonSchema | undefined, key: string): string => {
   const d = schema?.['description'];
   return typeof d === 'string' && d !== '' ? d : key;
 };
+
+/** Whether a schema marks a person's id (D206), or a list of them. */
+export const isPerson = (schema: JsonSchema | undefined): boolean =>
+  schema !== undefined &&
+  (schema['person'] === true ||
+    plainOf(schema['items'] as JsonSchema | undefined)['person'] === true);
 
 /** A plain value as text; anything else as compact JSON. */
 export function text(v: unknown): string {
@@ -110,11 +121,15 @@ function ItemTable(props: { label: string; items: unknown[]; schema: JsonSchema 
       (k) => !declared.includes(k)
     ),
   ];
+  const person = (c: string): boolean => isPerson(plainOf(props_[c]));
+  // A person is found by their username, their name or their id (D206).
+  const searched = (row: Record<string, unknown>, c: string): string =>
+    person(c) ? peopleSearchText(row[c]) : text(row[c]);
   const wanted = search.trim().toLowerCase();
   const rows = props.items
     .filter(isObject)
     .filter(
-      (row) => wanted === '' || columns.some((c) => text(row[c]).toLowerCase().includes(wanted))
+      (row) => wanted === '' || columns.some((c) => searched(row, c).toLowerCase().includes(wanted))
     );
   if (sort !== undefined)
     rows.sort((a, b) => {
@@ -164,7 +179,7 @@ function ItemTable(props: { label: string; items: unknown[]; schema: JsonSchema 
             {rows.map((row, i) => (
               <tr key={i}>
                 {columns.map((c) => (
-                  <td key={c}>{text(row[c])}</td>
+                  <td key={c}>{person(c) ? <PersonName value={row[c]} /> : text(row[c])}</td>
                 ))}
               </tr>
             ))}
@@ -181,6 +196,7 @@ function ItemTable(props: { label: string; items: unknown[]; schema: JsonSchema 
 /** A map: a table of its keys and values. */
 function MapTable(props: { label: string; value: Record<string, unknown>; schema: JsonSchema }) {
   const inner = plainOf(props.schema['additionalProperties'] as JsonSchema | undefined);
+  const keyed = plainOf(props.schema['propertyNames'] as JsonSchema | undefined)['person'] === true;
   const entries = Object.entries(props.value);
   if (entries.length === 0) return <p className="muted small">empty</p>;
   return (
@@ -189,10 +205,12 @@ function MapTable(props: { label: string; value: Record<string, unknown>; schema
         <tbody>
           {entries.map(([k, v]) => (
             <tr key={k}>
-              <th scope="row">{k}</th>
+              <th scope="row">{keyed ? <PersonName value={k} /> : k}</th>
               <td>
-                {isObject(v) || Array.isArray(v) ? (
+                {isObject(v) || (Array.isArray(v) && !isPerson(inner)) ? (
                   <Value name={k} value={v} schema={inner} path="" nested />
+                ) : isPerson(inner) ? (
+                  <PersonName value={v} />
                 ) : (
                   text(v)
                 )}
@@ -243,6 +261,10 @@ function Value(props: {
       <ItemTable label={label} items={value} schema={items} />
     ) : value.length === 0 ? (
       <p className="muted small">empty</p>
+    ) : isPerson(items) ? (
+      <p>
+        <PersonName value={value} />
+      </p>
     ) : (
       <p>{value.map(text).join(', ')}</p>
     );
@@ -286,7 +308,9 @@ function Value(props: {
   return (
     <div className="state-line">
       <span className="state-label">{label}</span>{' '}
-      <span className="state-value">{text(value)}</span>
+      <span className="state-value">
+        {isPerson(schema) ? <PersonName value={value} /> : text(value)}
+      </span>
       {fresh === undefined ? null : <span className="freshness small"> {fresh}</span>}
     </div>
   );

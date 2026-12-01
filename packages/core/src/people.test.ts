@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { People, PEOPLE_DOC, type Rename } from './people.ts';
+import { latestOf, People, PEOPLE_DOC, peopleOf, type Rename } from './people.ts';
 
 /** A store in memory: its documents, and how many writes it took. */
 function memory(docs: Record<string, unknown> = {}) {
@@ -122,5 +122,21 @@ describe('a people directory (D167)', () => {
     expect(people.list().map((p) => p.id)).toEqual(['1003', '1002']);
     expect(people.person('alice')).toBeUndefined();
     expect((store.docs[PEOPLE_DOC] as { id: string }[]).map((p) => p.id)).toEqual(['1002', '1003']);
+  });
+});
+
+describe('the graph’s people (D206)', () => {
+  it('takes, of several directories, the person each saw last', () => {
+    const bot = new People();
+    const user = new People();
+    bot.see({ senderId: '1001', senderUsername: 'alice', senderName: 'Alice', time: 5 });
+    user.see({ senderId: '1001', senderUsername: 'alice_b', time: 9 });
+    user.see({ senderId: '1002', senderName: 'Bob', senderBot: false, time: 3 });
+    const people = peopleOf(() => [bot, user, {}]);
+    expect(people.person('1001')).toEqual({ id: '1001', username: 'alice_b', seen: 9 });
+    expect(people.person('alice')?.id).toBe('1001');
+    expect(people.person('1002')?.name).toBe('Bob');
+    expect(people.person('1003')).toBeUndefined();
+    expect(latestOf([])).toBeUndefined();
   });
 });

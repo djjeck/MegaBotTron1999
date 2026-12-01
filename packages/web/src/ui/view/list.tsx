@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import type { Format } from '#src/ui/api.ts';
 import { at, words } from '#src/ui/graph/widget-text.ts';
+import { peopleSearchText } from '#src/ui/people.tsx';
 import type { Col } from './cells.tsx';
 import { formatted, sortKey } from './cells.tsx';
 
@@ -51,11 +52,12 @@ export function useList(rows: readonly unknown[], spec: ListSpec, cols: readonly
     const paths =
       spec.search === true ? cols.map((c) => c.path).filter((p) => p !== '') : spec.search;
     return capped.filter((row) =>
-      paths.some((p) =>
-        formatted(at(row, p), formats.get(p) ?? 'text')
-          .toLowerCase()
-          .includes(q)
-      )
+      paths.some((p) => {
+        const f = formats.get(p) ?? 'text';
+        // A person is found by their username, their name or their id (D206).
+        const text = f === 'person' ? peopleSearchText(at(row, p)) : formatted(at(row, p), f);
+        return text.toLowerCase().includes(q);
+      })
     );
   })();
   const sorted =

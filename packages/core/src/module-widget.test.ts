@@ -27,6 +27,8 @@ import {
 
 const WIDGETS = {
   card: { bundle: 'widgets/card.js', api: '1' },
+  // Widget API 2 (D206) adds `people`: both are drawn.
+  next: { bundle: 'widgets/card.js', api: '2' },
   old: { bundle: 'widgets/old.js', api: '0' },
   gone: { bundle: 'widgets/gone.js', api: '1' },
 };
@@ -63,8 +65,10 @@ describe('a module’s widgets in its module.json (D200)', () => {
     expect(r.failures).toEqual([]);
     const w = r.modules[0]?.widgets ?? {};
     expect(w['card']).toEqual({ file: fs.realpathSync(path.join(dir, 'widgets/card.js')) });
+    expect(w['next']).toEqual(w['card']);
+    expect(WIDGET_API).toBe('2');
     expect(w['old']).toEqual({
-      error: `it targets widget API 0, and this shell offers ${WIDGET_API}: rebuild it against this shell's WidgetProps`,
+      error: `it targets widget API 0, and this shell offers 1 and 2: rebuild it against this shell's WidgetProps`,
     });
     expect(w['gone']).toEqual({ error: 'its bundle widgets/gone.js is not in the module' });
     expect(moduleWidgets(dir, undefined)).toEqual({});
@@ -145,7 +149,7 @@ describe('a module’s widgets served (D200)', () => {
     const get = (p: string) => fetch(`http://127.0.0.1:${port}${p}`);
     const view = (await (await get('/graph/view')).json()) as { widgets: unknown };
     expect(view.widgets).toEqual({
-      api: '1',
+      api: '2',
       widgets: {
         'shop/card': { version: '1.2.3', hash: sha(BUNDLE) },
         'shop/old': { version: '1.2.3', error: 'it targets widget API 0' },
@@ -187,7 +191,7 @@ describe('a module’s widgets served (D200)', () => {
 
   it('offers none without a core that keeps them', () => {
     const core = new Core({ clock: new VirtualClock() });
-    expect(core.controls.widgetCatalog()).toEqual({ api: '1', widgets: {} });
+    expect(core.controls.widgetCatalog()).toEqual({ api: '2', widgets: {} });
     expect(core.controls.widgetBundle('shop/card')).toBeUndefined();
   });
 });

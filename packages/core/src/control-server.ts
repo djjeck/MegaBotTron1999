@@ -20,6 +20,10 @@
  *   its network list and it does not (`peers`, D96).
  * - `GET /accounts/<id>/people?search=&limit=200`: the people a connector has seen (bot-os.md
  *   D167), most recently first, for the editor's senders: `running` false until it runs.
+ * - `POST /people/resolve {"ids": ["1001", …]}`: the graph's people (bot-os.md D206), for the views
+ *   and the editor to show an id by name: `{ people: { <id>: { id, username?, name?, bot?, seen } } }`,
+ *   each id (or a username) some running connector has seen, as the one that saw it last knows it;
+ *   the others left out. At most `MAX_RESOLVE` ids; 400 for a body that is no list of ids.
  * - `GET /drift`: each parser's counts of what it read and could not read (§4.7).
  * - `GET /events?limit=100&type=core.&hours=24&level=warning`: the event log's latest records,
  *   newest first, those whose type starts with `type` and whose level (bot-os.md D204, `@level`,
@@ -155,6 +159,7 @@ import { type TreeListing } from './module-files.ts';
 import { GitError, type HostControls, type RepoPick } from './module-git.ts';
 import { type ModuleFile, ModuleInUse, type ModuleSource } from './module-store.ts';
 import { ModuleError } from './modules.ts';
+import { MAX_RESOLVE } from './people.ts';
 import { PORT_TYPE_INFO } from './ports.ts';
 import { type SettingsRegistry } from './settings.ts';
 
@@ -183,6 +188,21 @@ function readsOf(body: unknown): { node: string; read: string; input: Record<str
     )
       throw new Error(`reads.${i}.input: fields, each a text`);
     return { node, read, input: fields as Record<string, string> };
+  });
+}
+
+/**
+ * The ids a body asks the graph's people for (bot-os.md D206): `{ ids }`, each a text or a whole
+ * number (an id kept as one), at most `MAX_RESOLVE`; thrown with why for anything else.
+ */
+function idsOf(body: unknown): string[] {
+  const list = (body as { ids?: unknown } | null)?.ids;
+  if (!Array.isArray(list)) throw new Error('ids: a list of ids');
+  if (list.length > MAX_RESOLVE) throw new Error(`ids: at most ${MAX_RESOLVE}`);
+  return list.map((id: unknown, i) => {
+    if (typeof id === 'string' && id !== '') return id;
+    if (Number.isSafeInteger(id)) return String(id);
+    throw new Error(`ids.${i}: an id, a text or a whole number`);
   });
 }
 
@@ -612,6 +632,15 @@ export function controlHandler(
           limit: bounded(url.searchParams.get('limit'), 200, 1000),
         });
         return view === undefined ? reply(404, { error: 'no such connector' }) : reply(200, view);
+      }
+      if (post && route === '/people/resolve') {
+        let ids: string[];
+        try {
+          ids = idsOf(JSON.parse((await bytes(req)).toString('utf8') || 'null'));
+        } catch (e) {
+          return reply(400, { error: e instanceof Error ? e.message : String(e) });
+        }
+        return reply(200, { people: controls.resolvePeople(ids) });
       }
       if (!post && route === '/drift') return reply(200, controls.drift());
       if (!post && !put && route === '/files') return reply(200, controls.allFiles());

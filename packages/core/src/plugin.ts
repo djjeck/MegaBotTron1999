@@ -19,6 +19,7 @@ import { type Login } from './login.ts';
 import { type ManifestInput } from './manifest.ts';
 import { type Level, type NoticeOptions, type NoticesHandle } from './notices.ts';
 import { type OutboxHandle } from './outbox.ts';
+import { type PeopleReader } from './people.ts';
 import { type Render } from './render.ts';
 import { type Scheduler } from './scheduler.ts';
 import { type SettingValue } from './settings.ts';
@@ -44,6 +45,12 @@ export interface PluginContext {
   readonly id: string;
   readonly log: Logger;
   readonly clock: Clock;
+  /**
+   * The graph's people (§4.5, bot-os.md D206), read only: every running connector's directory
+   * merged by id, the latest sighting winning, so that a plugin that keeps people by id (a state,
+   * a table, a view) names them with no chat edge. `person(id)` is undefined for one never seen.
+   */
+  readonly people: PeopleReader;
   /** Its own documents, under `<data>/plugins/<id>/` (§4.2). */
   readonly store: Store;
   /**

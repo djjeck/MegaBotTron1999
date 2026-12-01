@@ -101,9 +101,23 @@ on a header. A column is a path, or `{ path, label?, format?, unit?, tones?, sou
 | `tags`     | a list of texts as chips                                          |
 | `image`    | a picture: a file of the node's (`source: 'files'`) or a media    |
 | `carousel` | a list of pictures, one at a time                                 |
+| `person`   | a person's id, or a list of them, by name (`@alice`, D206)        |
 
 ```ts
 { path: 'verdict', format: 'badge', tones: { accepted: 'success', pending: 'warning', refunded: 'danger', '*': 'neutral' } }
+```
+
+**People by name** (bot-os.md D206): a person is kept by their stable id, and a `person` column
+draws it as `@username`, else their display name, from the graph's people (every running connector's
+directory, the latest sighting winning), the id and the name on hover; an id no connector has seen
+shows as the id, marked `(unknown)`. A table searches a person by their username, their name or
+their id, and sorts by name. A field whose read's schema marks it as a person's id,
+`z.string().meta({ person: true })` (or a list of them), is drawn so with no `format`:
+
+```ts
+members: { help: 'Its members', output: z.array(z.object({ id: z.string().meta({ person: true }), level: z.number() })) }
+// …
+{ show: 'table', from: 'club', read: 'members', columns: ['id', 'level', { path: 'invitedBy', format: 'person' }] }
 ```
 
 A column written in phase 1 as `{ path, show: 'image', from: 'media' }` still reads, as

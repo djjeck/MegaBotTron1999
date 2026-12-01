@@ -120,6 +120,20 @@ describe('a widget in the manifest', () => {
       'widget.path: the read status is not a list or a map'
     );
   });
+
+  it('draws a person’s id, or a list of them, by name, and refuses it on anything else (D206)', () => {
+    const one = (w: Record<string, unknown>) => refused({ widget: { read: 'status', ...w } });
+    const person = (path: string) => ({ path, format: 'person' });
+    expect(one({ show: 'keyValue', fields: [person('name'), person('gold')] })).toBe('');
+    expect(one({ show: 'table', path: 'bag', columns: [person('item')] })).toBe('');
+    expect(one({ show: 'keyValue', fields: [person('loose')] })).toBe('');
+    expect(one({ show: 'keyValue', fields: [person('byName')] })).toContain(
+      'widget.fields.0: byName is not a person’s id, nor a list of them'
+    );
+    expect(one({ show: 'keyValue', fields: [person('bag')] })).toContain(
+      'bag is not a person’s id, nor a list of them'
+    );
+  });
 });
 
 describe('schemaAt', () => {
