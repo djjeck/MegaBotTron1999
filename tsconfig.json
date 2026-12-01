@@ -20,6 +20,12 @@
     "noEmit": true
   },
   "include": ["src", "packages", "scripts", "vitest.config.ts"],
-  // The web UI's React app has its own (DOM, JSX): packages/web/tsconfig.json.
-  "exclude": ["**/node_modules", "packages/web/src/ui", "packages/web/dist"]
+  // The web UI's React app, and its tests' example widget, have their own (DOM, JSX):
+  // packages/web/tsconfig.json.
+  "exclude": [
+    "**/node_modules",
+    "packages/web/src/ui",
+    "packages/web/dist",
+    "packages/web/test/widget-module/widgets"
+  ]
 }

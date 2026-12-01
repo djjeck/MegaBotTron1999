@@ -87,6 +87,7 @@ import { holdUnloaded, type Unloaded } from './held.ts';
 import { type InstanceInfo, InstanceRegistry } from './instance-registry.ts';
 import { type Manifest, parseManifest } from './manifest.ts';
 import { type Media } from './media.ts';
+import { type ModuleWidgetFile } from './module-widget.ts';
 import { levelOf, type Notice, Notices } from './notices.ts';
 import {
   Outbox,
@@ -435,6 +436,8 @@ export class Core {
   readonly changes: Changes;
   /** The view plugins' stylesheets (D175), by plugin id, as their modules loaded them. */
   private readonly viewStyles = new Map<string, ViewStyle>();
+  /** The modules' widgets (D200), by `<module>/<name>`, each with its module's version. */
+  private readonly widgets = new Map<string, ModuleWidgetFile & { version: string }>();
   /** The owner's summary (D92): its contributors, and the core's own counts. */
   private readonly summaries: Summaries;
 
@@ -549,6 +552,7 @@ export class Core {
         const plugin = this.entries.get(id)?.manifest.id;
         return plugin === undefined ? undefined : this.viewStyles.get(plugin);
       },
+      widgets: () => this.widgets,
       backoffs: (id) => this.backoffs(id),
       redact: (text) => this.o.secrets?.redact(text) ?? text,
       sealed: (id) => this.sealedStores.get(id)?.state(),
@@ -610,9 +614,13 @@ export class Core {
     module: string,
     plugins: readonly Plugin[],
     version?: string,
-    styles: Readonly<Record<string, ViewStyle>> = {}
+    styles: Readonly<Record<string, ViewStyle>> = {},
+    widgets: Readonly<Record<string, ModuleWidgetFile>> = {}
   ): void {
     this.register(...plugins);
+    // Its widgets (D200), each its bundle or why it is refused.
+    for (const [name, w] of Object.entries(widgets))
+      this.widgets.set(`${module}/${name}`, { ...w, version: version ?? '0.0.0' });
     // Its view plugins' stylesheets, checked as it loaded (D175).
     for (const [plugin, style] of Object.entries(styles)) this.viewStyles.set(plugin, style);
     for (const p of plugins) {

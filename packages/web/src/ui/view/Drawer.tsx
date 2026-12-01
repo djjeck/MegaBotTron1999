@@ -57,8 +57,8 @@ export function RowDetail(props: {
     <>
       {props.cols.length === 0 ? null : (
         <dl className="detail-fields">
-          {props.cols.map((c) => (
-            <div key={c.path} className="pair">
+          {props.cols.map((c, i) => (
+            <div key={`${i}:${c.path}`} className="pair">
               <dt>{c.label}</dt>
               <dd>
                 <Cell col={c} row={row} node={node} name={props.name} />

@@ -29,6 +29,7 @@ import { type NodeCost } from './costs.ts';
 import { type DriftCounts } from './drift.ts';
 import { type LoginState } from './login.ts';
 import { type Manifest } from './manifest.ts';
+import { type ModuleWidgetFile, WIDGET_API, type WidgetCatalog } from './module-widget.ts';
 import { type CoalescedView, type QueueEntryView } from './outbox.ts';
 import { type PeopleQuery, type Person } from './people.ts';
 import { type ActionCall, type Instance } from './plugin.ts';
@@ -106,6 +107,8 @@ export interface ControlsHost {
   notice?(n: { kind: string; node: string; text: string; level: 'warning' }): void;
   /** A view node's stylesheet (D175), as its module loaded it; none for a node without one. */
   viewStyle?(id: string): ViewStyle | undefined;
+  /** The modules' widgets (D200), by `<module>/<name>`: each its bundle or why it is refused. */
+  widgets?(): ReadonlyMap<string, ModuleWidgetFile & { version: string }>;
   /** Hears each set of nodes changed (D173), propagated along interface edges; the way to stop. */
   changes?(listener: (nodes: ReadonlySet<string>) => void): () => void;
   /** A node's commands the retry-loop guard holds back (bot-os.md D98). */
@@ -615,6 +618,32 @@ export class Controls {
       return { data: fs.readFileSync(f.file), type: f.type };
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * The widgets the modules offer (D200), by `<module>/<name>`: each its module's version, or why
+   * it is refused; and the widget API this shell offers.
+   */
+  widgetCatalog(): WidgetCatalog {
+    const widgets: WidgetCatalog['widgets'] = {};
+    for (const [ref, w] of this.host.widgets?.() ?? [])
+      widgets[ref] = { version: w.version, ...('error' in w ? { error: w.error } : {}) };
+    return { api: WIDGET_API, widgets };
+  }
+
+  /**
+   * A widget's bundle (D200), by `<module>/<name>`: its bytes and its module's version, why it is
+   * refused, or undefined for no such widget.
+   */
+  widgetBundle(ref: string): { data: Uint8Array; version: string } | { error: string } | undefined {
+    const w = this.host.widgets?.().get(ref);
+    if (w === undefined) return undefined;
+    if ('error' in w) return { error: w.error };
+    try {
+      return { data: fs.readFileSync(w.file), version: w.version };
+    } catch (e) {
+      return { error: `its bundle cannot be read: ${(e as Error).message}` };
     }
   }
 

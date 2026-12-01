@@ -240,7 +240,7 @@ describe('a view’s layout (D170, phase 2)', () => {
     const r = viewSectionSchema.safeParse({ show: 'map', from: 'shop', read: 'ads' });
     expect(r.success).toBe(false);
     expect(r.error?.issues[0]?.message).toBe(
-      'expected show to be one of: keyValue, counter, list, table, progress, until, stat, gallery, chart, timeseries, form, tabs, grid, card'
+      'expected show to be one of: keyValue, counter, list, table, progress, until, stat, gallery, chart, timeseries, widget, form, tabs, grid, card'
     );
   });
 

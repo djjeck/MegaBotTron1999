@@ -16,6 +16,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseManifest } from './manifest.ts';
 import { dirUrl, type ResolveTable } from './module-resolve.ts';
+import { type ModuleWidgetFile, moduleWidgets } from './module-widget.ts';
 import {
   discoverModules,
   type ModuleFailure,
@@ -92,6 +93,8 @@ export interface LoadedModule {
   plugins: string[];
   /** Its view plugins' stylesheets (D175), checked, by plugin id; none, none. */
   styles?: Record<string, ViewStyle>;
+  /** Its widgets (D200), by name: each its bundle's file, or why it is refused; none, none. */
+  widgets?: Record<string, ModuleWidgetFile>;
 }
 
 export interface ModulesLoad {
@@ -181,6 +184,7 @@ export async function loadModules(o: LoadModulesOptions): Promise<ModulesLoad> {
         manifest,
         plugins: ids,
         styles,
+        widgets: moduleWidgets(m.dir, manifest.widgets),
       });
       out.plugins.push(...plugins.map((plugin) => ({ module: m.id, plugin })));
     } catch (e) {

@@ -127,8 +127,11 @@ export function fieldsOf(
       ? Object.keys(value)
       : []);
   return named.map((f) => {
-    const path = typeof f === 'string' ? f : f.path;
+    const path = typeof f === 'string' ? f : (f.path ?? '');
     const own = typeof f === 'string' ? undefined : f.label;
+    // A module widget's column of the row itself (D200): named after its widget.
+    if (path === '' && typeof f === 'object')
+      return { path, label: own ?? f.widget?.split('/').at(-1) ?? '' };
     return { path, label: own ?? labelAt(w, reads, join(join(w.path, within), path) ?? path) };
   });
 }

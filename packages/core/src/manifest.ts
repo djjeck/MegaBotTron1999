@@ -21,6 +21,7 @@ import { type MemberSchemas } from './schema-fit.ts';
 import {
   layoutIssues,
   optionsIssues,
+  placementsOf,
   type View,
   viewCounts,
   viewLeaves,
@@ -408,9 +409,17 @@ export const manifestSchema = z
   .superRefine((m, ctx) => {
     const reads = m.interface.state ?? {};
     const actions = m.interface.actions ?? {};
-    if (m.widget !== undefined)
+    if (m.widget !== undefined) {
       for (const i of widgetIssues(m.widget, reads, actions))
         ctx.addIssue({ code: 'custom', path: ['widget', ...i.path], message: i.message });
+      // A module's widget runs in a view's page only (D200), not on a card of the editor.
+      for (const p of placementsOf(m.widget))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['widget', ...p.path, 'widget'],
+          message: 'a module’s widget is drawn in a view only (D200)',
+        });
+    }
     if (m.page !== undefined)
       ctx.addIssue({
         code: 'custom',
@@ -761,6 +770,11 @@ function withViewMembers<
       continue;
     }
     use(leaf.from, `state.${leaf.read}`);
+    // Its module widgets' reads and actions (D200).
+    for (const { placement } of placementsOf(leaf)) {
+      for (const r of placement.reads ?? []) use(leaf.from, `state.${r}`);
+      for (const a of placement.actions ?? []) use(leaf.from, `actions.${a}`);
+    }
     if (leaf.show === 'table' || leaf.show === 'gallery')
       for (const a of [...(leaf.actions ?? []), ...(leaf.detail?.actions ?? [])])
         use(leaf.from, `actions.${a.action}`);

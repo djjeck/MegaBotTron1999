@@ -1,0 +1,3 @@
+# A module widget's bundle (docs/widgets.md) is kept byte for byte, as esbuild writes it (LF), so
+# that a Windows checkout rebuilds it with no diff and `npm run check:widgets` holds everywhere.
+packages/web/test/widget-module/widgets/*.js -text

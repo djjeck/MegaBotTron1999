@@ -232,6 +232,26 @@ The same chart can go to the owner's chat as one picture: a plugin draws it with
 `ctx.render.chart(spec, rows)`, the leaf without its `from` and `read`, its rows given
 (bot-os-api.md §4.13).
 
+### widget: a module's own component
+
+```ts
+{ show: 'widget', from: 'shop', read: 'ads', path: '0', label: 'Latest ad', widget: 'shop/content', reads: ['player'], actions: ['advertise'] }
+```
+
+What no leaf draws, a module draws with a React component of its own, its **widget** (bot-os.md
+D200), declared in its `module.json` and named here `<module>/<name>`. Besides a leaf of its own, a
+widget may draw a table's column, a drawer's field or a gallery's badge, given the row's value at
+its `path` or the row itself, and a gallery's card in the picture's place:
+
+```ts
+{ show: 'table', from: 'shop', read: 'ads', columns: ['item', { widget: 'shop/content', label: 'Ad', actions: ['advertise'] }] }
+{ show: 'gallery', from: 'shop', read: 'ads', card: { widget: 'shop/content' }, caption: 'item' }
+```
+
+`reads` and `actions` are the members of its node it may use, checked as a row action's; `options`
+are given to it as written. It may open a dialog over the page. One that fails says why in its
+place. How a module writes, builds and ships one: [widgets.md](widgets.md).
+
 ## The layouts
 
 ### grid: columns of cards
@@ -289,7 +309,7 @@ input and the node it is bound to:
 view.sections.0.tabs.1.title: its address is tab 0's too (?tab=players): give it another title
 node home: view sections.1.tabs.0.sections.0.columns.2: triggers is not a list of texts (from shop, bound to shop)
 node home: view sections.1.tabs.0.sections.0.key: its rows have no id: a drawer needs a key that tells its rows apart (key)
-expected show to be one of: keyValue, counter, list, table, progress, until, stat, gallery, form, tabs, grid, card
+expected show to be one of: keyValue, counter, list, table, progress, until, stat, gallery, chart, timeseries, widget, form, tabs, grid, card
 ```
 
 ## Its look

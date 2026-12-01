@@ -5,6 +5,7 @@
     "jsx": "react-jsx",
     "types": ["node", "vite/client"]
   },
-  "include": ["src/ui"],
+  // The app, and the example widget of its tests (docs/widgets.md), a module's React too.
+  "include": ["src/ui", "test/widget-module/widgets/src"],
   "exclude": []
 }

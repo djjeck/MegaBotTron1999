@@ -18,6 +18,7 @@
  */
 import { INTERVALS, MARKS, REDUCES } from '@megabottron1999/chart/chart.ts';
 import { z } from 'zod';
+import { WIDGET_REF } from './module-widget.ts';
 
 /**
  * A JSON Schema, as `graph-view.ts` has it; not imported from there, whose imports lead back to the
@@ -80,15 +81,39 @@ const tones = z.record(z.string(), tone);
 /** Where a picture is: a file of the node's own (`files`, D149), or a media (`media`, D155). */
 const source = z.enum(['files', 'media'], { error: 'expected a source: files or media' });
 
+const readName = z.string().regex(/^[a-z][A-Za-z0-9_]*$/u, 'expected a read’s name such as status');
+const actionName = z
+  .string()
+  .regex(/^[a-z][A-Za-z0-9_]*$/u, 'expected an action’s name such as repaint');
+
+/**
+ * A module's widget placed in a view (D200): which one (`<module>/<name>`), the reads and actions
+ * of its node it may ask and run (checked against the bound node, and added to its input's members
+ * as a row action's are), and options given to it as they are written.
+ */
+const placement = {
+  widget: z
+    .string()
+    .regex(WIDGET_REF, 'expected a module’s widget as <module>/<name>, such as shop/content'),
+  reads: z.array(readName).min(1).optional(),
+  actions: z.array(actionName).min(1).optional(),
+  options: z.record(z.string(), z.unknown()).optional(),
+};
+
 /**
  * A column of a table, a field of a drawer or a gallery's badge: its path, a label if not its
- * schema's, and how its value is formatted (`format`). Phase 1's columns said a picture's with
- * `show` and `from` (D157, D163), still read as `format` and `source`.
+ * schema's, and how its value is formatted (`format`), or a module's widget that draws it (D200;
+ * in a view only), its path then optional (the row itself without). Phase 1's columns said a
+ * picture's with `show` and `from` (D157, D163), still read as `format` and `source`.
  */
 const formatted = z
   .strictObject({
-    path,
+    path: path.optional(),
     label: label.optional(),
+    widget: placement.widget.optional(),
+    reads: placement.reads,
+    actions: placement.actions,
+    options: placement.options,
     format: format.optional(),
     /** Phase 1's `format`, for a picture column: read as it. */
     show: z.enum(['image', 'carousel']).optional(),
@@ -99,6 +124,17 @@ const formatted = z
     from: source.optional(),
   })
   .superRefine((c, ctx) => {
+    if (c.widget !== undefined) {
+      for (const k of ['format', 'show', 'unit', 'tones', 'source', 'from'] as const)
+        if (c[k] !== undefined)
+          ctx.addIssue({ code: 'custom', path: [k], message: `a widget draws it: no ${k}` });
+      return;
+    }
+    if (c.path === undefined)
+      ctx.addIssue({ code: 'custom', path: ['path'], message: 'a column names its path' });
+    for (const k of ['reads', 'actions', 'options'] as const)
+      if (c[k] !== undefined)
+        ctx.addIssue({ code: 'custom', path: [k], message: `only a widget takes ${k}` });
     if (c.show !== undefined && c.format !== undefined)
       ctx.addIssue({ code: 'custom', path: ['show'], message: 'say format alone' });
     const f = c.format ?? c.show ?? 'text';
@@ -147,13 +183,11 @@ const rowRef = z.string().regex(ROW_REF, 'expected $row.<path>, as $row.place');
  */
 const rowAction = z.strictObject({
   label,
-  action: z.string().regex(/^[a-z][A-Za-z0-9_]*$/u, 'expected an action’s name such as repaint'),
+  action: actionName,
   input: z.record(z.string(), z.unknown()).optional(),
   current: z.record(z.string(), rowRef).optional(),
   confirm: z.string().min(1).optional(),
 });
-
-const readName = z.string().regex(/^[a-z][A-Za-z0-9_]*$/u, 'expected a read’s name such as status');
 
 /** What every section says: the read, its input, where its value is in the output, its label. */
 const base = {
@@ -373,24 +407,42 @@ function viewLeafKinds<O extends z.ZodRawShape>(opening: O) {
      * `carousel` for a list of them), a caption, badges, the item's actions; searched and paged
      * when it says so, and a drawer per item (`detail`), told apart by `key` (`id` by default).
      */
-    z.strictObject({
-      show: z.literal('gallery'),
-      ...base,
-      from: inputPort,
-      image: z.strictObject({
-        path,
-        source: source.optional(),
-        carousel: z.literal(true).optional(),
+    z
+      .strictObject({
+        show: z.literal('gallery'),
+        ...base,
+        from: inputPort,
+        image: z
+          .strictObject({
+            path,
+            source: source.optional(),
+            carousel: z.literal(true).optional(),
+          })
+          .optional(),
+        /** A module's widget in the picture's place (D200), given the item (or its `path`). */
+        card: z.strictObject({ path: path.optional(), ...placement }).optional(),
+        caption: path.optional(),
+        badges: z.array(column).min(1).optional(),
+        actions: z.array(rowAction).min(1).optional(),
+        search,
+        pageSize,
+        ...opening,
+      })
+      .superRefine((g: { image?: unknown; card?: unknown }, ctx) => {
+        if ((g.image === undefined) === (g.card === undefined))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['image'],
+            message: 'a gallery’s card shows a picture (image) or a widget (card): name one',
+          });
       }),
-      caption: path.optional(),
-      badges: z.array(column).min(1).optional(),
-      actions: z.array(rowAction).min(1).optional(),
-      search,
-      pageSize,
-      ...opening,
-    }),
     chartObject.superRefine(chartRules),
     timeseriesObject.superRefine(chartRules),
+    /**
+     * A module's widget as a section of its own (D200), given its read's value at `path`, its
+     * node's reads and actions it names, and its `options`.
+     */
+    z.strictObject({ show: z.literal('widget'), ...base, from: inputPort, ...placement }),
   ] as const;
 }
 
@@ -436,7 +488,15 @@ const kinds = (names: readonly string[]) => ({
   error: `expected show to be one of: ${names.join(', ')}`,
 });
 const LEAF_KINDS = ['keyValue', 'counter', 'list', 'table', 'progress', 'until'] as const;
-const VIEW_LEAF_KINDS = [...LEAF_KINDS, 'stat', 'gallery', 'chart', 'timeseries', 'form'] as const;
+const VIEW_LEAF_KINDS = [
+  ...LEAF_KINDS,
+  'stat',
+  'gallery',
+  'chart',
+  'timeseries',
+  'widget',
+  'form',
+] as const;
 const LAYOUTS = ['tabs', 'grid', 'card'] as const;
 
 /** One section of a widget or a page, by the way it shows its value. */
@@ -654,8 +714,73 @@ export const tabSlug = (title: string): string =>
 export const formatOf = (f: WidgetField): Format =>
   typeof f === 'string' ? 'text' : (f.format ?? 'text');
 
-/** The path of a field or a column. */
-export const fieldPath = (f: WidgetField): string => (typeof f === 'string' ? f : f.path);
+/** The path of a field or a column; `''` for a widget's column of the row itself (D200). */
+export const fieldPath = (f: WidgetField): string => (typeof f === 'string' ? f : (f.path ?? ''));
+
+/** A module's widget as a view places it (D200): which, its node's members, its options. */
+export interface WidgetPlacement {
+  widget: string;
+  reads?: string[] | undefined;
+  actions?: string[] | undefined;
+  options?: Record<string, unknown> | undefined;
+}
+
+/** A widget placed in a leaf (D200), with its path within the leaf. */
+export interface PlacementAt {
+  placement: WidgetPlacement;
+  path: (string | number)[];
+}
+
+/**
+ * The module widgets a leaf places (D200): itself (`show: 'widget'`), its columns', fields' and
+ * badges' (its drawer's fields among them), and its gallery's card. A drawer's sections are leaves
+ * of their own.
+ */
+export function placementsOf(leaf: ReadLeaf | ViewLeaf): PlacementAt[] {
+  const out: PlacementAt[] = [];
+  const cols = (list: readonly WidgetField[] | undefined, at: (string | number)[]): void =>
+    (list ?? []).forEach((c, i) => {
+      if (typeof c === 'object' && c.widget !== undefined)
+        out.push({ placement: c as WidgetPlacement, path: [...at, i] });
+    });
+  switch (leaf.show) {
+    case 'widget':
+      out.push({ placement: leaf, path: [] });
+      break;
+    case 'keyValue':
+      cols(leaf.fields, ['fields']);
+      break;
+    case 'table':
+      cols(leaf.columns, ['columns']);
+      break;
+    case 'gallery':
+      if (leaf.card !== undefined) out.push({ placement: leaf.card, path: ['card'] });
+      cols(leaf.badges, ['badges']);
+      break;
+  }
+  if ('detail' in leaf && leaf.detail !== undefined) cols(leaf.detail.fields, ['detail', 'fields']);
+  return out;
+}
+
+/** What is wrong with a widget's placement (D200): a read or an action its node has not. */
+function placementIssues(
+  p: WidgetPlacement,
+  reads: Readonly<Record<string, DeclaredRead>>,
+  actions: Readonly<Record<string, DeclaredAction>>
+): WidgetIssue[] {
+  return [
+    ...(p.reads ?? []).flatMap((r, i) =>
+      Object.hasOwn(reads, r)
+        ? []
+        : [{ path: ['reads', i], message: `${r} is not among its reads (interface.state)` }]
+    ),
+    ...(p.actions ?? []).flatMap((a, i) =>
+      Object.hasOwn(actions, a)
+        ? []
+        : [{ path: ['actions', i], message: `${a} is not among its actions (interface.actions)` }]
+    ),
+  ];
+}
 
 /**
  * The schema at a dotted path, through objects' properties, records' values and arrays' items;
@@ -860,11 +985,13 @@ export function widgetIssues(
     case 'gallery': {
       const items = listOf();
       if (items === undefined) break;
-      for (const m of columnIssues(
-        { path: w.image.path, format: w.image.carousel === true ? 'carousel' : 'image' },
-        items
-      ))
-        no(m.message, ['image', ...m.path]);
+      if (w.image !== undefined)
+        for (const m of columnIssues(
+          { path: w.image.path, format: w.image.carousel === true ? 'carousel' : 'image' },
+          items
+        ))
+          no(m.message, ['image', ...m.path]);
+      if (w.card?.path !== undefined) pathsIn(items, [w.card.path], ['card', 'path']);
       if (w.caption !== undefined) pathsIn(items, [w.caption], ['caption']);
       columns(items, w.badges ?? [], ['badges']);
       rowActions(items, w.actions, ['actions']);
@@ -924,6 +1051,9 @@ export function widgetIssues(
       break;
     }
   }
+  // Its module widgets' reads and actions (D200), the node's as a row action's are.
+  for (const { placement, path: at } of placementsOf(w))
+    for (const i of placementIssues(placement, reads, actions)) no(i.message, [...at, ...i.path]);
   return issues;
 }
 
@@ -938,6 +1068,8 @@ function columnIssues(
   where = 'its rows'
 ): WidgetIssue[] {
   const p = fieldPath(c);
+  // A widget's column of the row itself (D200).
+  if (p === '') return [];
   const s = rows === 'open' ? 'open' : schemaAt(rows, p);
   if (s === undefined) return [{ path: [], message: `${where} has no ${p}` }];
   if (s === 'open') return [];

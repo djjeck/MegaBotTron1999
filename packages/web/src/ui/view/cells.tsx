@@ -6,10 +6,18 @@
  * as HTML: an item's name or a caption is a player's.
  */
 import type { ReactNode } from 'react';
-import type { Format, MemberView, Tone, Widget, WidgetField } from '#src/ui/api.ts';
+import type {
+  Format,
+  MemberView,
+  Tone,
+  Widget,
+  WidgetField,
+  WidgetPlacement,
+} from '#src/ui/api.ts';
 import type { CarouselAt } from '#src/ui/graph/TableRow.tsx';
 import { CarouselCell, PictureCell, pictureSrc } from '#src/ui/graph/TableRow.tsx';
 import { at, fieldsOf, relative, timeOf, utc, words } from '#src/ui/graph/widget-text.ts';
+import { ModuleWidget } from './ModuleWidget.tsx';
 
 /** A column as drawn: its path, its label, and how it is formatted. */
 export interface Col {
@@ -19,6 +27,8 @@ export interface Col {
   unit?: string | undefined;
   tones?: Readonly<Record<string, Tone>> | undefined;
   source: 'files' | 'media';
+  /** A module's widget that draws it (D200), in a view; its path `''` for the row itself. */
+  widget?: WidgetPlacement | undefined;
 }
 
 /** The columns as drawn: each its label (its own, else its schema's) and its format. */
@@ -39,6 +49,7 @@ export function colsOf(
       unit: o?.unit,
       tones: o?.tones,
       source: o?.source ?? 'files',
+      ...(o?.widget === undefined ? {} : { widget: o as WidgetPlacement }),
     };
   });
 }
@@ -104,7 +115,8 @@ export function Cell(props: {
   carousels?: Map<string, CarouselAt> | undefined;
 }): ReactNode {
   const { col: c, row, node, name } = props;
-  const v = at(row, c.path);
+  const v = c.path === '' ? row : at(row, c.path);
+  if (c.widget !== undefined) return <ModuleWidget placement={c.widget} value={v} row={row} />;
   switch (c.format) {
     case 'image':
       return node === undefined ? null : (

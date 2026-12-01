@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { moduleWidgetSchema, WIDGET_NAME } from './module-widget.ts';
 import { satisfies, validRange } from './semver.ts';
 
 /** The plugin API this shell offers; a module's `api` must be it. */
@@ -61,6 +62,16 @@ export const moduleManifestSchema = z.strictObject({
           (p) => !p.startsWith('/') && !p.split(/[\\/]/u).includes('..'),
           'a glob inside the module'
         )
+    )
+    .optional(),
+  /**
+   * Its widgets (bot-os.md D200), by name: each its built bundle, an ES module in the module, and
+   * the widget API it was built against; a view places one as `<module id>/<name>`.
+   */
+  widgets: z
+    .record(
+      z.string().regex(WIDGET_NAME, 'lower-case words and dashes, such as content'),
+      moduleWidgetSchema
     )
     .optional(),
 });

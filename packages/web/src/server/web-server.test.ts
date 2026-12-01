@@ -14,8 +14,16 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { IMPORT_MAP } from '#src/widget-runtime.ts';
 import { SESSION_COOKIE } from './auth.ts';
-import { DIST, passwordRefusal, startWebUi, WEB_SECRET, webHandler } from './web-server.ts';
+import {
+  DIST,
+  IMPORT_MAP_HASH,
+  passwordRefusal,
+  startWebUi,
+  WEB_SECRET,
+  webHandler,
+} from './web-server.ts';
 
 const PASSWORD = 'a long enough password';
 
@@ -108,6 +116,11 @@ describe('webHandler', () => {
     const refused = await b.call('/api/status');
     expect(refused.status).toBe(401);
     expect(refused.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    // The page's one inline script, its import map for the module widgets (D200), by its hash.
+    expect(refused.headers.get('content-security-policy')).toContain(
+      `script-src 'self' 'sha256-${crypto.createHash('sha256').update(IMPORT_MAP).digest('base64')}'`
+    );
+    expect(IMPORT_MAP_HASH).toMatch(/^'sha256-[A-Za-z0-9+/]+=*'$/u);
     expect((await b.call('/api/login', { json: { password: 'nope' } })).status).toBe(401);
     expect((await b.call('/api/login', { json: 'not json' })).status).toBe(401);
     expect((await b.call('/api/login', { json: { password: 1 } })).status).toBe(401);

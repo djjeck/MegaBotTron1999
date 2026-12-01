@@ -1,0 +1,188 @@
+/**
+ * A module's widgets (docs/bot-os.md D200): React components a module ships, built into one ES
+ * module each (its **bundle**, checked in beside its sources), which a view places in a table's
+ * column, a gallery's card or a section of its own. The shell provides only the mechanism: the
+ * module declares its widgets in its `module.json` (`widgets: { <name>: { bundle, api } }`), the
+ * core checks each as the module loads and serves its bundle (`GET /widgets/<module>/<name>.js`),
+ * and the web UI imports it into the page, with the shell's own React, and draws it with the
+ * props below (`WidgetProps`), the contract a widget is written against. A widget runs in the page
+ * (D200 supersedes #91's sandboxed frame): the owner trusts their modules' authors as they trust
+ * their plugins (P1).
+ *
+ * This file holds no React: the props' types say what a widget is given without naming React's,
+ * so that the core stays free of it (bot-os-api.md §6) and a module type-checks its widgets against
+ * `@megabottron1999/core`, which it vendors already (§7.5).
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+
+/**
+ * The widget API this shell offers: the version of `WidgetProps`. A widget whose `api` is another
+ * is refused, its place in the view saying why.
+ */
+export const WIDGET_API = '1';
+
+/** A widget's name in its module: lower-case words and dashes, such as `content`. */
+export const WIDGET_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+
+/** A widget as a view names it: `<module>/<name>`, such as `shop/content`. */
+export const WIDGET_REF = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+
+/** A widget as a module's `module.json` declares it: its bundle, and the widget API it targets. */
+export const moduleWidgetSchema = z.strictObject({
+  /** Its built ES module, relative to the module's directory, such as `widgets/content.js`. */
+  bundle: z
+    .string()
+    .refine(
+      (p) => !path.isAbsolute(p) && !p.split(/[\\/]/u).includes('..') && p.endsWith('.js'),
+      'a .js file inside the module'
+    ),
+  /** The widget API it was built against (`WIDGET_API`). */
+  api: z.string().min(1),
+});
+
+/** A widget as its module declares it. */
+export type ModuleWidgetDeclaration = z.output<typeof moduleWidgetSchema>;
+
+/** A widget as its module loaded it: its bundle's file, or why it is refused. */
+export type ModuleWidgetFile = { file: string } | { error: string };
+
+/** A widget as the web UI is told of it (`GET /graph/view`'s `widgets`): its module's version, or why it is refused. */
+export interface WidgetEntry {
+  /** Its module's version, which its bundle's address carries, so that an upgrade loads anew. */
+  version: string;
+  /** Why it is refused: another widget API, its bundle missing. */
+  error?: string;
+}
+
+/** The widgets the instance offers, by `<module>/<name>`, and the widget API it offers. */
+export interface WidgetCatalog {
+  api: string;
+  widgets: Record<string, WidgetEntry>;
+}
+
+/**
+ * A module's widgets, checked as it loads: each its bundle's real file within the module's
+ * directory, or why it is refused (another widget API, its bundle not in the module). A widget
+ * refused does not refuse its module: its place in a view says why.
+ */
+export function moduleWidgets(
+  dir: string,
+  declared: Readonly<Record<string, ModuleWidgetDeclaration>> | undefined,
+  api = WIDGET_API
+): Record<string, ModuleWidgetFile> {
+  const out: Record<string, ModuleWidgetFile> = {};
+  if (declared === undefined) return out;
+  const root = fs.realpathSync(dir);
+  for (const [name, w] of Object.entries(declared)) {
+    if (w.api !== api) {
+      out[name] = {
+        error: `it targets widget API ${w.api}, and this shell offers ${api}: rebuild it against this shell's WidgetProps`,
+      };
+      continue;
+    }
+    let real: string | undefined;
+    try {
+      real = fs.realpathSync(path.join(root, w.bundle));
+    } catch {
+      real = undefined;
+    }
+    out[name] =
+      real !== undefined && real.startsWith(`${root}${path.sep}`) && fs.statSync(real).isFile()
+        ? { file: real }
+        : { error: `its bundle ${w.bundle} is not in the module` };
+  }
+  return out;
+}
+
+/** The theme's tokens a widget may use (bot-os.md D175), each a `--view-<name>` CSS variable. */
+export const WIDGET_TOKENS = [
+  'background',
+  'surface',
+  'text',
+  'muted',
+  'line',
+  'accent',
+  'info',
+  'success',
+  'warning',
+  'danger',
+  'chart-1',
+  'chart-2',
+  'chart-3',
+  'chart-4',
+  'chart-5',
+  'chart-6',
+  'chart-7',
+  'chart-8',
+  'radius',
+  'space',
+  'font',
+] as const;
+
+/** A theme token's name. */
+export type WidgetToken = (typeof WIDGET_TOKENS)[number];
+
+/** Each theme token as a CSS value, `var(--view-<name>)`, for a style: light or dark as the page is. */
+export type WidgetTokens = Readonly<Record<WidgetToken, string>>;
+
+/** How the shell's dialog shows a widget's content. */
+export interface WidgetDialogOptions {
+  /** Its title, in its header beside the close button; none, an untitled dialog. */
+  title?: string;
+  /** Wider than the default, for a form beside a picture. */
+  wide?: boolean;
+}
+
+/**
+ * What a widget is given (widget API `"1"`): its value, the node it reads and acts on, the shell's
+ * dialog and the theme's tokens. A widget is a React function component of these props, its
+ * bundle's default export.
+ */
+export interface WidgetProps<V = unknown, O = Readonly<Record<string, unknown>>> {
+  /** The widget API the shell offers: `"1"`. */
+  api: typeof WIDGET_API;
+  /**
+   * Its bound value: a section's, its read's value at its `path`; a column's, the row's value at
+   * its `path` (the row itself without one); a gallery card's, the row's at its `path` (the row
+   * itself without one).
+   */
+  value: V;
+  /** The row it is drawn for, in a table, a drawer or a gallery; undefined in a section. */
+  row: unknown;
+  /** Its placement's `options`, as the view writes them; `{}` without. */
+  options: O;
+  /** The node it reads and acts on: the one bound to its leaf's input (`from`). */
+  node: string;
+  /**
+   * One more each time its node changes as the view hears it (D173), its page shows again, the
+   * safety refresh comes, or an action ran on its node: a widget that reads (`read`) asks again
+   * when it changes (`useEffect(…, [props.revision])`). Its `value` is read again by the view.
+   */
+  revision: number;
+  /**
+   * Asks one of the node's reads, one its placement names (`reads`), as a view asks it (`POST
+   * /reads`, its input's fields as a query gives them); rejects with why, or for a read not named.
+   */
+  read<T = unknown>(read: string, input?: Readonly<Record<string, unknown>>): Promise<T>;
+  /**
+   * Runs one of the node's actions, one its placement names (`actions`), as a row's button does;
+   * its output, or a rejection with why. The view's leaves of that node are read again after it,
+   * and `revision` moves on.
+   */
+  act<T = unknown>(action: string, input?: Readonly<Record<string, unknown>>): Promise<T>;
+  /**
+   * Opens the shell's dialog over the page, its content what `render` draws (a React element),
+   * `close` closing it; returns the same `close`. It stays open while the widget's row changes or
+   * goes, and closes with its button, Escape, or `close`.
+   */
+  openDialog(render: (close: () => void) => unknown, options?: WidgetDialogOptions): () => void;
+  /** The view's theme tokens, as CSS values (`tokens.accent` is `var(--view-accent)`). */
+  tokens: WidgetTokens;
+}
+
+/** A widget: a React function component of `WidgetProps`, its bundle's default export. */
+export type WidgetComponent<V = unknown, O = Readonly<Record<string, unknown>>> = (
+  props: WidgetProps<V, O>
+) => unknown;

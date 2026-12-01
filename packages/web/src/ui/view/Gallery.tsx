@@ -1,6 +1,6 @@
 /**
  * A gallery (docs/bot-os.md D170): a list's items as cards, each its picture (or its pictures, one
- * at a time), its caption, its badges and its actions; searched and paged when it says so; and,
+ * at a time; or a module's widget in its place, `card`, D200), its caption, its badges and its actions; searched and paged when it says so; and,
  * with a `detail`, a card opens its drawer, which the page keeps in its address (`?row=`).
  */
 import { useRef } from 'react';
@@ -13,6 +13,7 @@ import { Cell, pictures } from './cells.tsx';
 import type { Opening } from './DataTable.tsx';
 import { Drawer, RowDetail } from './Drawer.tsx';
 import { keyOf, Pager, rowKeys, SearchBox, useList } from './list.tsx';
+import { ModuleWidget } from './ModuleWidget.tsx';
 
 type GalleryLeaf = ViewLeaf & { show: 'gallery' };
 
@@ -37,7 +38,7 @@ export function Gallery(props: {
       : [{ path: leaf.caption, label: 'caption', format: 'text', source: 'files' }];
   const list = useList(props.rows, leaf, [...captionCol, ...props.badges]);
   const carousels = useRef(new Map<string, CarouselAt>()).current;
-  const source = leaf.image.source ?? 'files';
+  const source = leaf.image?.source ?? 'files';
   const nameOf = (row: unknown, i: number): string =>
     leaf.caption === undefined ? `item ${i + 1}` : words(at(row, leaf.caption));
   const detail = leaf.detail;
@@ -68,17 +69,23 @@ export function Gallery(props: {
                 className="gallery-item"
                 aria-label={name}
               >
-                <div className="gallery-picture">
-                  {leaf.image.carousel === true ? (
+                <div className={leaf.card === undefined ? 'gallery-picture' : 'gallery-widget'}>
+                  {leaf.card !== undefined ? (
+                    <ModuleWidget
+                      placement={leaf.card}
+                      value={leaf.card.path === undefined ? row : at(row, leaf.card.path)}
+                      row={row}
+                    />
+                  ) : leaf.image?.carousel === true ? (
                     <CarouselCell
-                      srcs={pictures(node, source, at(row, leaf.image.path))}
+                      srcs={pictures(node, source, at(row, leaf.image?.path))}
                       alt={`Pictures of ${name}`}
                       memory={carousels}
                       memoryKey={`${key}`}
                     />
                   ) : (
                     <PictureCell
-                      src={pictureSrc(node, source, at(row, leaf.image.path))}
+                      src={pictureSrc(node, source, at(row, leaf.image?.path))}
                       alt={`Picture of ${name}`}
                     />
                   )}

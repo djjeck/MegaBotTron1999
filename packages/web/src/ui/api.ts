@@ -63,7 +63,12 @@ import type {
   ViewSection,
   ViewSelector,
   Widget,
+  WidgetCatalog,
+  WidgetDialogOptions,
   WidgetField,
+  WidgetPlacement,
+  WidgetProps,
+  WidgetTokens,
 } from '@megabottron1999/core';
 
 export type {
@@ -126,7 +131,12 @@ export type {
   ViewSection,
   ViewSelector,
   Widget,
+  WidgetCatalog,
+  WidgetDialogOptions,
   WidgetField,
+  WidgetPlacement,
+  WidgetProps,
+  WidgetTokens,
 };
 
 /** What the graph view draws, as `GET /graph/view` gives it; null before the load. */
@@ -134,6 +144,8 @@ export interface GraphViewData {
   graph: Graph;
   portTypes: Record<PortType, PortTypeInfo>;
   nodes: NodeView[];
+  /** The modules' widgets (D200), and the widget API; absent from an older instance. */
+  widgets?: WidgetCatalog;
 }
 
 /** The instance's health, as `GET /instance` gives it. */

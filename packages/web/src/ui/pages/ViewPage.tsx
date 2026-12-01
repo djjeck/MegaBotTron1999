@@ -42,7 +42,14 @@ import type { Opening } from '#src/ui/view/DataTable.tsx';
 import { Gallery } from '#src/ui/view/Gallery.tsx';
 import { ActionForm, SettingsForm, StatTile } from '#src/ui/view/Leaves.tsx';
 import { keyOf } from '#src/ui/view/list.tsx';
-import { readAll, useLive } from '#src/ui/view/live.ts';
+import { queryFields, readAll, useLive } from '#src/ui/view/live.ts';
+import type { WidgetPage } from '#src/ui/view/ModuleWidget.tsx';
+import {
+  ModuleWidget,
+  useWidgetDialogs,
+  WidgetContext,
+  WidgetDialogs,
+} from '#src/ui/view/ModuleWidget.tsx';
 import { themeStyle } from '#src/ui/view/theme.ts';
 
 /** A chart and a time series (D174), drawn by Plot: a chunk of its own, loaded only to draw one. */
@@ -56,12 +63,6 @@ interface Ask {
 }
 
 const keyOfAsk = (a: Ask): string => `${a.node}\n${a.read}${query(a.input)}`;
-
-/** An input's fields as a query gives them: a text as it is, anything else as JSON (`query`). */
-const fieldsOf = (input: Record<string, unknown>): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])
-  );
 
 /** Each read's answer, or why not, by its key. */
 type Answers = Record<string, { value: unknown } | { error: string }>;
@@ -145,6 +146,8 @@ interface Context {
   refresh: (node: string) => void;
   loggedOut: () => void;
   now: number;
+  /** What its module widgets are given (D200). */
+  widgets: WidgetPage;
 }
 
 /** The value of a read the page asked, or why not: undefined while it is asked. */
@@ -217,6 +220,16 @@ export function ViewPage(props: PageProps) {
   const bound = node?.served?.bound ?? {};
   const [address, setAddress] = useState<Address>(() => addressOf(window.location.search));
   const [answers, setAnswers] = useState<Answers>({});
+  // Each node's revision (D200): one more each time the page hears it change, for its widgets.
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const bump = useCallback((nodes: Iterable<string>) => {
+    setRevisions((was) => {
+      const next = { ...was };
+      for (const n of nodes) next[n] = (next[n] ?? 0) + 1;
+      return next;
+    });
+  }, []);
+  const dialogs = useWidgetDialogs();
   const now = useNow(true, 30_000);
 
   const set = useCallback((change: Partial<Address>) => {
@@ -254,7 +267,7 @@ export function ViewPage(props: PageProps) {
       if (sent.length === 0) return Promise.resolve();
       for (const a of sent) flying.set(keyOfAsk(a), { again: false, ask: a });
       // One batch (`POST /reads`, D173), each input's fields as a query gives them.
-      return readAll(sent.map((a) => ({ node: a.node, read: a.read, input: fieldsOf(a.input) })))
+      return readAll(sent.map((a) => ({ node: a.node, read: a.read, input: queryFields(a.input) })))
         .then(
           (answers) =>
             sent.map((a, i) => [keyOfAsk(a), answers[i] ?? { error: 'no answer' }] as const),
@@ -287,23 +300,33 @@ export function ViewPage(props: PageProps) {
   }, [keys]);
   // The changes of the nodes it shows (D173): the reads on screen of those that changed, asked
   // again; all of them when the tab shows again and at the safety refresh.
-  useLive(
-    Object.values(bound),
-    (changed) =>
-      void ask(
-        current.current.filter((a) => changed === undefined || changed.has(a.node)),
-        true
-      )
-  );
+  useLive(Object.values(bound), (changed) => {
+    bump(changed ?? Object.values(bound));
+    void ask(
+      current.current.filter((a) => changed === undefined || changed.has(a.node)),
+      true
+    );
+  });
   // After an action ran on a node: the reads of that node asked again at once.
   const refresh = useCallback(
     (of: string) => {
+      bump([of]);
       void ask(
         current.current.filter((a) => a.node === of),
         true
       );
     },
-    [ask]
+    [ask, bump]
+  );
+  const widgets = useMemo<WidgetPage>(
+    () => ({
+      catalog: view.data?.widgets,
+      revisions,
+      refresh,
+      loggedOut: props.loggedOut,
+      openDialog: dialogs.open,
+    }),
+    [view.data?.widgets, revisions, refresh, props.loggedOut, dialogs.open]
   );
 
   const home = <a href="../../#/graph">← Graph</a>;
@@ -332,6 +355,7 @@ export function ViewPage(props: PageProps) {
     refresh,
     loggedOut: props.loggedOut,
     now,
+    widgets,
   };
   return (
     <div className="view-page" style={themeStyle(page.theme)}>
@@ -374,6 +398,7 @@ export function ViewPage(props: PageProps) {
         ) : (
           <Sections sections={page.sections} c={c} />
         )}
+        <WidgetDialogs dialogs={dialogs.dialogs} />
       </div>
     </div>
   );
@@ -468,7 +493,14 @@ function Leaf(props: { leaf: ViewLeaf; c: Context; row?: unknown; titled?: boole
       {leaf.show === 'stat' || (props.titled === true && leaf.label === undefined) ? null : (
         <h3>{label}</h3>
       )}
-      {body}
+      {node === undefined ? (
+        body
+      ) : (
+        // Its module widgets read and act on its node (D200).
+        <WidgetContext.Provider value={{ ...c.widgets, node: node.id }}>
+          {body}
+        </WidgetContext.Provider>
+      )}
     </section>
   );
   if (node === undefined)
@@ -544,6 +576,8 @@ function Leaf(props: { leaf: ViewLeaf; c: Context; row?: unknown; titled?: boole
       <StatTile leaf={leaf} label={label} value={value} output={answer.value} />,
       ' stat-card'
     );
+  if (leaf.show === 'widget')
+    return card(<ModuleWidget placement={leaf} value={value} />, ' widget-card');
   if (leaf.show === 'chart' || leaf.show === 'timeseries')
     return card(
       <Suspense fallback={<p className="muted loading">Loading the chart…</p>}>

@@ -1,0 +1,10 @@
+{
+  "id": "example-widgets",
+  "version": "0.1.0",
+  "api": "1",
+  "provides": "@example/widgets",
+  "description": "A made-up module whose widget the web UI's tests draw (docs/widgets.md)",
+  "widgets": {
+    "card": { "bundle": "widgets/card.js", "api": "1" }
+  }
+}

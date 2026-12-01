@@ -27,6 +27,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { IMPORT_MAP } from '#src/widget-runtime.ts';
 import {
   LoginLimiter,
   MIN_PASSWORD,
@@ -73,9 +74,15 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+/**
+ * The page's one inline script, its import map (docs/bot-os.md D200, `widget-runtime.ts`), allowed by
+ * its hash: a module's widget imports the page's React through it.
+ */
+export const IMPORT_MAP_HASH = `'sha256-${crypto.createHash('sha256').update(IMPORT_MAP).digest('base64')}'`;
+
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy':
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+    `default-src 'self'; script-src 'self' ${IMPORT_MAP_HASH}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; ` +
     "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',

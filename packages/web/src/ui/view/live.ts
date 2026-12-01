@@ -28,6 +28,12 @@ export interface ReadAsk {
 /** An answer of `POST /reads`: the read's output, or why not. */
 export type ReadAnswer = { value: unknown } | { error: string };
 
+/** An input's fields as a query gives them: a text as it is, anything else as JSON (`query`). */
+export const queryFields = (input: Readonly<Record<string, unknown>>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])
+  );
+
 /** Several reads at once (`POST /reads`), their answers in order. */
 export async function readAll(reads: readonly ReadAsk[]): Promise<ReadAnswer[]> {
   if (reads.length === 0) return [];

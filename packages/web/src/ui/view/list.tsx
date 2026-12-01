@@ -47,7 +47,9 @@ export function useList(rows: readonly unknown[], spec: ListSpec, cols: readonly
   const searched = (() => {
     const q = query.trim().toLowerCase();
     if (spec.search === undefined || q === '') return capped;
-    const paths = spec.search === true ? cols.map((c) => c.path) : spec.search;
+    // A widget's column of the row itself (D200) has no text of its own to search.
+    const paths =
+      spec.search === true ? cols.map((c) => c.path).filter((p) => p !== '') : spec.search;
     return capped.filter((row) =>
       paths.some((p) =>
         formatted(at(row, p), formats.get(p) ?? 'text')

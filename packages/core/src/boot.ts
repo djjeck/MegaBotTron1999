@@ -112,8 +112,13 @@ export async function bootstrap(o: BootstrapOptions): Promise<Bootstrapped> {
           m.id,
           modules.plugins.filter((p) => p.module === m.id).map((p) => p.plugin),
           m.version,
-          m.styles
+          m.styles,
+          m.widgets
         );
+        // A widget refused leaves its module loaded (D200): its place in a view says why too.
+        for (const [name, w] of Object.entries(m.widgets ?? {}))
+          if ('error' in w)
+            print(`megabottron1999: module ${m.id}: widget ${name} refused: ${w.error}`);
       }
       failures.push(
         ...modules.failures.map((f) => ({

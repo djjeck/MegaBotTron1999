@@ -350,30 +350,33 @@ the kind of section and nothing else; `format` says how a value is drawn.
 - **Layouts:** `tabs` (`{ title, count?, sections }` each; the open one in the address, `?tab=`, its
   title's slug; one level of tabs, no two of one slug; only the open tab's reads are asked), `grid`
   (`columns`, 1 to 6, one on a phone) and `card` (`title`, a box of sections).
-- **Leaves:** a page's six kinds; `stat`, one value large (`format`, `unit`, `of`, `tone`, `tones`;
-  a list or a map, how many it holds); `gallery`, a list's items as cards
-  (`image: { path, source?, carousel? }`, `caption`, `badges`, `actions`, `search`, `pageSize`);
-  `form`, several fields sent at once: an action's input (`action`, `input`, `fields`, `current` a
-  read that presets them, `submit`, `confirm`) or the node's live settings (`settings`, their keys);
-  `chart` and `timeseries` (D174), a list's items drawn by Observable Plot: points by `x` (a
-  category or a number; a time series' a time, gathered by `interval`, `minute` to `month`, in
-  `timeZone`, UTC by default), `mark` (`bar`, `line`, `area`, `dot`), `y` (a measure or up to 8,
-  each a series; a measure a path, summed, or `{ path?, reduce?, label?, format?, unit? }`, `reduce`
-  `sum`, `count`, `mean`, `min` or `max`, no path counting the rows), `series` (a row's value naming
-  its series, renamed by `seriesLabels`), `stack`, `value` (a second measure, in each point's
-  tooltip) and `height`; its colours the view's `--view-chart-<n>` (D175), its tooltip's box the
-  card's surface, Plot loaded only on a view with a chart (a chunk of its own). The check refuses an
-  `x`, a measure or a `series` its rows have not, a measure that is no number, a time series' `x`
-  that is no time. Every leaf says what it says when empty (`empty`, else `Nothing yet`), says it is
-  loading while its read is asked, and, when its read fails, says so in its own card, naming its
-  input and its read.
+- **Leaves:** a page's six kinds; `widget`, a module's own React component (D200, below); `stat`,
+  one value large (`format`, `unit`, `of`, `tone`, `tones`; a list or a map, how many it holds);
+  `gallery`, a list's items as cards (`image: { path, source?, carousel? }`, or a module's widget in
+  the picture's place, `card: { widget, path?, reads?, actions?, options? }`; `caption`, `badges`,
+  `actions`, `search`, `pageSize`); `form`, several fields sent at once: an action's input
+  (`action`, `input`, `fields`, `current` a read that presets them, `submit`, `confirm`) or the
+  node's live settings (`settings`, their keys); `chart` and `timeseries` (D174), a list's items
+  drawn by Observable Plot: points by `x` (a category or a number; a time series' a time, gathered
+  by `interval`, `minute` to `month`, in `timeZone`, UTC by default), `mark` (`bar`, `line`, `area`,
+  `dot`), `y` (a measure or up to 8, each a series; a measure a path, summed, or
+  `{ path?, reduce?, label?, format?, unit? }`, `reduce` `sum`, `count`, `mean`, `min` or `max`, no
+  path counting the rows), `series` (a row's value naming its series, renamed by `seriesLabels`),
+  `stack`, `value` (a second measure, in each point's tooltip) and `height`; its colours the view's
+  `--view-chart-<n>` (D175), its tooltip's box the card's surface, Plot loaded only on a view with a
+  chart (a chunk of its own). The check refuses an `x`, a measure or a `series` its rows have not, a
+  measure that is no number, a time series' `x` that is no time. Every leaf says what it says when
+  empty (`empty`, else `Nothing yet`), says it is loading while its read is asked, and, when its
+  read fails, says so in its own card, naming its input and its read.
 - **A table** may be searched (`search: true`, every column, or the paths named), sorted
   (`sort: true`, by its headers; `defaultSort: { path, direction }`) and paged (`pageSize`); it
   scrolls sideways in its card. **A column** (and a drawer's field, a gallery's badge) is a path or
-  `{ path, label?, format?, unit?, tones?, source? }`, `format` one of `text`, `number`, `percent`,
-  `datetime`, `relative`, `badge` (coloured by `tones`, `'*'` any other value: `neutral`, `info`,
-  `success`, `warning`, `danger`), `tags`, `image`, `carousel`; phase 1's `{ show, from }` of a
-  picture column is still read, as `{ format, source }`.
+  `{ path, label?, format?, unit?, tones?, source? }`, or a module's widget that draws it,
+  `{ path?, label?, widget, reads?, actions?, options? }` (D200; the row itself without a path,
+  neither sorted nor searched), `format` one of `text`, `number`, `percent`, `datetime`, `relative`,
+  `badge` (coloured by `tones`, `'*'` any other value: `neutral`, `info`, `success`, `warning`,
+  `danger`), `tags`, `image`, `carousel`; phase 1's `{ show, from }` of a picture column is still
+  read, as `{ format, source }`.
 - **A drawer** (`detail: { title?, fields?, actions?, sections? }`, on a table or a gallery): a row
   opens it at the side of the page, the whole screen on a phone; its key (`key`, a path of the rows,
   `id` by default) is in the address, `?row=`, so that a link opens it. Its `sections` are leaves
@@ -408,6 +411,23 @@ the kind of section and nothing else; `format` says how a value is drawn.
   WebP of the module's beside it. At most 64 KiB. The page links it from the instance
   (`GET /views/<node>/style.css`, §4.11), never inline, the CSP as it was. A confirm is the
   browser's own, no element of the page, so no stylesheet reaches it.
+- **A module's widgets** (bot-os.md D200; how to write, build and ship one:
+  [widgets.md](widgets.md)): React components a module ships, each built into an ES module (its
+  bundle) that its `module.json` declares (§7.1), which a view places as `<module>/<name>`: a leaf
+  of its own
+  (`{ show: 'widget', from, read, input?, path?, label?, widget, reads?, actions?, options? }`, its
+  value its read's at `path`), a column (a drawer's field, a gallery's badge) or a gallery's `card`
+  (the row's value at its `path`, or the row). `reads` and `actions` name the members of its node it
+  may use: checked against the bound node and added to the input's members, as a row action's. The
+  page imports its bundle from the instance (`GET /widgets/<module>/<name>.js?v=<version>`, §4.11)
+  and draws it with `WidgetProps` (`module-widget.ts`, widget API `"1"`): `value`, `row`, `options`,
+  `node`, `revision` (one more each time the view hears its node change, D173), `read` and `act`
+  (its node's reads and actions its placement names, as the view's own reads and a row's buttons; an
+  action asks the node's leaves again), `openDialog` (the page's modal `<dialog>`, in the view's
+  body) and `tokens` (`var(--view-<name>)`). It runs in the page, with the page's React: its
+  `react`, `react/jsx-runtime` and `react-dom` imports are the app's, through the page's import map
+  (`packages/web/src/widget-runtime.ts`). One unknown, refused, not loaded or failing shows why in
+  its place, the page going on. A module's widget is never drawn on a node's card.
 
 **Chat commands (P11).** A command of `interface.commands` has its `help` (the owner's words: the
 owner's menu, the UI, the agents), its `args`, its `aliases` (other names it answers to, in no menu;
@@ -2382,10 +2402,14 @@ read in `GET /status`, and raises an `async-read` notice, a `warning`, once per 
 input's fields texts as a query's; `{ answers }` in order, each `{ value }` or `{ error }`, each
 counted in its node's cost; bot-os.md D173); `GET /views/<id>/style.css` and
 `GET /views/<id>/files/<path>` (a view's stylesheet as its module shipped it, scoped to its body,
-and a picture it points at, D175; 404 for none); `GET /changes?nodes=<id>,…` (server-sent events,
-D173: a `changed` event, `{ "nodes": [...] }`, each time some of those nodes change, coalesced over
-half a second and propagated along interface edges, every node without `nodes`; a comment every 25 s
-keeps it open); `GET /plugins/<id>/queue` (what waits in a connector's queue, D73:
+and a picture it points at, D175; 404 for none); `GET /widgets/<module>/<name>.js?v=<version>` (a
+module's widget's bundle, bot-os.md D200, an ES module, kept by the browser for good when `v` is its
+module's version, never otherwise; 404 for none, 409 with why for one refused; `GET /graph/view`
+lists them, `widgets: { api, widgets: { "<module>/<name>": { version, error? } } }`);
+`GET /changes?nodes=<id>,…` (server-sent events, D173: a `changed` event, `{ "nodes": [...] }`, each
+time some of those nodes change, coalesced over half a second and propagated along interface edges,
+every node without `nodes`; a comment every 25 s keeps it open); `GET /plugins/<id>/queue` (what
+waits in a connector's queue, D73:
 `{ account, entries: [{ chat, text, command, queuedAt, waitingUntil, intervalS, nodes }], coalesced }`,
 each node with its `origin` and its `cancel`, `{ on?, when?, test?, deadline? }`, and `coalesced`
 the sends merged since the start, `{ count, pairs: [{ nodes: [a, b], count }] }`; 404 for a node
@@ -3879,6 +3903,9 @@ its bytes is for later.
 - The web UI's React app (`packages/web/src/ui/`, D43) reaches the instance through the control API
   only, and imports the core's types alone (`import type`; ESLint refuses a value import of the
   shell there, but of the charts' package), so its bundle holds none of the core's code and no game.
+  A module's widget (bot-os.md D200) types its props from the core (`import type { WidgetProps }`,
+  which names no React type) and shares the page's React through its import map; it imports nothing
+  else of the shell.
 - Nothing in this repository names a game other than the made-up ones of its tests, a person, a
   chat, or a host (CLAUDE.md).
 
@@ -3908,19 +3935,22 @@ A module is a directory, `/data/modules/<id>/`, holding its `module.json` and it
 }
 ```
 
-| Field         | Meaning                                                                                                                                                                            |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | Lower-case words and dashes; the name of its directory, which must match                                                                                                           |
-| `version`     | `MAJOR.MINOR.PATCH`, with an optional pre-release                                                                                                                                  |
-| `api`         | The plugin API it targets: the shell's (`PLUGIN_API`, today `"1"`) exactly, or it is refused                                                                                       |
-| `provides`    | Its import name, an npm package name: `<provides>/<path>` is `<its directory>/src/<path>`, and `<provides>` alone `src/index.ts`, as a package's `exports` maps `./*` to `./src/*` |
-| `imports`     | Optional: the modules it imports, by the name each provides, each with a version range (`1.2.3`, `^`, `~`, `>=`, `<`, `*`, spaces for all, `\|\|` for either)                      |
-| `plugins`     | Optional: its plugin entry files, relative to its directory; a module without any is a library for others                                                                          |
-| `description` | Optional: one line, for the owner                                                                                                                                                  |
-| `files`       | Optional: what an install keeps, as globs from its directory (`*`, `**`, `?`; a directory names all under it), with its `module.json` always; by default all but its tests (§7.4)  |
+| Field         | Meaning                                                                                                                                                                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`          | Lower-case words and dashes; the name of its directory, which must match                                                                                                                                                                                                                   |
+| `version`     | `MAJOR.MINOR.PATCH`, with an optional pre-release                                                                                                                                                                                                                                          |
+| `api`         | The plugin API it targets: the shell's (`PLUGIN_API`, today `"1"`) exactly, or it is refused                                                                                                                                                                                               |
+| `provides`    | Its import name, an npm package name: `<provides>/<path>` is `<its directory>/src/<path>`, and `<provides>` alone `src/index.ts`, as a package's `exports` maps `./*` to `./src/*`                                                                                                         |
+| `imports`     | Optional: the modules it imports, by the name each provides, each with a version range (`1.2.3`, `^`, `~`, `>=`, `<`, `*`, spaces for all, `\|\|` for either)                                                                                                                              |
+| `plugins`     | Optional: its plugin entry files, relative to its directory; a module without any is a library for others                                                                                                                                                                                  |
+| `description` | Optional: one line, for the owner                                                                                                                                                                                                                                                          |
+| `widgets`     | Optional: its widgets (bot-os.md D200), `{ "<name>": { "bundle": "widgets/<name>.js", "api": "1" } }`: each its built ES module, in the module, and the widget API it was built against; one refused (another API, its bundle missing) leaves the module loaded ([widgets.md](widgets.md)) |
+| `files`       | Optional: what an install keeps, as globs from its directory (`*`, `**`, `?`; a directory names all under it), with its `module.json` always; by default all but its tests (§7.4)                                                                                                          |
 
 A view plugin's stylesheet and its pictures sit in the module's `views/` (§2, Views, D175): read and
-checked as it loads, a stylesheet that is not safe refusing the module, with why at each line.
+checked as it loads, a stylesheet that is not safe refusing the module, with why at each line. Its
+widgets' bundles sit where its `widgets` say, beside their sources, checked in: a module installs
+nothing it builds ([widgets.md](widgets.md)).
 
 Nothing else is allowed. A module's files import:
 
@@ -4227,6 +4257,9 @@ git -C vendor/MegaBotTron1999 checkout v0.1.0 && git add vendor/MegaBotTron1999
 - **TypeScript:** extend the vendored configuration, which the shell's sources need as they are
   (strict, `erasableSyntaxOnly`, `.ts` imports), with the repository's own `include`:
   `{ "extends": "./vendor/MegaBotTron1999/tsconfig.json", "include": ["packages"] }`.
+- **Widgets** (bot-os.md D200): their sources and their bundles in the module, built by the
+  repository's `build:widgets` and checked by its `check:widgets` in its `ci`, as
+  [widgets.md](widgets.md) says, with a CI step that rebuilds and compares them.
 - **Tests:** Vitest, with the dev kit (§4.10) from `@megabottron1999/core`; exclude `vendor/**` from
   the repository's own runs, since the shell's tests are its own.
 - **Loading as the instance does:**

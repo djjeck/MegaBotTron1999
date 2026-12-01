@@ -26,7 +26,9 @@ const restrict = (...patterns) => ({
 export default tseslint.config(
   // Coverage reports and the web UI's build, git-ignored: the flat config does not read
   // .gitignore.
-  { ignores: ['coverage/', '**/dist/'] },
+  // A module widget's bundle, as esbuild builds it (docs/widgets.md), is checked by
+  // `check:widgets`, not linted.
+  { ignores: ['coverage/', '**/dist/', 'packages/web/test/widget-module/widgets/*.js'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -113,6 +115,19 @@ export default tseslint.config(
       regex: '^@megabottron1999/',
       message: 'The charts’ package imports nothing of the shell.',
     }),
+  },
+  {
+    // A module's widget (docs/widgets.md), as its tests' example: esbuild bundles it, so its types
+    // come in `import type` statements, which it drops whole (an inline `type` specifier would
+    // leave the import behind, and bundle the core).
+    files: ['packages/web/test/widget-module/widgets/src/**/*.tsx'],
+    rules: {
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
+      ],
+      'import/consistent-type-specifier-style': ['error', 'prefer-top-level'],
+    },
   },
   {
     // The app's tests are not bundled: one may run what the app makes against the shell itself (a

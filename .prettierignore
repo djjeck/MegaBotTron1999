@@ -2,5 +2,7 @@
 coverage/
 # The web UI as Vite builds it.
 dist/
+# A module widget's bundle, as esbuild builds it (docs/widgets.md): checked byte for byte.
+packages/web/test/widget-module/widgets/*.js
 # Invented Telegram exports, kept as Telegram Desktop writes them.
 packages/telegram-export/test/fixtures/

@@ -366,6 +366,23 @@ export {
   type UpdateCheck,
 } from './module-store.ts';
 export {
+  type ModuleWidgetDeclaration,
+  type ModuleWidgetFile,
+  moduleWidgets,
+  moduleWidgetSchema,
+  WIDGET_API,
+  WIDGET_NAME,
+  WIDGET_REF,
+  WIDGET_TOKENS,
+  type WidgetCatalog,
+  type WidgetComponent,
+  type WidgetDialogOptions,
+  type WidgetEntry,
+  type WidgetProps,
+  type WidgetToken,
+  type WidgetTokens,
+} from './module-widget.ts';
+export {
   MODULE_FILE,
   ModuleError,
   type ModuleFailure,
@@ -583,6 +600,8 @@ export {
   type LeafAt,
   optionsSchema,
   type OptionsSource,
+  type PlacementAt,
+  placementsOf,
   type ReadLeaf,
   ROW_REF,
   type RowAction,
@@ -615,6 +634,7 @@ export {
   WIDGET_PATH,
   type WidgetField,
   widgetIssues,
+  type WidgetPlacement,
   widgetSchema,
   type WidgetShow,
 } from './widgets.ts';

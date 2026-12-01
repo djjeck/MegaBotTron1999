@@ -4102,6 +4102,54 @@ button.sort {
   gap: 0.5rem;
 }
 
+/*
+ * A module's widget (docs/bot-os.md D200): its own markup where the view places it; why it is not
+ * drawn, in a small box in its place; and the dialog it opens, the browser's modal over the page,
+ * in the view's colours.
+ */
+.widget-error {
+  display: inline-block;
+  padding: 0.3rem 0.5rem;
+  border: 1px dashed var(--view-danger);
+  border-radius: var(--view-radius);
+  color: var(--view-danger);
+  font-size: 0.85rem;
+}
+.gallery-widget {
+  display: block;
+}
+.widget-dialog {
+  width: min(36rem, 94vw);
+  max-height: 88vh;
+  padding: 0;
+  border: 1px solid var(--view-line);
+  border-radius: var(--view-radius);
+  background: var(--view-background);
+  color: var(--view-text);
+  font-family: var(--view-font);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--view-text) 20%, transparent);
+}
+.widget-dialog.wide {
+  width: min(60rem, 94vw);
+}
+.widget-dialog::backdrop {
+  background: color-mix(in srgb, black 35%, transparent);
+}
+.widget-dialog > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--view-line);
+}
+.widget-dialog > header h3 {
+  margin: 0;
+}
+.widget-dialog-body {
+  overflow-y: auto;
+  padding: var(--view-space);
+}
+
 /* A form: its fields, then its button and how its sending went; its card's title names it. */
 .view-form fieldset {
   border: none;

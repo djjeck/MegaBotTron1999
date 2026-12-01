@@ -22,8 +22,10 @@
     "test:coverage": "vitest run --coverage",
     "build": "npm run build --workspace @megabottron1999/web",
     "dev": "node scripts/dev.ts",
-    "ci": "npm run format:check && npm run lint && npm run typecheck && npm run check:strip && npm run test:coverage && npm run build",
-    "validate": "npm run test:coverage && npm run typecheck && npm run check:strip && npm run lint:fix && npm run lint && npm run format:check && npm run build"
+    "build:widgets": "esbuild packages/web/test/widget-module/widgets/src/card.tsx --bundle --format=esm --jsx=automatic --external:react --external:react-dom --external:react/jsx-runtime --target=es2022 --charset=utf8 --legal-comments=none --log-level=warning --outfile=packages/web/test/widget-module/widgets/card.js",
+    "check:widgets": "npm run build:widgets && git diff --exit-code -- packages/web/test/widget-module/widgets/card.js",
+    "ci": "npm run format:check && npm run lint && npm run typecheck && npm run check:strip && npm run check:widgets && npm run test:coverage && npm run build",
+    "validate": "npm run build:widgets && npm run test:coverage && npm run typecheck && npm run check:strip && npm run lint:fix && npm run lint && npm run format:check && npm run build"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
@@ -34,6 +36,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "5.1.0",
+    "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "eslint-plugin-import": "2.32.0",
     "eslint-plugin-simple-import-sort": "14.0.0",

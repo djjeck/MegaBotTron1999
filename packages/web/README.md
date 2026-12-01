@@ -281,52 +281,60 @@ the server that guards them.
   `theme` is written as custom properties on its root (`view/theme.ts`), which the `--view-<name>`
   tokens of `styles.css` take, light and dark, and which every view component and the shell's own
   controls within its body (`.view-body`) draw from; a module's stylesheet is linked from the
-  instance (`api/views/<node>/style.css`), scoped to that body. Each leaf says it is loading, says
-  when it is empty, and says its read's error in its own card; only the open tab's reads are asked,
-  and after an action those of its node. **Live** (docs/bot-os.md D173, `view/live.ts`): a view
-  hears its bound nodes' changes on one stream (`GET /api/changes`, closed while its tab is hidden)
-  and asks again, in one batch (`POST /api/reads`), only the reads of the nodes changed; all of them
-  when the tab shows again and every two minutes (`SAFETY_REFRESH_MS`). A field whose schema says
-  `options` (a read of its node gives its choices, `OptionsField.tsx`) is a choice of them in any
-  form that knows its node: a row action's, or an action called from the node's panel. The map's bar
-  heads with the instance's switches: `instance on` or `off`, **Turn off** (asking first) or **Turn
-  on**, and **Kill all** (every plugin's safety stop, asking first). Select one node or several
-  (Shift, Ctrl or Cmd with a click; Shift and drag for a box) and **Kill selected** kills each: its
-  plugin's own safety stop, then stopped, kept across restarts; a stopped node's panel has **Clear
-  stop**, a change of the draft that Review lists and Apply makes (`clear-stop`, then the restart),
-  and its forms stay editable. The layout is ELK's (`flow.ts`, elkjs, docs/bot-os.md D195): left to
-  right, its layers ordered to cut the crossings, every edge in horizontal and vertical segments
-  around the nodes, on tracks of their own (`route.ts`); a node dragged onto a column is pinned to
-  it, the rest flowed around it (`columns.ts`, docs/bot-os.md D196): the columns show as it moves
-  (`ColumnGuides.tsx`), the gap between two, and the area just past the outer columns, a `+` for a
-  new column, further out an unpin area; a subgraph's deck is dragged as a card, and double-clicked
-  to drill in (one on the map outside the box goes up); nodes of one column are stacked, an edge
-  between them routed around them (`stackedRoute`); a reflow's cards glide to their places; the
-  pins, by view (the map, each subgraph drilled into), are saved on the drop (`PUT /graph/layout`),
-  and a pinned card or deck carries a pushpin at its top (`PinBadge`). **Subgraphs** (docs/bot-os.md
-  D69, D181, D193): a node's panel sets its **Group** (none, one of the draft's, or **new group…**,
-  named and set), a change of the draft like any other; on the map each group is drawn as one card,
-  its deck (`deck.ts`, `DeckNode.tsx`), flowed like any node, a connector that names a group in it,
-  its in and out cards both: its name and size, the worst it holds as a corner badge, its health
-  bar, its nodes' ports (each port with an edge outside it, or with none, named, its node on hover;
-  those whose edges go to the same place merged, with how many; one that stands for a single port
-  takes a new edge as that port, `portsOfDeck`), its systems (its connected parts), and three lists,
-  what needs the owner, what comes next and its nodes' quick actions, each row with the action its
-  node's own card offers, three rows then "+n more"; zoomed out, a tile. Its colour comes from a
-  fixed palette, by a hash of its name, the next free one when an earlier subgraph has it. **Open**
-  drills into it: its nodes in its box (`SubgraphNode.tsx`), whose label zooms to fit it and whose
-  **Back to map** is at its top right, the nodes outside it that it uses, transitively, as full
-  cards beside it (`usedBy`), the edges to a node that only uses it on stubs named by that card, and
-  a breadcrumb on the map's bar, **Back to map** or Esc going up. Resting on a node dims what it
-  does not reach, and on a subgraph's label everything outside it but its edges and the cards
-  outside every subgraph they reach. **Views** (`#/views`, `ViewsPage.tsx`, docs/bot-os.md D197)
-  lists the graph's view nodes by their titles, each its path, its node and plugin, the nodes it
-  shows and its state (`GET /api/graph/view`, `GET /api/status`), its title a link to its page
-  (`/v/<path>/`) while it runs, and a link to its node in the editor. **Modules** (`#/modules`,
-  `ModulesPage.tsx`, docs/bot-os.md D67, D102) lists the modules installed, each with its version,
-  its source (a folder upload, a tarball, or a repository on GitHub or a self-hosted Git server,
-  linked at its commit) and when it was installed. It installs modules from a folder, chosen
-  (**Choose folder**) or dropped on the page, or from a repository's link: a public GitHub one
+  instance (`api/views/<node>/style.css`), scoped to that body. **A module's widgets**
+  (docs/bot-os.md D200, [docs/widgets.md](../../docs/widgets.md)): `view/ModuleWidget.tsx` imports a
+  widget's bundle from the instance (`api/widgets/<module>/<name>.js?v=<version>`, once per page)
+  and draws it in a cell, a gallery's card or a section, within an error boundary, with its node's
+  reads and actions, the page's dialog and the tokens; the widget shares the app's React through the
+  import map that the build puts first in `index.html`, mapping `react`, `react/jsx-runtime` and
+  `react-dom` to `dist/widget-runtime/*.js` (`src/widget-runtime.ts`, `vite.config.ts`), which hand
+  out what the app put on a global; the server's CSP allows that one inline script by its hash. Each
+  leaf says it is loading, says when it is empty, and says its read's error in its own card; only
+  the open tab's reads are asked, and after an action those of its node. **Live** (docs/bot-os.md
+  D173, `view/live.ts`): a view hears its bound nodes' changes on one stream (`GET /api/changes`,
+  closed while its tab is hidden) and asks again, in one batch (`POST /api/reads`), only the reads
+  of the nodes changed; all of them when the tab shows again and every two minutes
+  (`SAFETY_REFRESH_MS`). A field whose schema says `options` (a read of its node gives its choices,
+  `OptionsField.tsx`) is a choice of them in any form that knows its node: a row action's, or an
+  action called from the node's panel. The map's bar heads with the instance's switches:
+  `instance on` or `off`, **Turn off** (asking first) or **Turn on**, and **Kill all** (every
+  plugin's safety stop, asking first). Select one node or several (Shift, Ctrl or Cmd with a click;
+  Shift and drag for a box) and **Kill selected** kills each: its plugin's own safety stop, then
+  stopped, kept across restarts; a stopped node's panel has **Clear stop**, a change of the draft
+  that Review lists and Apply makes (`clear-stop`, then the restart), and its forms stay editable.
+  The layout is ELK's (`flow.ts`, elkjs, docs/bot-os.md D195): left to right, its layers ordered to
+  cut the crossings, every edge in horizontal and vertical segments around the nodes, on tracks of
+  their own (`route.ts`); a node dragged onto a column is pinned to it, the rest flowed around it
+  (`columns.ts`, docs/bot-os.md D196): the columns show as it moves (`ColumnGuides.tsx`), the gap
+  between two, and the area just past the outer columns, a `+` for a new column, further out an
+  unpin area; a subgraph's deck is dragged as a card, and double-clicked to drill in (one on the map
+  outside the box goes up); nodes of one column are stacked, an edge between them routed around them
+  (`stackedRoute`); a reflow's cards glide to their places; the pins, by view (the map, each
+  subgraph drilled into), are saved on the drop (`PUT /graph/layout`), and a pinned card or deck
+  carries a pushpin at its top (`PinBadge`). **Subgraphs** (docs/bot-os.md D69, D181, D193): a
+  node's panel sets its **Group** (none, one of the draft's, or **new group…**, named and set), a
+  change of the draft like any other; on the map each group is drawn as one card, its deck
+  (`deck.ts`, `DeckNode.tsx`), flowed like any node, a connector that names a group in it, its in
+  and out cards both: its name and size, the worst it holds as a corner badge, its health bar, its
+  nodes' ports (each port with an edge outside it, or with none, named, its node on hover; those
+  whose edges go to the same place merged, with how many; one that stands for a single port takes a
+  new edge as that port, `portsOfDeck`), its systems (its connected parts), and three lists, what
+  needs the owner, what comes next and its nodes' quick actions, each row with the action its node's
+  own card offers, three rows then "+n more"; zoomed out, a tile. Its colour comes from a fixed
+  palette, by a hash of its name, the next free one when an earlier subgraph has it. **Open** drills
+  into it: its nodes in its box (`SubgraphNode.tsx`), whose label zooms to fit it and whose **Back
+  to map** is at its top right, the nodes outside it that it uses, transitively, as full cards
+  beside it (`usedBy`), the edges to a node that only uses it on stubs named by that card, and a
+  breadcrumb on the map's bar, **Back to map** or Esc going up. Resting on a node dims what it does
+  not reach, and on a subgraph's label everything outside it but its edges and the cards outside
+  every subgraph they reach. **Views** (`#/views`, `ViewsPage.tsx`, docs/bot-os.md D197) lists the
+  graph's view nodes by their titles, each its path, its node and plugin, the nodes it shows and its
+  state (`GET /api/graph/view`, `GET /api/status`), its title a link to its page (`/v/<path>/`)
+  while it runs, and a link to its node in the editor. **Modules** (`#/modules`, `ModulesPage.tsx`,
+  docs/bot-os.md D67, D102) lists the modules installed, each with its version, its source (a folder
+  upload, a tarball, or a repository on GitHub or a self-hosted Git server, linked at its commit)
+  and when it was installed. It installs modules from a folder, chosen (**Choose folder**) or
+  dropped on the page, or from a repository's link: a public GitHub one
   (`https://github.com/<owner>/<repo>` or `…/tree/<ref>/<path>`), or one on a Git server added under
   **Git servers** (`GitServers.tsx`: each server with whether it has a token, added with its token
   typed unseen, `POST /modules/hosts`, its token replaced the same way, removed with

@@ -65,9 +65,9 @@ export function DataTable(props: {
           <table aria-label={props.label}>
             <thead>
               <tr>
-                {cols.map((c) => (
+                {cols.map((c, i) => (
                   <th
-                    key={c.path}
+                    key={`${i}:${c.path}`}
                     scope="col"
                     className={c.format === 'number' || c.format === 'percent' ? 'num' : undefined}
                     aria-sort={
@@ -78,7 +78,7 @@ export function DataTable(props: {
                         : undefined
                     }
                   >
-                    {spec.sort === true ? (
+                    {spec.sort === true && c.widget === undefined ? (
                       <button type="button" className="sort" onClick={() => list.sortBy(c.path)}>
                         {c.label}
                         <span aria-hidden="true">
@@ -112,9 +112,9 @@ export function DataTable(props: {
                     aria-selected={detail === undefined ? undefined : key === open}
                     onClick={detail === undefined ? undefined : () => setOpen(key)}
                   >
-                    {cols.map((c) => (
+                    {cols.map((c, i) => (
                       <td
-                        key={c.path}
+                        key={`${i}:${c.path}`}
                         className={
                           c.format === 'number' || c.format === 'percent' ? 'num' : undefined
                         }
