@@ -204,72 +204,74 @@ the server that guards them.
   space** field (`FilesLimitField`, D201): its own total in MB (`filesMaxMb`), empty for the
   deployment's, put in force by Apply with no restart; its card warns from 85 % of it and shows an
   error from 95 % (`filesAlert`, from its `files` in `GET /status`), its plugin's shared files
-  counted in and said (D202). A chat-out edge's panel sets each command's spacing (`minIntervalS`,
-  empty for the connector's default). Every change is checked by the core, and each refusal shown on
-  its edge, port, node or field (`draft.ts`, the draft's pure changes); each warning (docs/bot-os.md
-  D89: a chat-in edge reading a chat its connector does not monitor), which refuses nothing, in
-  amber and dashed on its edge, its port and its node, listed in their panels and the review, and
-  counted in the map's bar (`N warnings`), Apply offered all the same; typing in a panel keeps its
-  field focused, and the cards and edges that draw as before are kept as drawn (`stable.ts`), so the
-  map does not redraw at each keystroke. **Apply n** opens a dialog with the diff and two actions
-  (`Review.tsx`): **Apply** saves the graph (`PUT /graph/file`) and restarts the instance on it,
-  waiting for it and coming back to the page, still logged in (`src/ui/Restart.tsx`), with a note
-  that says so and goes by itself after 30 seconds (or at its **dismiss**), or says why the core
-  refused it and restarts nothing; **Revert** drops the draft, back to the graph saved, once
-  confirmed. Its × (or Escape) only closes it, the draft kept. When the saved graph is not what runs
-  (changed through the API, rolled back, or a restart that did not happen), a banner offers **Apply
-  (restart)**; a saved graph refused at the last start is shown first. A **script** node
-  (docs/bot-os.md D76, D78, `src/ui/graph/script/`) has its ports in a form in its panel
-  (`ScriptPorts.tsx`), a port renamed once its name is typed (left, or Enter; a name empty or taken
-  refused), its edges moved with it in the same change, and removed with its row's **Remove**, its
-  edges with it in the same change, after a confirmation naming them (docs/bot-os.md D84: several
-  ports of a kind, each its own name), and **Edit script** opens its code in Monaco
-  (`ScriptEditor.tsx`, `ScriptCode.tsx`: `monaco-editor`, bundled, its chunk loaded only then),
-  typed by a `.d.ts` made from its ports (`types.ts`), beside a panel of its API; every key typed
-  there is the editor's (the dialog is out of the reach of the map's keys, Space to pan among them),
-  and Escape closes it only when Monaco has no use for it, asking first once the code changed;
-  **Keep** is refused while the code does not parse; **Export as plugin** (`ExportDialog.tsx`,
-  `export.ts`, docs/bot-os.md D79) downloads it as a module's plugin file and its `module.json`. The
-  **Text** tab, on the page's right edge, opens a side sheet from the right (sliding, unless the
-  browser asks for reduced motion) with the draft printed (`graphText`), read-only, with a copy
-  button (`GraphText.tsx`); the tab rides on the sheet's edge and closes it; the rollback is the
-  History page's. Under it, the **Costs** tab opens the nodes by cost (`Costs.tsx`, docs/bot-os.md
-  D77: since the start, the CPU a script's worker spent running its code or else the time in its
-  handlers, sortable by any column, the top three marked; and a model connector's money over the
-  last 24 hours, docs/bot-os.md D117), each node's name selecting it. Under it, the **Files** tab
-  opens every node's files (`FilesTable` in `Files.tsx`, docs/bot-os.md D203, from `GET /files`,
-  read as it opens): a row per file, its node (or the plugin whose nodes share it, or `(no node)`),
-  its name and type, its size and when it was written, largest first, sortable by any column, each
-  node's name selecting it and a node's own file a download. **A model connector** (its manifest's
-  `model`, D117) has a coin on its card (D180), so that the owner watches it; what it spent shows on
-  its card through its widget, and in its panel's Cost line. **What belongs to a node is on it**
-  (docs/bot-os.md D111): a connector's cards show its connection when it is not connected
-  (`connecting`, `closed`, its step on hover) and whom it is logged in as (`@ExampleBot`,
-  docs/bot-os.md D120), and its panel as whom it runs and its connection (`GET /accounts`); every
-  node's panel says what it costs, its share and whether it is among the top three, and, while it
-  runs, its status (read there, so its reads offer no **Read** of it), its settings in force (each
-  set at once with its **Set**, as `/set` does in chat, above the form of the settings a fresh
-  instance starts with) and its reads and actions, each called with **Read** or **Run**, its input
-  in a form made from its schema, its answer under it (`NodeControls.tsx`). **A connector's login**
-  (docs/bot-os.md D116): one that logs in from its node (a Telegram, IRC or Claude API one) says
-  `needs login` on its card until it has credentials, and its panel, while it runs or is stopped
-  (D125), shows its **Login** as its connector says it (`ConnectorLogin.tsx`, `GET` and
-  `POST /plugins/<id>/login`): a step's title, how-to and link, a QR code drawn from its link
-  (`qrcode-generator`, renewed as the login asks again every 2 s while under way), its fields (a
-  secret one typed unseen, cleared once sent) and its buttons (a logout asking first); once its
-  credentials changed, **Restart now** restarts the instance as Apply does. Its Docker secrets show
-  as its fallback, not required. **Widgets** (docs/bot-os.md D112): a node whose plugin declares a
-  widget shows it as its card's readout while it runs (`readout.ts`, `widget-text.ts`, D181: a
-  caption, a big value and a line: a field and the next two, a count, a list's count and first
-  items, a table's rows counted, an amount out of its total with a bar, or a countdown to a time,
-  moving with the clock, a word in place of the time as it is: `follows your play`, D138), from
-  `GET /status`'s `widget`; every card has its screen, so none is taller for it. Its node's page is
-  gone (docs/bot-os.md D178): an old `#/node/<id>` link opens the node in the editor, and what a
-  page showed is a view's (below). A table, a widget's or a view's (docs/bot-os.md D157,
-  `TableRow.tsx`) shows a picture column as thumbnails (up to 14rem, whole and in proportion, large
-  enough to judge a picture by), each opening the picture whole (a file of the node's,
-  `GET /api/plugins/<id>/files/<name>`, or a media), and a button per row for each of its row
-  actions: one whose input the row and constants fill runs at once (asking first when it says
+  counted in and said (D202). Every node has a **Log level** field (`LogLevelField`, D204): the
+  instance's by default, `debug` to follow it closely (its routine steps kept in the event log and
+  printed), `warning` to print only its warnings and errors, put in force by Apply with no restart.
+  A chat-out edge's panel sets each command's spacing (`minIntervalS`, empty for the connector's
+  default). Every change is checked by the core, and each refusal shown on its edge, port, node or
+  field (`draft.ts`, the draft's pure changes); each warning (docs/bot-os.md D89: a chat-in edge
+  reading a chat its connector does not monitor), which refuses nothing, in amber and dashed on its
+  edge, its port and its node, listed in their panels and the review, and counted in the map's bar
+  (`N warnings`), Apply offered all the same; typing in a panel keeps its field focused, and the
+  cards and edges that draw as before are kept as drawn (`stable.ts`), so the map does not redraw at
+  each keystroke. **Apply n** opens a dialog with the diff and two actions (`Review.tsx`): **Apply**
+  saves the graph (`PUT /graph/file`) and restarts the instance on it, waiting for it and coming
+  back to the page, still logged in (`src/ui/Restart.tsx`), with a note that says so and goes by
+  itself after 30 seconds (or at its **dismiss**), or says why the core refused it and restarts
+  nothing; **Revert** drops the draft, back to the graph saved, once confirmed. Its × (or Escape)
+  only closes it, the draft kept. When the saved graph is not what runs (changed through the API,
+  rolled back, or a restart that did not happen), a banner offers **Apply (restart)**; a saved graph
+  refused at the last start is shown first. A **script** node (docs/bot-os.md D76, D78,
+  `src/ui/graph/script/`) has its ports in a form in its panel (`ScriptPorts.tsx`), a port renamed
+  once its name is typed (left, or Enter; a name empty or taken refused), its edges moved with it in
+  the same change, and removed with its row's **Remove**, its edges with it in the same change,
+  after a confirmation naming them (docs/bot-os.md D84: several ports of a kind, each its own name),
+  and **Edit script** opens its code in Monaco (`ScriptEditor.tsx`, `ScriptCode.tsx`:
+  `monaco-editor`, bundled, its chunk loaded only then), typed by a `.d.ts` made from its ports
+  (`types.ts`), beside a panel of its API; every key typed there is the editor's (the dialog is out
+  of the reach of the map's keys, Space to pan among them), and Escape closes it only when Monaco
+  has no use for it, asking first once the code changed; **Keep** is refused while the code does not
+  parse; **Export as plugin** (`ExportDialog.tsx`, `export.ts`, docs/bot-os.md D79) downloads it as
+  a module's plugin file and its `module.json`. The **Text** tab, on the page's right edge, opens a
+  side sheet from the right (sliding, unless the browser asks for reduced motion) with the draft
+  printed (`graphText`), read-only, with a copy button (`GraphText.tsx`); the tab rides on the
+  sheet's edge and closes it; the rollback is the History page's. Under it, the **Costs** tab opens
+  the nodes by cost (`Costs.tsx`, docs/bot-os.md D77: since the start, the CPU a script's worker
+  spent running its code or else the time in its handlers, sortable by any column, the top three
+  marked; and a model connector's money over the last 24 hours, docs/bot-os.md D117), each node's
+  name selecting it. Under it, the **Files** tab opens every node's files (`FilesTable` in
+  `Files.tsx`, docs/bot-os.md D203, from `GET /files`, read as it opens): a row per file, its node
+  (or the plugin whose nodes share it, or `(no node)`), its name and type, its size and when it was
+  written, largest first, sortable by any column, each node's name selecting it and a node's own
+  file a download. **A model connector** (its manifest's `model`, D117) has a coin on its card
+  (D180), so that the owner watches it; what it spent shows on its card through its widget, and in
+  its panel's Cost line. **What belongs to a node is on it** (docs/bot-os.md D111): a connector's
+  cards show its connection when it is not connected (`connecting`, `closed`, its step on hover) and
+  whom it is logged in as (`@ExampleBot`, docs/bot-os.md D120), and its panel as whom it runs and
+  its connection (`GET /accounts`); every node's panel says what it costs, its share and whether it
+  is among the top three, and, while it runs, its status (read there, so its reads offer no **Read**
+  of it), its settings in force (each set at once with its **Set**, as `/set` does in chat, above
+  the form of the settings a fresh instance starts with) and its reads and actions, each called with
+  **Read** or **Run**, its input in a form made from its schema, its answer under it
+  (`NodeControls.tsx`). **A connector's login** (docs/bot-os.md D116): one that logs in from its
+  node (a Telegram, IRC or Claude API one) says `needs login` on its card until it has credentials,
+  and its panel, while it runs or is stopped (D125), shows its **Login** as its connector says it
+  (`ConnectorLogin.tsx`, `GET` and `POST /plugins/<id>/login`): a step's title, how-to and link, a
+  QR code drawn from its link (`qrcode-generator`, renewed as the login asks again every 2 s while
+  under way), its fields (a secret one typed unseen, cleared once sent) and its buttons (a logout
+  asking first); once its credentials changed, **Restart now** restarts the instance as Apply does.
+  Its Docker secrets show as its fallback, not required. **Widgets** (docs/bot-os.md D112): a node
+  whose plugin declares a widget shows it as its card's readout while it runs (`readout.ts`,
+  `widget-text.ts`, D181: a caption, a big value and a line: a field and the next two, a count, a
+  list's count and first items, a table's rows counted, an amount out of its total with a bar, or a
+  countdown to a time, moving with the clock, a word in place of the time as it is:
+  `follows your play`, D138), from `GET /status`'s `widget`; every card has its screen, so none is
+  taller for it. Its node's page is gone (docs/bot-os.md D178): an old `#/node/<id>` link opens the
+  node in the editor, and what a page showed is a view's (below). A table, a widget's or a view's
+  (docs/bot-os.md D157, `TableRow.tsx`) shows a picture column as thumbnails (up to 14rem, whole and
+  in proportion, large enough to judge a picture by), each opening the picture whole (a file of the
+  node's, `GET /api/plugins/<id>/files/<name>`, or a media), and a button per row for each of its
+  row actions: one whose input the row and constants fill runs at once (asking first when it says
   `confirm`); one with fields left opens a small form of them under the row, drawn by the shared
   form builder, those of its `current` preselected from the row, and **Run** runs it. The button is
   busy while it runs, its answer or refusal is said under it, and the page's reads are asked again.
@@ -382,11 +384,12 @@ the server that guards them.
   lead to the editor: `#/instance`, `#/accounts` and `#/plugins` to the map, `#/resources` and
   `#/graph-text` with the Costs or the Text sheet open. Beside it, **Drift** (each parser's counts
   and the latest reports, by parser: those of the version it runs, and those of earlier versions
-  folded under one line, D113) and **Events** (the event log's latest records, filtered by type).
-  Every page reads the control API only; the app imports the core's types and nothing else of it, so
-  its bundle holds none of the shell's code. All the pages are in one menu, with no admin part
-  apart: the whole app is the owner's console. A page is a line of `PAGES` in `src/ui/App.tsx`; a
-  node's own page (`NODE_PAGE`) is in no menu.
+  folded under one line, D113) and **Events** (the event log's latest records, filtered by type and
+  by level, each level but `info` shown, and records in a row of the same type, node and shape
+  folded into one line with their count, D204). Every page reads the control API only; the app
+  imports the core's types and nothing else of it, so its bundle holds none of the shell's code. All
+  the pages are in one menu, with no admin part apart: the whole app is the owner's console. A page
+  is a line of `PAGES` in `src/ui/App.tsx`; a node's own page (`NODE_PAGE`) is in no menu.
 - `src/server/web-server.ts`: the UI's own listener. It serves the built app, and the core's control
   API (`controlHandler` of `@megabottron1999/core`) under `/api/`, only to a logged-in owner.
   `startWebUi` starts it only when the `web_ui_password` Docker secret (or `WEB_UI_PASSWORD`,

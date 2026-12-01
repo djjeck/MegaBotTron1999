@@ -565,6 +565,25 @@ ul.log time {
   font-size: 0.85rem;
 }
 
+/* A record's level but info (D204): debug muted, a warning amber, an error red. */
+ul.log em.level {
+  font-style: normal;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+}
+
+ul.log li.level-debug {
+  color: var(--muted);
+}
+
+ul.log li.level-warning em.level {
+  color: var(--warn-ink);
+}
+
+ul.log li.level-error em.level {
+  color: var(--bad);
+}
+
 .details section {
   margin: 0.5rem 0;
 }

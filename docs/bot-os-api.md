@@ -766,16 +766,17 @@ D201): the core holds it from the next write, and a save or a rollback that chan
 needs no restart (the save answers `restart: false`). A node may set its level
 (`"logLevel": "debug"`, one of `debug`, `info`, `warning`, `error`; absent: the instance's,
 `LOG_LEVEL`, else `info`; bot-os.md D204, §4.4): `debug` keeps its routine steps in the log and
-prints its `debug` lines, to follow it closely; `warning` prints only its warnings and errors. In
-force at a save, as its file space is, with no restart. An edge goes from `node.port` (or `node`,
-when one of its outputs fits) to `node.port`, with its type and, for a chat, what it carries: a
-chat-in its `reads` and `senders`, a chat-out its `sends` and `commands` (each carries only its
-own). The core checks it with zod and against the manifests at load, and fails the start naming the
-node and the port: a plugin not in the image, a node twice, an instance named by two nodes or kept
-by another plugin (`node b: its instance tally is of the plugin other, not counter`), a setting the
-plugin does not have or refuses, an edge between ports of two types or to a port that is not there,
-an interface member not declared, a single input (or a chat-out output) bound twice, a connector
-account held twice, a required input or chat-out output unbound
+prints its `debug` lines, to follow it closely; `warning` prints only its warnings and errors. Set
+in its panel's Log level field; in force at a save, as its file space is, with no restart. An edge
+goes from `node.port` (or `node`, when one of its outputs fits) to `node.port`, with its type and,
+for a chat, what it carries: a chat-in its `reads` and `senders`, a chat-out its `sends` and
+`commands` (each carries only its own). The core checks it with zod and against the manifests at
+load, and fails the start naming the node and the port: a plugin not in the image, a node twice, an
+instance named by two nodes or kept by another plugin
+(`node b: its instance tally is of the plugin other, not counter`), a setting the plugin does not
+have or refuses, an edge between ports of two types or to a port that is not there, an interface
+member not declared, a single input (or a chat-out output) bound twice, a connector account held
+twice, a required input or chat-out output unbound
 (`node actor: input port channel (chat-in of irc) is not bound`), a cycle of required edges.
 
 Each instance has its own id (`ctx.id`), configuration, store, settings, state, timers and drift;

@@ -652,6 +652,48 @@ export function PathField(props: {
   );
 }
 
+/** A node's levels (D204), lowest first, as the core takes them. */
+const LOG_LEVELS = ['debug', 'info', 'warning', 'error'] as const;
+type LogLevel = (typeof LOG_LEVELS)[number];
+
+/**
+ * A node's Log level (D204): the instance's by default; `debug` follows it closely, its routine
+ * steps kept in the event log and printed; `warning` prints only its warnings and errors. Put in
+ * force by Apply, with no restart.
+ */
+export function LogLevelField(props: {
+  level: LogLevel | undefined;
+  set: (level: LogLevel | undefined) => void;
+}) {
+  return (
+    <div className="field log-level-field">
+      <label>
+        Log level{' '}
+        <select
+          aria-label="log level"
+          value={props.level ?? ''}
+          onChange={(e) =>
+            props.set(e.target.value === '' ? undefined : (e.target.value as LogLevel))
+          }
+        >
+          <option value="">the instance’s</option>
+          {LOG_LEVELS.map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>{' '}
+      <small className="muted">
+        {props.level === 'debug'
+          ? 'Followed closely: its routine steps kept in the event log and printed.'
+          : 'debug follows it closely: its routine steps kept in the event log and printed.'}{' '}
+        Applied with Apply, with no restart.
+      </small>
+    </div>
+  );
+}
+
 /** The choice of a new group, in the Group field. */
 const NEW_GROUP = '\u0000new';
 
@@ -957,6 +999,8 @@ export function NodeDetails(props: {
           set={(mb) => props.change({ filesMaxMb: mb })}
         />
       ) : null}
+      <LogLevelField level={node.logLevel} set={(logLevel) => props.change({ logLevel })} />
+
       {stop === undefined ? null : (
         <div className={`stop-note${props.cleared ? ' cleared' : ''}`} role="note">
           <p>

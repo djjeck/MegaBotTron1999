@@ -165,15 +165,18 @@ describe('DriftPage', () => {
 describe('EventsPage', () => {
   it('shows the latest records, filtered by type and count', async () => {
     const api = fakeApi({
-      'GET /events?limit=100&type=': [
+      'GET /events?limit=100&type=&level=debug': [
         200,
         [
           { type: 'core.power', t: 2000, off: true },
           { type: 'game.tick', t: 1000 },
         ],
       ],
-      'GET /events?limit=100&type=core.': [200, [{ type: 'core.power', t: 2000, off: true }]],
-      'GET /events?limit=500&type=core.': [200, []],
+      'GET /events?limit=100&type=core.&level=debug': [
+        200,
+        [{ type: 'core.power', t: 2000, off: true }],
+      ],
+      'GET /events?limit=500&type=core.&level=debug': [200, []],
     });
     render(<EventsPage loggedOut={loggedOut} />);
     expect(await screen.findByText('{"off":true}')).toBeDefined();
@@ -182,13 +185,46 @@ describe('EventsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
     await waitFor(() => expect(screen.queryByText('game.tick')).toBeNull());
     expect(screen.getByText('core.power')).toBeDefined();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '500' } });
+    fireEvent.change(screen.getAllByRole('combobox')[1] as HTMLElement, {
+      target: { value: '500' },
+    });
     expect(await screen.findByText('No record in the last 24 hours.')).toBeDefined();
-    expect(api.calls.at(-1)).toBe('GET /events?limit=500&type=core.');
+    expect(api.calls.at(-1)).toBe('GET /events?limit=500&type=core.&level=debug');
     cleanup();
     fakeApi({});
     render(<EventsPage loggedOut={loggedOut} />);
     expect(await screen.findByText('not found')).toBeDefined();
     expect(within(document.body).queryByText('core.power')).toBeNull();
+  });
+
+  it('filters by level, shows each level but info, and folds a node repeating itself (D204)', async () => {
+    const api = fakeApi({
+      'GET /events?limit=100&type=&level=debug': [
+        200,
+        [
+          { type: 'pics.saved', t: 9000, instance: 'pics', n: 3, '@level': 'warning' },
+          { type: 'pics.saved', t: 8000, instance: 'pics', n: 2, '@level': 'warning' },
+          { type: 'pics.saved', t: 7000, instance: 'pics', n: 1, '@level': 'warning' },
+          { type: 'player.step', t: 6000, event: 'sitting', '@level': 'debug' },
+          { type: 'core.uncaught', t: 5000, '@level': 'error' },
+          { type: 'pics.saved', t: 4000, instance: 'pics', n: 0 },
+        ],
+      ],
+      'GET /events?limit=100&type=&level=warning': [200, []],
+    });
+    render(<EventsPage loggedOut={loggedOut} />);
+    // Three in a row folded into the newest, with their count; the one at info apart.
+    expect(await screen.findByText('{"instance":"pics","n":3}')).toBeDefined();
+    expect(screen.queryByText('{"instance":"pics","n":2}')).toBeNull();
+    expect(screen.getByText(/×3 since/u)).toBeDefined();
+    expect(screen.getByText('{"instance":"pics","n":0}')).toBeDefined();
+    expect(screen.getByText('warning').closest('li')?.className).toBe('level-warning');
+    expect(screen.getByText('debug').closest('li')?.className).toBe('level-debug');
+    expect(screen.getByText('error')).toBeDefined();
+    fireEvent.change(screen.getAllByRole('combobox')[0] as HTMLElement, {
+      target: { value: 'warning' },
+    });
+    expect(await screen.findByText('No record in the last 24 hours.')).toBeDefined();
+    expect(api.calls.at(-1)).toBe('GET /events?limit=100&type=&level=warning');
   });
 });
