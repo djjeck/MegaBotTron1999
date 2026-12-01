@@ -128,6 +128,8 @@ export interface ControlsHost {
   boot?(): BootControl;
   /** A node's files (D149), read from its instance's store whatever its state; none: no node. */
   files?(id: string): NodeFiles | undefined;
+  /** How much an instance's files may take when its node sets no total of its own (D201). */
+  fileLimits?: FileLimits;
 }
 
 /** What the controls read of a node's files (D149): the owner lists and downloads, never deletes. */
@@ -147,6 +149,15 @@ export interface FilesView {
   used: number;
   /** How much a file, and the instance's files together, may take. */
   limits: FileLimits;
+}
+
+/** What a node's files take, in bytes, and may take together (D201), on its control. */
+export interface FilesUsage {
+  used: number;
+  /** The total its files may take: its node's own (`filesMaxMb`), else the deployment's. */
+  limit: number;
+  /** The deployment's total, which a node that sets none keeps to; absent when unknown. */
+  default?: number;
 }
 
 /** A package or module that failed to load (D143): what, its module's id for a module, and why. */
@@ -262,6 +273,11 @@ export interface PluginControl {
   /** What it costs, since the start (bot-os.md D77). */
   cost?: NodeCost;
   /**
+   * What its instance's files take, against what they may (bot-os.md D149, D201): only while it
+   * keeps some. The editor warns on its card as they near the limit, and offers its own limit.
+   */
+  files?: FilesUsage;
+  /**
    * Its commands the retry-loop guard holds back (bot-os.md D98): refused so many times in a row
    * for the same reason; none, when nothing is.
    */
@@ -369,6 +385,7 @@ export class Controls {
       const summary = this.summary(id);
       const cost = this.host.cost?.(id);
       const backoff = this.host.backoffs?.(id) ?? [];
+      const files = this.filesUsage(id);
       return {
         id,
         plugin: m.id,
@@ -385,9 +402,23 @@ export class Controls {
         ...(widget !== undefined && 'value' in widget ? { widget: widget.value } : {}),
         ...(summary === undefined ? {} : { summary }),
         ...(cost === undefined ? {} : { cost }),
+        ...(files === undefined ? {} : { files }),
         ...(backoff.length === 0 ? {} : { backoff }),
       };
     });
+  }
+
+  /** What a node's files take and may (D201), while it keeps some; their sizes alone are read. */
+  private filesUsage(id: string): FilesUsage | undefined {
+    const files = this.host.files?.(id);
+    const used = files?.used() ?? 0;
+    if (files === undefined || used === 0) return undefined;
+    const fallback = this.host.fileLimits?.total;
+    return {
+      used,
+      limit: files.limit.total,
+      ...(fallback === undefined ? {} : { default: fallback }),
+    };
   }
 
   /**

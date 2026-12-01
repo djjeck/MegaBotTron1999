@@ -151,7 +151,8 @@ describe('a diff on one line', () => {
       printable({
         nodes: [
           { id: 'a', plugin: 'p', instance: 'i', account: 'x:y', disabled: true, config: { k: 1 } },
-          { id: 'b', settings: { s: true }, disabled: 'yes' },
+          { id: 'b', settings: { s: true }, disabled: 'yes', filesMaxMb: 'many' },
+          { id: 'c', plugin: 'p', filesMaxMb: 64 },
           { plugin: 'p' },
           'x',
         ],
@@ -173,6 +174,7 @@ describe('a diff on one line', () => {
       nodes: [
         { id: 'a', plugin: 'p', instance: 'i', account: 'x:y', disabled: true, config: { k: 1 } },
         { id: 'b', plugin: '?', settings: { s: true } },
+        { id: 'c', plugin: 'p', filesMaxMb: 64 },
       ],
       edges: [
         { from: 'a.o', to: 'b.i', type: 'chat-in', reads: ['#a'], commands: [] },

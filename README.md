@@ -85,7 +85,9 @@ with its own authentication, rather than publishing the port.
   core's own (`core/`), the event log (`events-<day>.jsonl`) and the modules installed (`modules/`).
   Back it up as one, with the container stopped. A plugin instance's files may take 16 MB each and
   256 MB together ([docs/bot-os.md](docs/bot-os.md) D149); `FILE_MAX_MB` and `FILES_MAX_MB` in the
-  environment set other limits.
+  environment set other limits. A node sets its own total in the graph editor (its panel's File
+  space, D201), in force at Apply with no restart; `FILES_MAX_MB` is then the total of the nodes
+  that set none.
 - **Restart policy:** run it with `--restart unless-stopped` (or Compose's
   `restart: unless-stopped`): the owner applies a saved graph or an installed module by
   `POST /restart`, which stops the instance, its state kept, and exits for Docker to start it again.

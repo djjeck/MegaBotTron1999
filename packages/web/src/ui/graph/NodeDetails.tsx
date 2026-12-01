@@ -52,7 +52,7 @@ import { CostLine } from './Costs.tsx';
 import { withDefaults } from './defaults.ts';
 import type { PortChange } from './draft.ts';
 import { edgeKey, endOf, instanceOf } from './draft.ts';
-import { NodeFiles } from './Files.tsx';
+import { FilesLimitField, NodeFiles } from './Files.tsx';
 import { Icon } from './Icon.tsx';
 import { MemberCall, NodeStatus, SettingsInForce } from './NodeControls.tsx';
 import { heardTypes, Payloads } from './Payloads.tsx';
@@ -945,6 +945,16 @@ export function NodeDetails(props: {
           id={node.id}
           path={node.path}
           set={(path) => props.change(path === undefined ? { path: undefined } : { path })}
+        />
+      ) : null}
+      {/* Only for a node that keeps files, or sets their limit already (D201). */}
+      {live?.files !== undefined ||
+      node.filesMaxMb !== undefined ||
+      props.saved?.filesMaxMb !== undefined ? (
+        <FilesLimitField
+          value={node.filesMaxMb}
+          usage={live?.files}
+          set={(mb) => props.change({ filesMaxMb: mb })}
         />
       ) : null}
       {stop === undefined ? null : (

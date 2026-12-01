@@ -80,6 +80,7 @@ for (const method of ['log', 'info', 'debug', 'warn', 'error'] as const) {
 }
 // How much a plugin instance's files may take (ctx.store.files, docs/bot-os.md D149), in MB: a file
 // (FILE_MAX_MB) and all of an instance's (FILES_MAX_MB); the core's defaults, 16 and 256, unless set.
+// FILES_MAX_MB is only the default: a node sets its own total in the graph (filesMaxMb, D201).
 const megabytes = (name: string): number | undefined => {
   const n = Number(env[name]);
   return env[name] && Number.isFinite(n) && n > 0 ? Math.round(n * 2 ** 20) : undefined;

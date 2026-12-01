@@ -279,4 +279,31 @@ describe('a card’s states (D64, D180, D181; docs/design/img/states-light.png)'
     expect(pillOf(connecting)).toBe('connecting');
     expect(connecting.querySelector('.pill')?.className).toBe('pill tone-neutral');
   });
+
+  it('its files near their limit (D201): amber from 85 %, red from 95 %, with what they take', () => {
+    const MB = 2 ** 20;
+    const files = (used: number, limit = 256 * MB) => ({ used, limit, default: 256 * MB });
+    const line = (c: HTMLElement) => c.querySelector('.screen .warning, .screen .error');
+    const low = card(ACTOR, { live: live('running', { files: files(200 * MB) }) });
+    expect(pillOf(low)).toBeUndefined();
+    cleanup();
+    const near = card(ACTOR, { live: live('running', { files: files(241 * MB) }) });
+    expect(pillOf(near)).toBe('241 / 256 MB');
+    expect(near.querySelector('.pill')?.className).toBe('pill tone-warn');
+    expect(line(near)?.className).toBe('warning');
+    expect(line(near)?.textContent).toContain('files 241 / 256 MB');
+    cleanup();
+    const full = card(ACTOR, { live: live('running', { files: files(9.7 * MB, 10 * MB) }) });
+    expect(pillOf(full)).toBe('9.7 / 10 MB');
+    expect(full.querySelector('.pill')?.className).toBe('pill tone-bad');
+    expect(line(full)?.className).toBe('error');
+    cleanup();
+    // The check's warning keeps the screen's line; the pill still says it.
+    const warned = card(ACTOR, {
+      live: live('running', { files: files(250 * MB) }),
+      warnings: ['a warning'],
+    });
+    expect(line(warned)?.textContent).toContain('a warning');
+    expect(pillOf(warned)).toBe('250 / 256 MB');
+  });
 });

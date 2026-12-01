@@ -54,13 +54,20 @@ describe('the tiers', () => {
   it('badges the worst a card has to say, and a running one not at all', () => {
     const badge = (
       l: PluginControl | undefined,
-      o: { disabled?: boolean; refused?: boolean; warned?: boolean; login?: boolean } = {}
+      o: {
+        disabled?: boolean;
+        refused?: boolean;
+        warned?: boolean;
+        login?: boolean;
+        files?: 'warning' | 'error';
+      } = {}
     ) =>
       badgeOf({
         state: cardState(l, o.disabled === true),
         refused: o.refused === true,
         warned: o.warned === true,
         login: o.login === true,
+        files: o.files,
       });
     expect(badge(live('running'))).toBeUndefined();
     expect(badge(live('stopped', { stop: STOP }), { warned: true })).toEqual({
@@ -77,6 +84,13 @@ describe('the tiers', () => {
       tone: 'warn',
       icon: 'warning',
     });
+    // Its files near their limit (D201), before a login.
+    expect(badge(live('running'), { files: 'error', login: true })).toEqual({
+      tone: 'bad',
+      icon: 'refused',
+      word: 'its files are full',
+    });
+    expect(badge(live('running'), { files: 'warning' })).toMatchObject({ tone: 'warn' });
     expect(badge(live('running'), { login: true })).toEqual({
       tone: 'warn',
       icon: 'login',

@@ -13,7 +13,8 @@
  * Beside its documents, a plugin keeps files (`files`, bot-os.md D149): bytes by name under
  * `<instance>/files/`, each written atomically as a document is, mode 600, its media type and when
  * it was written kept beside it (`files/.meta/<name>.json`). A file over the size a file may have,
- * or that would take the instance's files past their total, is refused with why. A migration's
+ * or that would take the instance's files past their total (its node's own, read at each write,
+ * else the deployment's: bot-os.md D201), is refused with why. A migration's
  * staged copy hard-links the files rather than copying them: every write replaces a file by a
  * rename, never in place, so the store's own files stay as they were whatever the migration does.
  *
@@ -69,7 +70,10 @@ export interface FileLimits {
 
 const MB = 2 ** 20;
 
-/** The core's limits (D149): 16 MB a file, 256 MB an instance; a deployment sets its own. */
+/**
+ * The core's limits (D149): 16 MB a file, 256 MB an instance; a deployment sets its own, and a node
+ * its own total (D201).
+ */
 export const DEFAULT_FILE_LIMITS: FileLimits = { file: 16 * MB, total: 256 * MB };
 
 /** A file refused for its size. */
@@ -162,6 +166,8 @@ interface FileBackend {
   set(name: string, bytes: Uint8Array, meta: FileMeta): void;
   delete(name: string): void;
   list(): StoreFileInfo[];
+  /** What its files take together, in bytes, but `except`'s: their sizes alone, nothing else read. */
+  used(except?: string): number;
 }
 
 /** An instance's files on disk: `<dir>/<name>`, and what is kept of each in `<dir>/.meta/`. */
@@ -225,6 +231,19 @@ class DirFiles implements FileBackend {
       .map((n) => this.info(n))
       .filter((f) => f !== undefined);
   }
+  used(except?: string): number {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(this.dir, { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    let sum = 0;
+    for (const e of entries)
+      if (e.isFile() && !e.name.startsWith('.') && e.name !== except)
+        sum += fs.statSync(path.join(this.dir, e.name), { throwIfNoEntry: false })?.size ?? 0;
+    return sum;
+  }
 }
 
 interface MemoryFile extends FileMeta {
@@ -256,17 +275,23 @@ class MemoryFiles implements FileBackend {
   list(): StoreFileInfo[] {
     return [...this.files.keys()].map((n) => this.info(n) as StoreFileInfo);
   }
+  used(except?: string): number {
+    let sum = 0;
+    for (const [name, f] of this.files) if (name !== except) sum += f.bytes.byteLength;
+    return sum;
+  }
 }
 
 /** A plugin's files, its names and sizes checked, on a backend. */
 class BackendFiles implements StoreFiles {
   readonly backend: FileBackend;
-  private readonly limits: FileLimits;
+  /** Its limits now: read at each write, so that its node's own, changed, holds at once (D201). */
+  private readonly limits: () => FileLimits;
   private readonly now: () => number;
   private readonly changed: () => void;
   constructor(
     backend: FileBackend,
-    limits: FileLimits,
+    limits: () => FileLimits,
     now: () => number,
     changed: () => void = () => {}
   ) {
@@ -282,15 +307,12 @@ class BackendFiles implements StoreFiles {
     if (type !== undefined && (type.length > 127 || !MEDIA_TYPE.test(type)))
       throw new Error(`file ${name}: not a media type: ${JSON.stringify(type)}`);
     const size = bytes.byteLength;
-    const { file, total } = this.limits;
+    const { file, total } = this.limits();
     if (size > file)
       throw new FileLimitError(
         `file ${name} is ${sized(size)}, over the ${sized(file)} a file may be`
       );
-    const kept = this.backend
-      .list()
-      .filter((f) => f.name !== name)
-      .reduce((sum, f) => sum + f.size, 0);
+    const kept = this.backend.used(name);
     if (kept + size > total)
       throw new FileLimitError(
         `file ${name} (${sized(size)}) would take the files to ${sized(kept + size)}, ` +
@@ -321,11 +343,11 @@ class BackendFiles implements StoreFiles {
   }
   /** What every file takes together, in bytes. */
   used(): number {
-    return this.backend.list().reduce((sum, f) => sum + f.size, 0);
+    return this.backend.used();
   }
-  /** The limits it keeps to. */
+  /** The limits it keeps to, now. */
   get limit(): FileLimits {
-    return { ...this.limits };
+    return { ...this.limits() };
   }
 }
 
@@ -478,8 +500,10 @@ export class Stores {
   private readonly memoryFiles = new Map<string, Map<string, MemoryFile>>();
   private readonly now: () => number;
   private readonly changed: (id: string) => void;
-  /** How much an instance's files may take. */
+  /** How much an instance's files may take, unless its node sets its own total (D201). */
   readonly fileLimits: FileLimits;
+  /** The totals the nodes set for their instances' files, in bytes, by instance (D201). */
+  private readonly totals = new Map<string, number>();
 
   constructor(dataDir?: string, o: StoresOptions = {}) {
     this.dataDir = dataDir;
@@ -489,7 +513,27 @@ export class Stores {
   }
 
   private filesOn(backend: FileBackend, id: string): BackendFiles {
-    return new BackendFiles(backend, this.fileLimits, this.now, () => this.changed(id));
+    return new BackendFiles(
+      backend,
+      () => this.limitsOf(id),
+      this.now,
+      () => this.changed(id)
+    );
+  }
+
+  /** How much an instance's files may take now: its node's total, else the deployment's (D201). */
+  limitsOf(id: string): FileLimits {
+    const total = this.totals.get(id);
+    return total === undefined ? { ...this.fileLimits } : { ...this.fileLimits, total };
+  }
+
+  /**
+   * Sets the total an instance's files may take, in bytes, as its node says (D201); undefined, the
+   * deployment's again. It holds from the next write, for every store opened on the instance.
+   */
+  setFilesTotal(id: string, total: number | undefined): void {
+    if (total === undefined) this.totals.delete(id);
+    else this.totals.set(id, total);
   }
 
   /**

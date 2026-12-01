@@ -61,6 +61,7 @@ import {
   GRAPH_VERSION,
   GraphError,
   type GraphInput,
+  type GraphNode,
   loadOrder,
   nodeInputs,
   nodeManifest,
@@ -564,6 +565,7 @@ export class Core {
         const instance = this.entries.get(id)?.node.instance;
         return instance === undefined ? undefined : this.stores.internal(instance).files;
       },
+      fileLimits: this.stores.fileLimits,
     });
     this.driftMonitor = new DriftMonitor({
       clock: options.clock,
@@ -1225,6 +1227,33 @@ export class Core {
     return this.loadedGraph === undefined ? undefined : structuredClone(this.loadedGraph);
   }
 
+  /** A node's own total for its instance's files (D201), or the deployment's when it sets none. */
+  private limitFiles(n: GraphNode): void {
+    this.stores.setFilesTotal(
+      n.instance ?? n.id,
+      n.filesMaxMb === undefined ? undefined : n.filesMaxMb * 2 ** 20
+    );
+  }
+
+  /**
+   * What of a graph saved the instance puts in force without a restart (bot-os.md D201): each
+   * node's file limit, for a node that runs on the same instance of the same plugin in both. The
+   * graph it runs takes the change too, so that a save that changes nothing else needs no restart.
+   */
+  applyLive(graph: Graph): void {
+    const running = this.loadedGraph;
+    if (running === undefined) return;
+    const next = new Map(graph.nodes.map((n) => [n.id, n]));
+    for (const n of running.nodes) {
+      const m = next.get(n.id);
+      if (m === undefined || m.plugin !== n.plugin || (m.instance ?? m.id) !== (n.instance ?? n.id))
+        continue;
+      if (m.filesMaxMb === undefined) delete n.filesMaxMb;
+      else n.filesMaxMb = m.filesMaxMb;
+      this.limitFiles(n);
+    }
+  }
+
   /**
    * Checks the plugins and starts them in order. Throws a StartError, before any plugin runs, for
    * an error of the deployment; a plugin that fails at runtime fails only itself and its
@@ -1340,6 +1369,7 @@ export class Core {
     }
     this.entries = compiled.entries;
     this.loadedGraph = compiled.graph;
+    for (const n of compiled.graph.nodes) this.limitFiles(n);
     this.bus = compiled.bus;
     this.heldNodes = this.heldOf(compiled.held);
     this.keepSources();

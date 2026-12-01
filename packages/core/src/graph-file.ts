@@ -2,7 +2,8 @@
  * The instance's graph in its volume (docs/bot-os-api.md §2.3, bot-os.md D50): `<data>/graph.json`
  * is the only source of the instance's composition, its nodes and their edges. The core reads it at
  * start; the owner reads, checks, saves and rolls it back through the control API, and a restart
- * applies it (P8).
+ * applies it (P8), but for the nodes' file limits, which a save or a rollback puts in force at once
+ * (bot-os.md D201).
  *
  * - A missing file is an empty graph. A file that does not read, or that the check refuses, starts
  *   the instance with no nodes, and the file is kept as it is: the problems are reported (the
@@ -74,6 +75,11 @@ export interface GraphChecker {
   check(raw: unknown): GraphCheck;
   /** The graph the instance runs. */
   graph(): Graph | undefined;
+  /**
+   * Puts in force what of a graph written needs no restart (bot-os.md D201: each node's file
+   * limit), in the graph it runs too.
+   */
+  applyLive?(graph: Graph): void;
   /** Why the saved graph was not run at start; none when it was. */
   graphProblems(): GraphProblem[];
   /** The nodes whose ports their config declares, as the editor draws them (bot-os.md D74). */
@@ -277,6 +283,7 @@ export function printable(raw: unknown): Graph {
           ...(instance === undefined ? {} : { instance }),
           ...(account === undefined ? {} : { account }),
           ...(r['disabled'] === true ? { disabled: true } : {}),
+          ...(typeof r['filesMaxMb'] === 'number' ? { filesMaxMb: r['filesMaxMb'] } : {}),
           ...(config === undefined ? {} : { config }),
           ...(settings === undefined ? {} : { settings }),
         },
@@ -511,6 +518,7 @@ export function graphFileControls(
       throw new GraphFileError(`version ${id} is the current graph already`, [], 409);
     file.save(seal(graph), { source: 'rollback', restores: id });
     written(now ?? EMPTY, graph, 'rollback', by);
+    core.applyLive?.(graph);
     return redact({
       rolledBack: true,
       version: file.history.latest()?.id,
@@ -555,6 +563,8 @@ export function graphFileControls(
       const before = saved() ?? EMPTY;
       const changed = file.save(seal(checked.graph));
       if (changed) written(before, checked.graph, 'save', by);
+      // A node's file limit holds at once (D201): a save that changes nothing else needs no restart.
+      core.applyLive?.(checked.graph);
       return {
         saved: changed,
         restart: !sameGraph(checked.graph, core.graph()),

@@ -8,10 +8,12 @@ import { VirtualClock } from './clock.ts';
 import { controlServer } from './control-server.ts';
 import { Core } from './core.ts';
 import { FakeConnector, fakeConnectorPlugin } from './devkit.ts';
-import { type GraphInput } from './graph.ts';
+import { type Graph, type GraphInput } from './graph.ts';
 import { graphDiff, GraphFile, graphFileControls, locateProblem } from './graph-file.ts';
+import { graphText } from './graph-view.ts';
 import { definePlugin, type Plugin } from './plugin.ts';
 import { shutdown } from './shutdown.ts';
+import { type StoreFiles } from './store.ts';
 
 /** A game's parser that offers its score. */
 const scorer = definePlugin({
@@ -361,6 +363,57 @@ describe('the core on the graph file', () => {
     expect(
       (JSON.parse(fs.readFileSync(file.file, 'utf8')) as { edges: unknown[] }).edges
     ).toHaveLength(edges.length);
+    await core.stop();
+  });
+
+  it('puts a node’s file limit in force at a save or a rollback, with no restart (D201)', async () => {
+    const MB = 2 ** 20;
+    let files: StoreFiles | undefined;
+    const painter = definePlugin({
+      manifest: { id: 'painter', kinds: ['stats'], description: 'keeps pictures' },
+      create: (ctx) => {
+        files = ctx.store.files;
+        return {};
+      },
+    });
+    const graph = (node: Record<string, unknown>): GraphInput => ({
+      version: 2,
+      nodes: [{ id: 'painter', plugin: 'painter', instance: 'pictures', ...node }],
+      edges: [],
+    });
+    write('graph.json', graph({ filesMaxMb: 1 }));
+    const { core, file } = instance(painter);
+    await core.start();
+    const usage = () => core.controls.status().plugins.find((p) => p.id === 'painter')?.files;
+    // None kept: no usage on its control.
+    expect(usage()).toBeUndefined();
+    files?.write('a.png', new Uint8Array(MB - 10));
+    expect(usage()).toEqual({ used: MB - 10, limit: MB, default: 256 * MB });
+    expect(() => files?.write('b.png', new Uint8Array(20))).toThrow(
+      'over the 1.0 MB an instance may keep'
+    );
+    expect(graphText(core.graph() as Graph)).toContain(
+      'painter (painter), instance pictures, files 1 MB'
+    );
+    const controls = graphFileControls(file, core);
+    // Raised: in force at once, the running graph with it, so no restart.
+    expect(controls.save(graph({ filesMaxMb: 2 }))).toMatchObject({ saved: true, restart: false });
+    files?.write('b.png', new Uint8Array(20));
+    expect(usage()).toMatchObject({ limit: 2 * MB });
+    expect(core.graph()?.nodes[0]?.filesMaxMb).toBe(2);
+    // Taken out: the deployment's again.
+    expect(controls.save(graph({}))).toMatchObject({ restart: false });
+    expect(usage()).toMatchObject({ limit: 256 * MB });
+    expect(core.graph()?.nodes[0]).not.toHaveProperty('filesMaxMb');
+    // With another change, a restart all the same; the limit holds already.
+    expect(controls.save(graph({ filesMaxMb: 3, config: {} }))).toMatchObject({ restart: true });
+    expect(usage()).toMatchObject({ limit: 3 * MB });
+    // A rollback, the same way.
+    controls.rollback();
+    expect(usage()).toMatchObject({ limit: 256 * MB });
+    // A node of another instance in the graph saved takes nothing of it.
+    controls.save(graph({ instance: 'other', filesMaxMb: 5 }));
+    expect(usage()).toMatchObject({ limit: 256 * MB });
     await core.stop();
   });
 

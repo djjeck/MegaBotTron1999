@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type MigrationStore, Stores } from './store.ts';
+import { type MigrationStore, type StoreFiles, Stores } from './store.ts';
 
 // Windows has no POSIX modes: there, a file's is 0o666 (0o444 read-only), whatever was asked.
 const posixModes = process.platform !== 'win32';
@@ -250,6 +250,35 @@ describe('a store’s files (D149)', () => {
         .open('b')
         .files.write('x', new Uint8Array(2 ** 21 + 1))
     ).toThrow('file x is 2.0 MB, over the 2.0 MB a file may be');
+  });
+
+  it('keeps to an instance’s own total, changed in force at the next write (D201)', () => {
+    for (const stores of [
+      new Stores(dataDir, { fileLimits: { file: 3000, total: 4000 } }),
+      new Stores(undefined, { fileLimits: { file: 3000, total: 4000 } }),
+    ]) {
+      const files = stores.open('a').files as StoreFiles & { used(): number };
+      files.write('one', new Uint8Array(2500));
+      stores.setFilesTotal('a', 2000);
+      expect(stores.limitsOf('a')).toEqual({ file: 3000, total: 2000 });
+      // Another instance keeps the deployment's.
+      expect(stores.limitsOf('b')).toEqual({ file: 3000, total: 4000 });
+      expect(() => files.write('two', new Uint8Array(1))).toThrow('over the 2.0 KB');
+      // A store opened before the change, the one the plugin holds, sees it.
+      stores.setFilesTotal('a', 6000);
+      files.write('two', new Uint8Array(3000));
+      expect(files.used()).toBe(5500);
+      stores.setFilesTotal('a', undefined);
+      expect(() => files.write('three', new Uint8Array(1))).toThrow('over the 3.9 KB');
+    }
+    // On disk, what they take counts the files alone: neither what is kept of them nor a directory.
+    fs.mkdirSync(path.join(dataDir, 'instances', 'a', 'files', 'odd'));
+    expect((new Stores(dataDir).open('a').files as StoreFiles & { used(): number }).used()).toBe(
+      5500
+    );
+    expect((new Stores(dataDir).open('none').files as StoreFiles & { used(): number }).used()).toBe(
+      0
+    );
   });
 
   it('migrates them hard-linked, never copied, the store’s own left as they were', async () => {

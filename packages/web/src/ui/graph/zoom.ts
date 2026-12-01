@@ -25,14 +25,16 @@ export interface Badge {
 }
 
 /**
- * A card's badge (§7): red for a stop, a failure or the check's refusal; amber for its warning or a
- * login; grey for one off; the draft's for a change the next Apply makes; none for one running.
+ * A card's badge (§7): red for a stop, a failure, the check's refusal or its files full; amber for
+ * its warning, its files near their limit (D201) or a login; grey for one off; the draft's for a change the next Apply makes; none for one running.
  */
 export function badgeOf(o: {
   state: CardState;
   refused: boolean;
   warned: boolean;
   login: boolean;
+  /** Its files near their limit (D201): a warning, or an error. */
+  files?: 'warning' | 'error' | undefined;
 }): Badge | undefined {
   const { state } = o;
   if (state.look === 'halted')
@@ -43,6 +45,9 @@ export function badgeOf(o: {
     };
   if (o.refused) return { tone: 'bad', icon: 'refused', word: 'the check refuses it' };
   if (o.warned) return { tone: 'warn', icon: 'warning', word: 'the check warns of it' };
+  if (o.files === 'error') return { tone: 'bad', icon: 'refused', word: 'its files are full' };
+  if (o.files === 'warning')
+    return { tone: 'warn', icon: 'warning', word: 'its files near their limit' };
   if (o.login) return { tone: 'warn', icon: 'login', word: 'needs login' };
   if (state.look === 'grey') return { tone: 'grey', icon: 'power', word: state.word };
   if (state.tab !== undefined) return { tone: 'draft', icon: 'clock', word: state.tab };

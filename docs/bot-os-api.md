@@ -759,13 +759,16 @@ win. A node may be `"disabled": true` (absent: enabled), and a chat-out edge `"d
 the editor (bot-os.md D69, §4.12): any name, not empty and without spaces at its ends
 (`"group": "Quest"`; absent: none); the check accepts it, and nothing that runs reads it. A view
 node may name its `path` (bot-os.md D170): it is served at `/v/<path>/`, its id when absent; only a
-view has one, and no two views one. An edge goes from `node.port` (or `node`, when one of its
-outputs fits) to `node.port`, with its type and, for a chat, what it carries: a chat-in its `reads`
-and `senders`, a chat-out its `sends` and `commands` (each carries only its own). The core checks it
-with zod and against the manifests at load, and fails the start naming the node and the port: a
-plugin not in the image, a node twice, an instance named by two nodes or kept by another plugin
-(`node b: its instance tally is of the plugin other, not counter`), a setting the plugin does not
-have or refuses, an edge between ports of two types or to a port that is not there, an interface
+view has one, and no two views one. A node may set how much its instance's files may take together,
+in MB (`"filesMaxMb": 512`, a whole number above zero; absent: the deployment's, §4.2, bot-os.md
+D201): the core holds it from the next write, and a save or a rollback that changes nothing else
+needs no restart (the save answers `restart: false`). An edge goes from `node.port` (or `node`, when
+one of its outputs fits) to `node.port`, with its type and, for a chat, what it carries: a chat-in
+its `reads` and `senders`, a chat-out its `sends` and `commands` (each carries only its own). The
+core checks it with zod and against the manifests at load, and fails the start naming the node and
+the port: a plugin not in the image, a node twice, an instance named by two nodes or kept by another
+plugin (`node b: its instance tally is of the plugin other, not counter`), a setting the plugin does
+not have or refuses, an edge between ports of two types or to a port that is not there, an interface
 member not declared, a single input (or a chat-out output) bound twice, a connector account held
 twice, a required input or chat-out output unbound
 (`node actor: input port channel (chat-in of irc) is not bound`), a cycle of required edges.
@@ -1307,7 +1310,11 @@ interface StoreFiles {
   `file card-43.png (2.0 MB) would take the files to 257.0 MB, over the 256.0 MB an instance may keep`),
   a file replaced counted once. The deployment sets its own: `CoreOptions.fileLimits`
   (`{ file?, total? }`, in bytes), which the image's entry point sets from `FILE_MAX_MB` and
-  `FILES_MAX_MB` in its environment (in MB; unset, the defaults).
+  `FILES_MAX_MB` in its environment (in MB; unset, the defaults). **A node sets its own total**
+  (bot-os.md D201): its graph node's `filesMaxMb` (§2.1), edited in its panel; `FILES_MAX_MB` is
+  then only the total of the nodes that set none. The limits are read at each write
+  (`Stores.limitsOf`, `Stores.setFilesTotal`), so a total changed by a save holds at once, with no
+  restart. What a node's files take is in `GET /status` (its `files`, §4.11) while it keeps any.
 - **Migrations** see the files (`MigrationStore` is a `Store`). The staged copy hard-links them
   rather than copying them (a copy where the file system refuses a link), as they may be large: a
   write replaces a file by a rename and a delete unlinks it, never a change in place, so the store's
@@ -2321,6 +2328,11 @@ control API, the web UI and later the agents, whose grants will be subsets of it
   if it keeps a state (its instance's `view`, bot-os.md D72), one line of it (`summary`), for its
   card; a connector whose queue coalesced sends since the start says so there too
   (`2 sends coalesced: a + b (2)`, D73).
+- **What a node's files take** (bot-os.md D201), its `files` in `GET /status`, while it keeps any:
+  `{ used, limit, default? }` in bytes, `limit` its node's own total or the deployment's, `default`
+  the deployment's; their sizes alone are read (a directory listing and a `stat` each). The editor
+  warns on its card from 85 % of the limit, shows an error from 95 %, and offers the limit in its
+  panel.
 - **What holds a node back** (bot-os.md D98), its `backoff` in `GET /status`, while there is any:
   each command the retry-loop guard holds back (§4.6, Command answers),
   `{ account, chat, command, reason, count, until }`.

@@ -25,6 +25,8 @@
  *   node, from the config as its plugin's schema makes it (`resolveInputs`): a required one the
  *   config leaves unresolved fails the start, naming the node.
  * - A node may name the `group` it is drawn in (bot-os.md D69), which the run ignores.
+ * - A node may set how much its instance's files may take (`filesMaxMb`, bot-os.md D201): the core
+ *   puts it in force at a save, with no restart (`Core.applyLive`).
  * - A plugin's chat commands are served through a commands edge (bot-os.md D109), from a
  *   connector's commands output to the plugin's commands input, with which commands it `serves`
  *   (none: all), the `chats` it answers in and every private chat (`privateChats`), who may ask
@@ -118,6 +120,16 @@ export const graphSchema = z.strictObject({
        * has one, and no two views one.
        */
       path: z.string().regex(PLUGIN_ID, 'expected lower-case words and dashes').optional(),
+      /**
+       * How much its instance's files may take together, in MB (bot-os.md D201); absent, the
+       * deployment's total (`FILES_MAX_MB`, else 256). Put in force by a save, without a restart.
+       */
+      filesMaxMb: z
+        .number()
+        .int()
+        .positive()
+        .max(2 ** 30)
+        .optional(),
     })
   ),
   edges: z

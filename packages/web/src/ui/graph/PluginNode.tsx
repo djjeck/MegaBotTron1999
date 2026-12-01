@@ -28,7 +28,9 @@
  * (disabled, a stop cleared, added) a dashed ring and a tab that names it. The check's refusal and
  * warning ring it too, in their colours, the refusal's tab saying it blocks Apply; selected, a solid
  * ring, which wins. A connector's cards show its account's connection (D111) when it is not
- * connected, a parser its drift (P5) while it is recent.
+ * connected, a parser its drift (P5) while it is recent, a node its files as they near their limit
+ * (D201): amber from 85 %, red from 95 %, with what they take (`241 / 256 MB`), on its pill and its
+ * screen's last line, unless the check has something to say there.
  */
 import type { Node, NodeProps } from '@xyflow/react';
 import { Handle, Position, useStore } from '@xyflow/react';
@@ -44,6 +46,7 @@ import type {
 import { CardActionsContext } from './card-actions.ts';
 import type { CardSide } from './cards.ts';
 import { cardTitle } from './cards.ts';
+import { filesAlert } from './Files.tsx';
 import { Icon } from './Icon.tsx';
 import { iconOf, KIND_INFO, kindOf } from './kinds.ts';
 import type { PortTone } from './ports.ts';
@@ -258,7 +261,7 @@ function TrayBar(props: { node: string; title: string; tray: Tray }) {
 interface Pill {
   text: string;
   tone: Tone;
-  icon?: 'power' | 'link' | 'stopped' | 'refused' | 'spin' | 'login' | undefined;
+  icon?: 'power' | 'link' | 'stopped' | 'refused' | 'spin' | 'login' | 'warning' | undefined;
   /** More, on hover. */
   title?: string | undefined;
 }
@@ -360,6 +363,8 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
   const tier = useStore((s) => tierOf(s.transform[2]));
   const login = connection?.phase === NEEDS_LOGIN;
   const drifting = drift !== undefined && (drift.tripped || drift.recent > 0);
+  // Its files near their limit (D201), as its control says.
+  const full = filesAlert(live?.files);
   // One pill, for the first exception: its state's, then its account's, then its drift.
   const pill: Pill | undefined =
     state.pill ??
@@ -377,7 +382,14 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
               tone: drift.tripped ? 'bad' : 'warn',
               title: 'drift (P5): messages its parser could not read, of late and unread',
             }
-          : undefined);
+          : full !== undefined
+            ? {
+                text: full.text,
+                tone: full.tone === 'error' ? 'bad' : 'warn',
+                icon: full.tone === 'error' ? 'refused' : 'warning',
+                title: full.title,
+              }
+            : undefined);
   const readout: Readout | undefined =
     state.screen ??
     (login
@@ -399,7 +411,9 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
       ? { text: problems[0] ?? '', all: problems, tone: 'error' as const }
       : warnings.length > 0
         ? { text: warnings[0] ?? '', all: warnings, tone: 'warning' as const }
-        : undefined;
+        : full !== undefined
+          ? { text: `files ${full.text}`, all: [full.title], tone: full.tone }
+          : undefined;
   // One ring at a time: selected, then the check's refusal, its warning, then the draft's change.
   const ring = shown
     ? 'selected'
@@ -465,6 +479,7 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
       refused: problems.length > 0,
       warned: warnings.length > 0,
       login,
+      files: full?.tone,
     });
     const chip = tier === 'compact' ? chipOf(readout) : undefined;
     return (
