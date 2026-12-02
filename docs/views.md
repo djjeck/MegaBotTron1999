@@ -370,6 +370,29 @@ kept by a cast node wired to the view's `cast` input, `files: ['cast']`); `optio
 as written. It may open a dialog over the page. One that fails says why in its place. How a module
 writes, builds and ships one: [widgets.md](widgets.md).
 
+### A leaf of an optional member
+
+A view that works with an older node too (a member added in a later version, one a provider may not
+offer) marks that member optional in its input's contract (bot-os.md D214), and the leaves that read
+it are drawn only while the node bound there offers it (D223):
+
+```ts
+inputs: {
+  shop: {
+    type: 'interface', plugin: 'shop', optional: true,
+    contract: { 'state.history': { optional: true }, 'actions.restock': { optional: true } },
+  },
+},
+// …
+{ show: 'list', from: 'shop', read: 'history', label: 'What it sold' }
+{ show: 'form', from: 'shop', action: 'restock', label: 'Restock' }
+```
+
+Bound to a shop that offers `history` and `restock`, both cards show; bound to one that does not,
+the input still binds, neither card is drawn nor its read asked, and the graph's check passes them
+by. A tab's `count` of such a read is shown likewise. A member not marked optional is needed, as
+before: the edge refuses a node without it.
+
 ## The layouts
 
 ### grid: columns of cards

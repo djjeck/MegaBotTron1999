@@ -3,7 +3,14 @@ import { z } from 'zod';
 import { GraphError, resolveGraph, viewPath } from './graph.ts';
 import { describeNodes, graphText } from './graph-view.ts';
 import { type Manifest, type ManifestInput, parseManifest } from './manifest.ts';
-import { selectorIssues, tabShown, viewTabsWhen } from './widgets.ts';
+import {
+  leafMembers,
+  leafShown,
+  selectorIssues,
+  tabShown,
+  type ViewLeaf,
+  viewTabsWhen,
+} from './widgets.ts';
 
 /** A made-up game's ledger: its players, each with their gold, and an action that pays one. */
 const ledger = parseManifest({
@@ -314,5 +321,98 @@ describe('a widget showing the files of another node it is wired to (D220)', () 
     expect(() => parseManifest(placed(['nowhere']))).toThrow(
       'view.sections.1.columns.1.files.0: nowhere is not among its interface inputs'
     );
+  });
+});
+
+describe('a view’s leaf shown only while its node offers the optional member it reads (D223)', () => {
+  /** A ledger of an older version: no player read. */
+  const older = parseManifest({
+    id: 'ledger-old',
+    kinds: ['stats'],
+    description: 'an older ledger',
+    interface: {
+      state: {
+        players: {
+          help: 'Every player',
+          output: z.array(z.object({ name: z.string(), gold: z.number() })),
+        },
+      },
+    },
+  });
+  const optionalView = parseManifest(
+    view({
+      id: 'ledger-view',
+      inputs: {
+        ledger: {
+          type: 'interface',
+          members: ['state.players'],
+          contract: {
+            'state.player': { optional: true },
+            'actions.pay': { optional: true },
+          },
+          optional: true,
+        },
+      },
+      view: {
+        title: 'Ledger',
+        sections: [
+          {
+            show: 'tabs',
+            tabs: [
+              {
+                title: 'Log',
+                count: { from: 'ledger', read: 'player', input: { name: 'alice' }, path: 'log' },
+                sections: [
+                  {
+                    show: 'list',
+                    from: 'ledger',
+                    read: 'player',
+                    input: { name: 'x' },
+                    path: 'log',
+                  },
+                  { show: 'form', from: 'ledger', action: 'pay' },
+                ],
+              },
+            ],
+          },
+          { show: 'table', from: 'ledger', read: 'players', columns: ['name', 'gold'] },
+        ],
+      },
+    })
+  );
+
+  it('binds a node without an optional member its leaves read, and checks those leaves only where it is offered', () => {
+    const plugins = new Map([older, optionalView, ledger].map((p) => [p.id, p]));
+    const wired = (plugin: string) =>
+      refused(
+        graph(
+          [
+            { id: 'ledger', plugin },
+            { id: 'ledger-view', plugin: 'ledger-view' },
+          ],
+          bound
+        ),
+        plugins
+      );
+    expect(wired('ledger-old')).toEqual([]);
+    expect(wired('ledger')).toEqual([]);
+  });
+
+  it('names the members a leaf needs, and shows it while each optional one is offered', () => {
+    const list = { show: 'list', from: 'ledger', read: 'player' } as ViewLeaf;
+    const form = {
+      show: 'form',
+      from: 'ledger',
+      action: 'pay',
+      current: { read: 'player' },
+    } as ViewLeaf;
+    expect(leafMembers(list)).toEqual(['state.player']);
+    expect(leafMembers(form)).toEqual(['actions.pay', 'state.player']);
+    expect(leafMembers({ show: 'form', from: 'ledger', settings: ['rate'] } as ViewLeaf)).toEqual(
+      []
+    );
+    expect(leafShown(list, ['state.player'], () => false)).toBe(false);
+    expect(leafShown(list, ['state.player'], () => true)).toBe(true);
+    expect(leafShown(list, [], () => false)).toBe(true);
   });
 });

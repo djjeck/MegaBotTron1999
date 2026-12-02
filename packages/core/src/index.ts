@@ -638,6 +638,8 @@ export {
   knownZone,
   layoutIssues,
   type LeafAt,
+  leafMembers,
+  leafShown,
   optionsSchema,
   type OptionsSource,
   type PlacementAt,

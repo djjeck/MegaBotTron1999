@@ -18,6 +18,9 @@
  *   while its last ask is unanswered (D172), and those of a node at once after an action ran on it
  *   (once its unanswered ask is answered, if one is). Each is keyed by its node, its read and its
  *   input.
+ * - **A leaf of an optional member** (D223): a leaf whose read (a form's action, its preset) its
+ *   input's contract marks optional (D214) is not drawn, nor asked, while its node does not offer
+ *   it; a tab's count neither.
  * - **Its layout** is read once, then again when its change stream says the instance restarted (a
  *   module upgraded may change it), and every ten minutes.
  */
@@ -151,9 +154,47 @@ const openTab = (tabs: readonly Tab[], tab: string | undefined): number => {
   return i < 0 ? 0 : i;
 };
 
+/**
+ * Whether the node bound to an input offers a member (D223): always, unless the view's input marks
+ * it optional (D214, `optionalMembers`) and the node's interface has it not.
+ */
+export type Offered = (from: string, member: string) => boolean;
+
+/** The view's `Offered`, from its inputs and the nodes bound to them. */
+export function offeredOf(
+  view: NodeView | undefined,
+  bound: Readonly<Record<string, string>>,
+  byId: ReadonlyMap<string, NodeView>
+): Offered {
+  return (from, member) => {
+    const input = view?.inputs[from];
+    const optional = input?.type === 'interface' ? (input.optionalMembers ?? []) : [];
+    if (!optional.includes(member)) return true;
+    const node = bound[from] === undefined ? undefined : byId.get(bound[from] as string);
+    const [kind, name] = member.split('.');
+    const list = kind === 'state' ? node?.interface.reads : node?.interface.actions;
+    return list?.some((m) => m.name === name) === true;
+  };
+}
+
+/** The members a leaf needs to be drawn (D223), as the core's `leafMembers`. */
+export const leafMembers = (leaf: ViewLeaf): string[] =>
+  leaf.show !== 'form'
+    ? [`state.${leaf.read}`]
+    : [
+        ...(leaf.action === undefined ? [] : [`actions.${leaf.action}`]),
+        ...(leaf.current === undefined ? [] : [`state.${leaf.current.read}`]),
+      ];
+
+/** Whether a leaf is drawn (D223): each member it needs offered. */
+const leafShown = (leaf: ViewLeaf, offered: Offered | undefined): boolean =>
+  offered === undefined || leafMembers(leaf).every((m) => offered(leaf.from, m));
+
 /** What every leaf of the page is drawn with. */
 interface Context {
   bound: Readonly<Record<string, string>>;
+  /** Whether a node offers a member its input marks optional (D223). */
+  offered?: Offered;
   byId: ReadonlyMap<string, NodeView>;
   answers: Answers;
   address: Address;
@@ -219,7 +260,7 @@ export function configInputs(sections: readonly ViewSection[]): Set<string> {
 /** The reads the page shows now: the open tabs', the counts, the selector, the drawer, the forms'. */
 export function asksOf(
   sections: readonly ViewSection[],
-  c: Pick<Context, 'bound' | 'answers' | 'address'>,
+  c: Pick<Context, 'bound' | 'answers' | 'address' | 'offered'>,
   selector: ViewSelector | undefined
 ): Ask[] {
   const out = new Map<string, Ask>();
@@ -231,6 +272,8 @@ export function asksOf(
   };
   if (selector !== undefined) add(selector.from, selector.read, selector.input ?? {});
   const leaf = (l: ViewLeaf, row?: unknown): void => {
+    // A leaf not drawn, its member not offered (D223), asks nothing.
+    if (!leafShown(l, c.offered)) return;
     if (l.show === 'form') {
       if (l.current !== undefined)
         add(l.from, l.current.read, withSelected(l.current.input, c.address.s, row));
@@ -250,7 +293,8 @@ export function asksOf(
         // A tab hidden until its input is bound (D215) asks nothing, its count neither.
         const tabs = shownTabs(s, c.bound);
         for (const t of tabs)
-          if (t.count !== undefined) add(t.count.from, t.count.read, t.count.input ?? {});
+          if (t.count !== undefined && c.offered?.(t.count.from, `state.${t.count.read}`) !== false)
+            add(t.count.from, t.count.read, t.count.input ?? {});
         walk(tabs[openTab(tabs, c.address.tab)]?.sections ?? []);
       } else if (s.show === 'grid' || s.show === 'card') walk(s.sections);
       else leaf(s);
@@ -295,9 +339,13 @@ export function ViewPage(props: PageProps) {
     });
   }, []);
 
+  const offered = useMemo(
+    () => offeredOf(node, bound, new Map(nodes.map((n) => [n.id, n]))),
+    [node, bound, nodes]
+  );
   const asks = useMemo(
-    () => asksOf(page?.sections ?? [], { bound, answers, address }, page?.selector),
-    [page, bound, answers, address]
+    () => asksOf(page?.sections ?? [], { bound, answers, address, offered }, page?.selector),
+    [page, bound, answers, address, offered]
   );
   const keys = asks.map(keyOfAsk).join('\u0000');
   const current = useRef(asks);
@@ -446,6 +494,7 @@ export function ViewPage(props: PageProps) {
   };
   const c: Context = {
     bound,
+    offered,
     byId,
     answers,
     address,
@@ -549,7 +598,7 @@ function Tabs(props: { section: ViewSection & { show: 'tabs' }; c: Context }) {
   const tabs = shownTabs(s, c.bound);
   const open = openTab(tabs, c.address.tab);
   const count = (n: ViewCount | undefined): string | undefined => {
-    if (n === undefined) return undefined;
+    if (n === undefined || c.offered?.(n.from, `state.${n.read}`) === false) return undefined;
     const a = answerOf(c, n.from, n.read, n.input ?? {});
     return a === undefined || 'error' in a ? undefined : words(countOf(at(a.value, n.path)));
   };
@@ -588,6 +637,8 @@ function Tabs(props: { section: ViewSection & { show: 'tabs' }; c: Context }) {
  */
 function Leaf(props: { leaf: ViewLeaf; c: Context; row?: unknown; titled?: boolean }) {
   const { leaf, c, row } = props;
+  // Its member, optional, not offered by its node (D223): not drawn.
+  if (!leafShown(leaf, c.offered)) return null;
   const node =
     c.bound[leaf.from] === undefined ? undefined : c.byId.get(c.bound[leaf.from] as string);
   const reads = node?.interface.reads ?? [];

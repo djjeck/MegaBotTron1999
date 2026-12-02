@@ -403,7 +403,11 @@ the kind of section and nothing else; `format` says how a value is drawn.
   with `series` (or several measures not picked), a series' `points` or `label` or a `tip` its value
   has not, a `range` it does not offer. Every leaf says what it says when empty (`empty`, else
   `Nothing yet`), says it is loading while its read is asked, and, when its read fails, says so in
-  its own card, naming its input and its read.
+  its own card, naming its input and its read. **A leaf of an optional member** (D223): a leaf whose
+  read (a form's action, or the read that presets it) its input's contract marks optional
+  (`contract: { 'state.history': { optional: true } }`, D214) binds a node without it, and is drawn
+  (and asked, and checked) only while that node offers it; a tab's count likewise. Any other member
+  of a leaf is needed, as before.
 - **A table** may be searched (`search: true`, every column, or the paths named), sorted
   (`sort: true`, by its headers; `defaultSort: { path, direction }`) and paged (`pageSize`); it
   scrolls sideways in its card. **A column** (and a drawer's field, a gallery's badge) is a path or

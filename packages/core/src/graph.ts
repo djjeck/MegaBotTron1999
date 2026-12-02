@@ -52,6 +52,7 @@ import {
   describePort,
   type InputPort,
   mismatch,
+  optionalMembers,
   type OutputPort,
   PORT_TYPES,
   type PortType,
@@ -61,6 +62,7 @@ import {
 import {
   countIssues,
   formIssues,
+  leafShown,
   rowsOf,
   selectorIssues,
   viewCounts,
@@ -981,6 +983,10 @@ function viewProblems(
       if (of === undefined) continue;
       const reads = of.manifest.interface.state ?? {};
       const actions = of.manifest.interface.actions ?? {};
+      // A leaf that needs a member its input marks optional (D214), not offered: not drawn (D223).
+      const input = n.manifest.inputs[leaf.from];
+      const optional = input?.type === 'interface' ? optionalMembers(input) : [];
+      if (!leafShown(leaf, optional, (m) => offers(of, m))) continue;
       // A drawer's sections read their row's values: the rows of the leaf that opens it.
       const parent = drawerOf === undefined ? undefined : boundTo(drawerOf.from);
       const rows =
@@ -1003,7 +1009,11 @@ function viewProblems(
     }
     for (const { count, path } of viewCounts(view)) {
       const of = boundTo(count.from);
-      if (of !== undefined)
+      const input = n.manifest.inputs[count.from];
+      const optional = input?.type === 'interface' ? optionalMembers(input) : [];
+      const member = `state.${count.read}`;
+      // A count of a read its input marks optional (D214), not offered: not shown (D223).
+      if (of !== undefined && (!optional.includes(member) || offers(of, member)))
         said(
           path.join('.'),
           count.from,
@@ -1013,6 +1023,13 @@ function viewProblems(
     }
   }
   return out;
+}
+
+/** Whether a node's interface offers a member (`state.<read>`, `actions.<action>`). */
+function offers(node: ResolvedNode, member: string): boolean {
+  const [kind, name = ''] = member.split('.');
+  const of = kind === 'state' ? node.manifest.interface.state : node.manifest.interface.actions;
+  return of !== undefined && Object.hasOwn(of, name);
 }
 
 /** A view node's path (D170): its own, else its id. */

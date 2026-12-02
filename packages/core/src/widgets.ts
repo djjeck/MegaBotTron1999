@@ -1707,6 +1707,29 @@ export function viewLeaves(view: { sections: readonly ViewSection[] }): LeafAt[]
   return out;
 }
 
+/**
+ * The members of its node a leaf needs to be drawn (D223): its read's (`state.<read>`); a form's,
+ * its action (`actions.<action>`) and the read it is preset from. A leaf one of whose members its
+ * input's contract marks optional (D214) is not drawn while its node does not offer it.
+ */
+export function leafMembers(leaf: ViewLeaf): string[] {
+  if (leaf.show !== 'form') return [`state.${leaf.read}`];
+  return [
+    ...(leaf.action === undefined ? [] : [`actions.${leaf.action}`]),
+    ...(leaf.current === undefined ? [] : [`state.${leaf.current.read}`]),
+  ];
+}
+
+/**
+ * Whether a leaf is drawn (D223): unless one of the members it needs (`leafMembers`) is among those
+ * its input marks optional (`optional`, D214) and its node does not offer it (`offers`).
+ */
+export const leafShown = (
+  leaf: ViewLeaf,
+  optional: readonly string[],
+  offers: (member: string) => boolean
+): boolean => leafMembers(leaf).every((m) => !optional.includes(m) || offers(m));
+
 /** Every tab's count of a view (D170). */
 export function viewCounts(view: { sections: readonly ViewSection[] }): CountAt[] {
   const out: CountAt[] = [];
