@@ -33,6 +33,7 @@ import {
   describePort,
   type InputPort,
   type ManifestInputPort,
+  optionalMembers,
   type OutputPort,
   PORT_TYPE_INFO,
 } from './ports.ts';
@@ -274,6 +275,8 @@ export type PortView = (
       type: 'interface';
       plugin?: string;
       members: string[];
+      /** An input's: the members of `members` its contract marks optional (D214), not needed to bind. */
+      optionalMembers?: string[];
       /** An input's: the kind of node it needs (D183). */
       kind?: Kind;
       /**
@@ -449,6 +452,7 @@ function inputView(
     type: 'interface',
     ...(p.plugin === undefined ? {} : { plugin: p.plugin }),
     members: [...p.members],
+    ...(optionalMembers(p).length === 0 ? {} : { optionalMembers: optionalMembers(p) }),
     ...(p.kind === undefined ? {} : { kind: p.kind }),
     ...refusals(p, offered),
     ...base,

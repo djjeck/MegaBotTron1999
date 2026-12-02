@@ -772,6 +772,16 @@ describe('an edge dragged (#4)', () => {
     expect(bindProblem(face, port({ type: 'interface', plugin: 'cards', members: [] }))).toBe(
       'interface port cannot bind interface port'
     );
+    // A member its contract marks optional (D214) need not be offered.
+    const optional = port({
+      type: 'interface',
+      members: ['state.get', 'state.extra'],
+      optionalMembers: ['state.extra'],
+    });
+    expect(bindProblem(face, optional)).toBeUndefined();
+    expect(bindProblem(port({ type: 'interface', plugin: 'dice', members: [] }), optional)).toBe(
+      'dice does not declare state.get'
+    );
     // Its contract (D183): the core's verdict, by plugin.
     const contract = port({
       type: 'interface',

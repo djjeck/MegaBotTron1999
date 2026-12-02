@@ -276,6 +276,83 @@ describe('plugin instances', () => {
 });
 
 describe('contracts', () => {
+  it('bind an interface lacking an optional member, which its node finds absent (D214)', async () => {
+    /** A parser offering `state.rest`, and `state.mood` when `moody`. */
+    const parserOf = (id: string, moody: boolean) =>
+      definePlugin({
+        manifest: {
+          id,
+          kinds: ['parser'],
+          description: id,
+          interface: {
+            state: {
+              rest: { help: 'its rest', output: z.string() },
+              ...(moody ? { mood: { help: 'its mood', output: z.string() } } : {}),
+            },
+          },
+        },
+        create: () => ({
+          interface: {
+            state: { rest: () => `${id} rests`, ...(moody ? { mood: () => 'glad' } : {}) },
+          },
+        }),
+      });
+    const used: string[] = [];
+    const turns = definePlugin({
+      manifest: {
+        id: 'turns',
+        kinds: ['actor'],
+        description: 'turns',
+        inputs: {
+          parser: {
+            type: 'interface',
+            kind: 'parser',
+            contract: {
+              'state.rest': { output: z.string() },
+              'state.mood': { output: z.string(), optional: true },
+            },
+          },
+        },
+      },
+      create: (ctx) => ({
+        start: () => {
+          const parser = ctx.use<{ state: { rest(): string; mood?: () => string } }>('parser');
+          const mood = parser.state.mood === undefined ? 'no mood' : parser.state.mood();
+          used.push(
+            `${ctx.id}: ${parser.state.rest()}, ${mood}, ${String('mood' in parser.state)}`
+          );
+        },
+      }),
+    });
+    const core = new Core({
+      clock: new VirtualClock(),
+      graph: () =>
+        withInstances(
+          {
+            version: 2,
+            nodes: [
+              { id: 'lore', plugin: 'lore' },
+              { id: 'epic', plugin: 'epic' },
+              { id: 'turns', plugin: 'turns' },
+            ],
+            edges: [],
+          },
+          'turns',
+          [
+            { id: 'lore-turns', edges: [{ from: 'lore', to: 'lore-turns.parser' }] },
+            { id: 'epic-turns', edges: [{ from: 'epic', to: 'epic-turns.parser' }] },
+          ]
+        ),
+    });
+    core.register(parserOf('lore', false), parserOf('epic', true), turns);
+    await core.start();
+    expect(used).toEqual([
+      'lore-turns: lore rests, no mood, false',
+      'epic-turns: epic rests, glad, true',
+    ]);
+    await core.stop();
+  });
+
   it('fit any interface that declares their members, and say what one lacks', () => {
     const contract: InputPort = { type: 'interface', members: ['state.rest'], optional: false };
     expect(describePort(contract)).toBe('interface with state.rest');

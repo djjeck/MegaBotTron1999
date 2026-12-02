@@ -266,11 +266,18 @@ export const inputSchema = z.discriminatedUnion('type', [
        * `input` (what it sends: an action's, a read's) and `output` (what it expects back), as zod
        * schemas. Only an interface whose members' schemas fit them binds it: what it sends taken by
        * the member, what the member gives fitting what it expects. Its members are among `members`.
+       * A member marked `optional` (D214) need not be offered: an interface without it binds, and
+       * the node using it finds it absent (`undefined` in its `state` or `actions`); offered, its
+       * schemas must fit as any other's.
        */
       contract: z
         .record(
           z.string().regex(MEMBER, 'expected state.<read> or actions.<action>'),
-          z.strictObject({ input: zodSchema.optional(), output: zodSchema.optional() })
+          z.strictObject({
+            input: zodSchema.optional(),
+            output: zodSchema.optional(),
+            optional: z.boolean().optional(),
+          })
         )
         .optional(),
       ...common,
@@ -500,7 +507,9 @@ export function mismatch(input: InputPort, output: OutputPort): string | undefin
   if (input.kind !== undefined && output.kinds !== undefined && !output.kinds.includes(input.kind))
     return `${output.plugin} is not ${/^[aeiou]/u.test(input.kind) ? 'an' : 'a'} ${input.kind}: ${no}`;
   const members = [...new Set([...input.members, ...Object.keys(input.contract ?? {})])];
-  const missing = members.filter((m) => !output.members.includes(m));
+  // A member its contract marks optional (D214) need not be offered.
+  const optional = optionalMembers(input);
+  const missing = members.filter((m) => !output.members.includes(m) && !optional.includes(m));
   if (missing.length > 0) {
     // A member its plugin removed says what replaces it (D210).
     const removed = missing.flatMap((m) => {
@@ -510,6 +519,16 @@ export function mismatch(input: InputPort, output: OutputPort): string | undefin
     return `${output.plugin} does not declare ${missing.join(', ')}${removed.length === 0 ? '' : ` (${removed.join('; ')})`}`;
   }
   return contractUnfit(input, output);
+}
+
+/**
+ * The members an interface input's contract marks optional (bot-os.md D214): an interface that
+ * offers none of them still binds it, and its node finds each one absent.
+ */
+export function optionalMembers(input: {
+  contract?: Record<string, { optional?: boolean | undefined }> | undefined;
+}): string[] {
+  return Object.entries(input.contract ?? {}).flatMap(([m, c]) => (c.optional === true ? [m] : []));
 }
 
 /**

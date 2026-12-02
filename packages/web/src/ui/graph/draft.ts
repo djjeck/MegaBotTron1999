@@ -683,7 +683,10 @@ export function bindProblem(output: PortView, input: PortView): string | undefin
   // Its contract (D183): the core's verdict on each plugin offered, which the editor cannot make.
   const refused = output.plugin === undefined ? undefined : input.refuses?.[output.plugin];
   if (refused !== undefined) return refused;
-  const missing = input.members.filter((m) => !output.members.includes(m));
+  // A member its contract marks optional (D214) need not be offered.
+  const missing = input.members.filter(
+    (m) => !output.members.includes(m) && input.optionalMembers?.includes(m) !== true
+  );
   return missing.length === 0
     ? undefined
     : `${output.plugin ?? output.label} does not declare ${missing.join(', ')}`;

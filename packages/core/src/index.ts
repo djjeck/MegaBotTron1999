@@ -506,6 +506,7 @@ export {
   mismatch,
   namespaceOf,
   type NamespaceSource,
+  optionalMembers,
   type OutputPort,
   type OutputPortInput,
   OWNER,

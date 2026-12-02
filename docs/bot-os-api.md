@@ -688,6 +688,16 @@ is not judged there. The `player`'s `state` carries the readiness contract (`REA
 state's `parser` the parser's (`TURN_PARSER_CONTRACT`), the same schemas the plugins that offer them
 declare.
 
+**A contract may mark members optional** (`optional: true` on a member, bot-os.md D214): an
+interface that does not offer one still binds the input, and its node finds the member **absent**:
+not a key of what `ctx.use` gives (`state` or `actions`), so `undefined`, tested with
+`iface.state.extra === undefined` (or `'extra' in iface.state`), and typed optional by the plugin
+(`extra?: () => string`). An interface that offers it must fit its schemas, as any member's (an
+optional member is not a way past the contract), and the members not marked stay required. The check
+says nothing of an optional member that is missing; the editor's view of the input lists them
+(`optionalMembers`, among `members`), and the editor binds as the core does.
+`optionalMembers(input)` (`packages/core/src/ports.ts`) lists an input's.
+
 ```ts
 inputs: {
   state: {
@@ -696,6 +706,7 @@ inputs: {
     contract: {
       'state.bot': { output: z.string() },
       'actions.sent': { input: z.object({ chat: z.string(), t: z.number() }) },
+      'state.mood': { output: z.string(), optional: true }, // absent when not offered (D214)
     },
   },
 },

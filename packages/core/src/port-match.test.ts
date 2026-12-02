@@ -7,7 +7,13 @@ import { z } from 'zod';
 import { GraphError, type GraphInput, resolveGraph } from './graph.ts';
 import { describePlugin } from './graph-view.ts';
 import { type Manifest, type ManifestInput, parseManifest } from './manifest.ts';
-import { describePort, type InputPort, mismatch, type OutputPort } from './ports.ts';
+import {
+  describePort,
+  type InputPort,
+  mismatch,
+  optionalMembers,
+  type OutputPort,
+} from './ports.ts';
 
 const manifests = (...ms: ManifestInput[]): Map<string, Manifest> =>
   new Map(ms.map((m) => [m.id, parseManifest(m)]));
@@ -267,5 +273,66 @@ describe("an interface input's contract (D183)", () => {
     expect(describePlugin(ms.get('fits') as Manifest).outputs['interface']).not.toHaveProperty(
       'schemas'
     );
+  });
+});
+
+describe("an interface input's optional members (D214)", () => {
+  const reader: ManifestInput = {
+    id: 'reader',
+    kinds: ['actor'],
+    description: 'reads a state',
+    inputs: {
+      state: {
+        type: 'interface',
+        kind: 'state',
+        contract: {
+          'state.ready': { output: z.number() },
+          'state.extra': { output: z.string(), optional: true },
+        },
+      },
+    },
+  };
+  const extra = (id: string, out: z.ZodType): ManifestInput => ({
+    id,
+    kinds: ['state'],
+    description: id,
+    interface: {
+      state: {
+        ready: { help: 'ready', output: z.number() },
+        extra: { help: 'extra', output: out },
+      },
+    },
+  });
+
+  it('binds an interface without one, checks one offered, and still needs the others', () => {
+    const ms = manifests(
+      reader,
+      offering('plain', 'state'),
+      extra('fits', z.string()),
+      extra('odd', z.number()),
+      {
+        id: 'bare',
+        kinds: ['state'],
+        description: 'bare',
+        interface: { state: { extra: { help: 'extra', output: z.string() } } },
+      }
+    );
+    const input = ms.get('reader')?.inputs['state'] as InputPort;
+    expect(optionalMembers(input as { contract?: Record<string, { optional?: boolean }> })).toEqual(
+      ['state.extra']
+    );
+    const out = (id: string) => ms.get(id)?.outputs['interface'] as OutputPort;
+    expect(mismatch(input, out('plain'))).toBeUndefined();
+    expect(mismatch(input, out('fits'))).toBeUndefined();
+    expect(mismatch(input, out('odd'))).toBe(
+      'odd does not fit its contract: state.extra: its output is a number, not string'
+    );
+    expect(mismatch(input, out('bare'))).toBe('bare does not declare state.ready');
+    // The editor is told which members are optional, to check as the core does.
+    expect(describePlugin(ms.get('reader') as Manifest).inputs['state']).toMatchObject({
+      members: ['state.ready', 'state.extra'],
+      optionalMembers: ['state.extra'],
+    });
+    expect(describePlugin(ms.get('plain') as Manifest).inputs).toEqual({});
   });
 });

@@ -121,7 +121,7 @@ import {
   type PluginContext,
   type PluginInterface,
 } from './plugin.ts';
-import { type InputPort, OWNER } from './ports.ts';
+import { type InputPort, optionalMembers, OWNER } from './ports.ts';
 import { holds } from './react.ts';
 import { type Render, resvgRender } from './render.ts';
 import { type KeptTimer, PluginScheduler } from './scheduler.ts';
@@ -2724,7 +2724,13 @@ export class Core {
     const other = node.inputs.get(port)?.[0]?.node;
     const e = other === undefined ? undefined : this.entries.get(other);
     if (e?.up !== true) return undefined;
-    return interfaceOf(e.id, e.instance?.interface ?? {}, input.members, entry.id);
+    return interfaceOf(
+      e.id,
+      e.instance?.interface ?? {},
+      input.members,
+      entry.id,
+      optionalMembers(input)
+    );
   }
 
   /**
@@ -2969,13 +2975,15 @@ function sourcesOf(node: ResolvedNode): Map<string, Set<string>> {
 
 /**
  * The members of a plugin's interface that another, `caller`, uses, and only those: each action
- * told who calls it (`ActionCall`, D117), whatever the caller passes beyond its input.
+ * told who calls it (`ActionCall`, D117), whatever the caller passes beyond its input. A member its
+ * contract marks optional (D214) and the plugin does not offer is left out: absent, `undefined`.
  */
 function interfaceOf(
   id: string,
   offered: PluginInterface,
   members: readonly string[],
-  caller: string
+  caller: string,
+  optional: readonly string[] = []
 ): PluginInterface {
   const out: { state: Record<string, () => unknown>; actions: Record<string, unknown> } = {
     state: {},
@@ -2985,7 +2993,10 @@ function interfaceOf(
   for (const member of members) {
     const [part, name] = member.split('.', 2) as ['state' | 'actions', string];
     const fn = (offered[part] as Record<string, unknown> | undefined)?.[name];
-    if (typeof fn !== 'function') throw new Error(`${id} does not offer ${member}`);
+    if (typeof fn !== 'function') {
+      if (optional.includes(member)) continue;
+      throw new Error(`${id} does not offer ${member}`);
+    }
     out[part][name] =
       part === 'actions'
         ? (input: unknown) => (fn as (input: unknown, call: ActionCall) => unknown)(input, call)
