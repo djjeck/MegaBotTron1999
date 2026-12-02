@@ -497,13 +497,34 @@ no JPEG, PNG, GIF or WebP or not the type they say (`photoRefusal`, bot-os.md D1
 thrown and logged `refused`, before anything is sent, bot-os.md D150), and the surface sends it in
 reply to the asker (`Asker`: the network's id and username, and whether it is the owner), in the
 chat asked; each answer is recorded as a send (`core.send`, its `origin` `command /<name>`, `sent`
-or `failed`), and a dry-run edge logs it (`dry-run`) and sends nothing. What a plugin sends on its
-own goes through its outbox, within its chat-out edges, each sending for real or as a dry run
-(§4.6). The surface is a connector's (`ChatSurface`): the core serves every running connector that
-offers one its commands (`serve(core.served(node))`), once every plugin has started, the core's own
-cards ending with that surface's way home (`home`, §4.11). A surface is the owner's interactive
-control (commands, cards and their buttons), not a report channel: it tells the owner nothing on its
-own (bot-os.md D94).
+or `failed`), and a dry-run edge logs it (`dry-run`) and sends nothing. **An answer later**
+(bot-os.md D208): the `Request` carries the network's id of the message that asked (`message`, a
+Telegram message's) and, for a command an edge serves asked in a chat, its reply address (`reply`, a
+`ReplyAddress`: `{ connector, command, chat, message? }`), plain data the plugin may keep;
+`ctx.answer(reply)` answers by it in a later turn or after a restart, through the commands edge it
+came in on, with no chat-out edge: the connector's surface makes the answer for that chat
+(`ChatSurface.answer(command, { chat, message })`, in reply to the message), held as any answer is,
+and each send rejects with why unless the plugin runs, an edge from that connector still serves the
+command and the surface answers it in that chat now (the chat within the edge's scope, a private
+chat under `privateChats`; the owner's commands in the owner's chat alone).
+
+```ts
+ask: { run: async (answer, request) => {
+  await answer.text('Working on it…');
+  // Kept with the job: answered when it ends, after a restart too.
+  ctx.store.write(`job-${jobId}`, { reply: request.reply });
+} },
+// …later:
+const { reply } = ctx.store.read<{ reply: ReplyAddress }>(`job-${jobId}`) ?? {};
+if (reply !== undefined) await ctx.answer(reply).text(result, 'markdown');
+```
+
+What a plugin sends on its own goes through its outbox, within its chat-out edges, each sending for
+real or as a dry run (§4.6). The surface is a connector's (`ChatSurface`): the core serves every
+running connector that offers one its commands (`serve(core.served(node))`), once every plugin has
+started, the core's own cards ending with that surface's way home (`home`, §4.11). A surface is the
+owner's interactive control (commands, cards and their buttons), not a report channel: it tells the
+owner nothing on its own (bot-os.md D94).
 
 **The owner's commands.** A command may be the owner's (`owner: true`): the core answers it to the
 owner only (`Asker.owner`), and the surface only in the owner's chat, never in a group; it needs a
@@ -1269,6 +1290,7 @@ interface PluginContext<Config, Settings> {
   connector(port: string): ConnectorHandle; // §4.5, a chat-in input an edge binds (§2.1)
   outbox(port: string): Outbox; // §4.6, through a chat-out output's edge (a dry run if it is one)
   outboxes(port: string): Outbox[]; // §4.6, one per connector an output of several edges binds (D97)
+  answer(to: ReplyAddress): Answer; // a late answer to its command, by its `Request.reply` (§2, D208)
   use<T>(port: string): T; // the interface an input's edge binds (§2.1)
   useOptional<T>(port: string): T | undefined; // an optional input's, while bound and running
   attention<T>(port?: string): T; // what the person its attention input binds offers it (§2.1)
@@ -1975,6 +1997,12 @@ connector (§2.1):
   time their sends to the second; `enqueue` queues the send (below, bot-os.md D73) and spaces it
   within the account's limits (`connector.limits`) and its command's interval in its chat, and the
   network's waits (Telegram's `FLOOD_WAIT`) hold the account's queue.
+- **A send in reply** (bot-os.md D208): `send`, `enqueue` and `deliver` take `replyTo`
+  (`SendOptions`), the network's id of a message in that chat (a command's `Request.message`, a
+  message read there, `Inbound.id`), which the connector gets (`ConnectorSendOptions.replyTo`):
+  Telegram's send it as a reply, all the same if that message is gone; IRC, with no replies and no
+  ids of messages, as a plain line. A photo's own `replyTo` wins; a queued send in reply is never
+  coalesced.
 - **Replies:** matchers pair a bot's answer with the send that caused it: `replyTo`, `mentioning`,
   `within` and `from`, combined with `all`, and `waitFor` waits on a connector handle for the first
   match (`packages/core/src/replies.ts`).
@@ -3290,9 +3318,10 @@ its bytes is for later.
   It opens one connection however often it is started (networks' clone limits). It logs each line of
   the channel, played back or live, as `irc.line`, and each step of the connection as `irc.status`.
   It formats nothing: a Markdown text goes as written, an HTML one as the text it shows
-  (`htmlToPlain`, D164). With `healthPort` it serves `GET /health`: 200 while it is in the channel,
-  503 when not; kept for the configs that set it, though the shell's own health endpoint (§4.11)
-  covers every connector.
+  (`htmlToPlain`, D164); and replies to nothing: a send in reply (`replyTo`, D208) goes as a plain
+  line. With `healthPort` it serves `GET /health`: 200 while it is in the channel, 503 when not;
+  kept for the configs that set it, though the shell's own health endpoint (§4.11) covers every
+  connector.
 - **`telegram-bot`** (`packages/connectors/src/plugins/telegram-bot.ts`, on grammY in
   `packages/connectors/src/transport/telegram-bot.ts`): a bot, made at `create` (with auto-retry)
   from the token pasted in its node's panel (§4.5, D116: `bot-login.ts`, checked with `getMe`, kept
@@ -3321,25 +3350,29 @@ its bytes is for later.
   `chat` scope for each other chat, a group's included, but a group its gate refuses)
   (`telegram-commands.ts`), the menus kept registered, a refused one retried and one set again when
   the bot joins its chat; in any group, one answer per user every 2 s and one a second (D160), each
-  group its own throttles, and an answer deleted when its handler asks (`deleteInGroupAfterMs`).
-  Without an `owner` it is no surface, and its commands edges answer nothing. It tells the owner
-  nothing on its own (D94): a send with buttons (`SendOptions.buttons`, an `owner-notice` telling a
-  `told` notice) to the owner's chat goes through the surface's switchboard, whose taps run the
-  owner's commands as a card's do; to any other chat, the text alone. Nothing hands its bot out
-  (P9). Its gate (D128, `telegram-gate.ts`), each list picked among its chats: `groups`, `any` group
-  it is added to (default; `blockGroups` the ones it ignores even so) or `only` the groups in
-  `onlyGroups`; `people`, `anyone` (default; `blockPeople`, never its owner) or `only` the people
-  and bots in `onlyPeople`, its owner always allowed, listed or not; a list of the choice not made
-  is refused by its check. In a group it does not work in, nothing goes further: no message reaches
-  a reader, no command an edge or its surface. A command (or a tap on a button) of a person it does
-  not work for, in any chat, goes no further either, what they say still reaching the readers. Each
-  command dropped is recorded (`telegram-bot.denied`: `chat`, `chatTitle`, `sender`, `by` `group` or
-  `person`, `command`, `replied`; on the Events page) and counted in its node's view and on its
-  card; silent unless `denyReply` sets one line to answer a person with, at most once in 10 minutes
-  per person. Its `home` (D105) is the command of the owner's main card, as typed (`/menu`,
-  `/menu main`) or short (`menu`, `menu:main`), at most 64 bytes: the core's own cards on its
-  surface (`/plugins`, `/settings`) end with a button that runs it, labelled `homeLabel` (`🏠 Home`
-  by default); unset, they have none.
+  group its own throttles, and an answer deleted when its handler asks (`deleteInGroupAfterMs`). It
+  answers later too (D208, `ChatSurface.answer`): a command by the reply address a plugin kept,
+  where it would answer that command now (a chat private by its positive id, a group by its id or
+  the `@username` it has seen it by), in reply, `reply_parameters` sent all the same if the message
+  is gone; in the owner's chat through the switchboard. A text sent in reply (`replyTo`, D208) goes
+  with `reply_parameters` too. Without an `owner` it is no surface, and its commands edges answer
+  nothing. It tells the owner nothing on its own (D94): a send with buttons (`SendOptions.buttons`,
+  an `owner-notice` telling a `told` notice) to the owner's chat goes through the surface's
+  switchboard, whose taps run the owner's commands as a card's do; to any other chat, the text
+  alone. Nothing hands its bot out (P9). Its gate (D128, `telegram-gate.ts`), each list picked among
+  its chats: `groups`, `any` group it is added to (default; `blockGroups` the ones it ignores even
+  so) or `only` the groups in `onlyGroups`; `people`, `anyone` (default; `blockPeople`, never its
+  owner) or `only` the people and bots in `onlyPeople`, its owner always allowed, listed or not; a
+  list of the choice not made is refused by its check. In a group it does not work in, nothing goes
+  further: no message reaches a reader, no command an edge or its surface. A command (or a tap on a
+  button) of a person it does not work for, in any chat, goes no further either, what they say still
+  reaching the readers. Each command dropped is recorded (`telegram-bot.denied`: `chat`,
+  `chatTitle`, `sender`, `by` `group` or `person`, `command`, `replied`; on the Events page) and
+  counted in its node's view and on its card; silent unless `denyReply` sets one line to answer a
+  person with, at most once in 10 minutes per person. Its `home` (D105) is the command of the
+  owner's main card, as typed (`/menu`, `/menu main`) or short (`menu`, `menu:main`), at most 64
+  bytes: the core's own cards on its surface (`/plugins`, `/settings`) end with a button that runs
+  it, labelled `homeLabel` (`🏠 Home` by default); unset, they have none.
 - **`telegram-user`** (`packages/connectors/src/plugins/telegram-user.ts`, on GramJS in
   `packages/connectors/src/transport/telegram-user.ts`): the owner's own account, from a login in
   its node's panel (§4.5, D116: `user-login.ts`, the API pair once, then a QR code or the phone,
@@ -3357,9 +3390,9 @@ its bytes is for later.
   owner's own from any device. It sends only through the account's outbox (`deliver`, with the
   message's id; a photo with GramJS's `sendFile`, D150, its bytes uploaded as a photo, named by its
   type, its caption Markdown as Telegram HTML, HTML as written (D164) or plain, in reply to
-  `replyTo`; a text in HTML parsed as HTML; the photo's id it answers is
-  `<id>:<access hash>:<file reference>`, by which it sends it again, a Bot API `file_id` refused
-  with why; Telegram's file reference may expire, and a send by it then fails
+  `replyTo`; a text in HTML parsed as HTML, and in reply to `replyTo` too (D208); the photo's id it
+  answers is `<id>:<access hash>:<file reference>`, by which it sends it again, a Bot API `file_id`
+  refused with why; Telegram's file reference may expire, and a send by it then fails
   `FILE_REFERENCE_EXPIRED`, the bytes to send again), its queue's default interval between two sends
   of a command its config's `commandIntervalS` (D73), its watchdog's threshold `unansweredAt` and
   `unansweredAtBy` (§4.6, D93); GramJS's flood waits become `FloodWait`. Its interface's action

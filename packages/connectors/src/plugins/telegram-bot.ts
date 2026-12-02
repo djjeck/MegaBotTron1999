@@ -282,6 +282,8 @@ export function telegramBotPlugin(
               log,
               now: () => ctx.clock.now(),
               onStatus: (l) => void ref.connector?.onStatus(l),
+              // A late answer's chat by the names the connector has seen it by (D208).
+              names: (chat) => ref.connector?.chatNames(chat) ?? [chat],
               ...(config.home === undefined
                 ? {}
                 : { home: { label: config.homeLabel, action: config.home } }),
@@ -311,7 +313,8 @@ export function telegramBotPlugin(
           : {
               ownerChat: {
                 chat: String(config.owner),
-                send: (text, buttons, format) => surface.send(text, buttons, format),
+                send: (text, buttons, format, replyTo) =>
+                  surface.send(text, buttons, format, replyTo),
               },
             }),
       });

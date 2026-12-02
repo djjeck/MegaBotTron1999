@@ -146,6 +146,19 @@ export async function startBotWithRetry(bot: Startable, o: StartOptions): Promis
   });
 }
 
+/**
+ * The Bot API's reply to `replyTo` (D208), a message's id in the chat sent to, sent all the same if
+ * that message is gone; nothing without one, or one not a message's id.
+ */
+function replyOf(replyTo: string | undefined): {
+  reply_parameters?: { message_id: number; allow_sending_without_reply: true };
+} {
+  const id = replyTo === undefined ? NaN : Number(replyTo);
+  return Number.isSafeInteger(id)
+    ? { reply_parameters: { message_id: id, allow_sending_without_reply: true } }
+    : {};
+}
+
 /** The wait Telegram asked for past what auto-retry waits out itself, in ms. */
 function floodMs(e: unknown): number | undefined {
   if (!(e instanceof GrammyError) || e.error_code !== 429) return undefined;
@@ -327,7 +340,12 @@ export interface BotConnectorOptions {
    */
   ownerChat?: {
     chat: string;
-    send(text: string, buttons: Buttons, format?: TextFormat): Promise<{ id?: string }>;
+    send(
+      text: string,
+      buttons: Buttons,
+      format?: TextFormat,
+      replyTo?: string
+    ): Promise<{ id?: string }>;
   };
   /** Where and for whom it works (D128); none: everywhere, for anyone. */
   gate?: Gate;
@@ -727,6 +745,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
    * goes again plain (Markdown as written, HTML as the text it shows), so a slip of the formatting
    * never costs the message. Buttons go only to the owner's chat, through
    * its chat surface, where a tap runs the owner's command (`ownerChat`); elsewhere, the text alone.
+   * In reply to `replyTo` (D208), sent all the same if that message is gone.
    */
   async deliver(
     chat: string,
@@ -737,17 +756,21 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
     try {
       const owner = this.o.ownerChat;
       if (owner !== undefined && String(to) === owner.chat && (options.buttons?.length ?? 0) > 0)
-        return await owner.send(text, options.buttons ?? [], options.format);
+        return await owner.send(text, options.buttons ?? [], options.format, options.replyTo);
+      const reply = replyOf(options.replyTo);
       const html = telegramHtml(text, options.format);
       if (html !== undefined)
         try {
-          const sent = await this.bot.api.sendMessage(to, html, { parse_mode: 'HTML' });
+          const sent = await this.bot.api.sendMessage(to, html, { ...reply, parse_mode: 'HTML' });
           return { id: String(sent.message_id) };
         } catch (e) {
           if (!(e instanceof GrammyError && /can't parse entities/iu.test(e.description))) throw e;
           this.o.log(`formatting refused, sending plain text: ${e.description}`);
         }
-      const sent = await this.bot.api.sendMessage(to, plainOf(text, options.format));
+      const plain = plainOf(text, options.format);
+      const sent = await (reply.reply_parameters === undefined
+        ? this.bot.api.sendMessage(to, plain)
+        : this.bot.api.sendMessage(to, plain, reply));
       return { id: String(sent.message_id) };
     } catch (e) {
       const ms = floodMs(e);
@@ -777,15 +800,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
     options: ConnectorPhotoOptions = {}
   ): Promise<{ id?: string; photo?: string }> {
     const to = this.to(chat);
-    const reply =
-      options.replyTo === undefined
-        ? {}
-        : {
-            reply_parameters: {
-              message_id: Number(options.replyTo),
-              allow_sending_without_reply: true,
-            },
-          };
+    const reply = replyOf(options.replyTo);
     const send = async (
       caption: string | undefined,
       format: TextFormat | undefined

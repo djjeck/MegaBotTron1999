@@ -6,12 +6,19 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { VirtualClock } from './clock.ts';
-import { type Answer, type Asker, CAPTION_MAX, type ChatCommand } from './commands.ts';
+import {
+  type Answer,
+  type Asker,
+  CAPTION_MAX,
+  type ChatCommand,
+  type ReplyAddress,
+  type Request,
+} from './commands.ts';
 import { Core } from './core.ts';
 import { FakeConnector, fakeMedia } from './devkit.ts';
 import { type GraphInput, resolveGraph } from './graph.ts';
 import { type Manifest, parseManifest } from './manifest.ts';
-import { definePlugin, type Plugin } from './plugin.ts';
+import { definePlugin, type Plugin, type PluginContext } from './plugin.ts';
 
 /** A record of the event log, as a test reads it. */
 type CoreRecord = { type: string } & Record<string, unknown>;
@@ -326,5 +333,155 @@ describe('what the core serves a chat surface (D109)', () => {
     await down.start();
     expect(surfaced[0]?.some((c) => c.plugin === 'mapper')).toBe(false);
     await down.stop();
+  });
+});
+
+describe('a late answer, by the reply address the plugin kept (D208)', () => {
+  /** What the surface was asked to answer later, and sent. */
+  const later: string[] = [];
+  /** A bot whose surface answers later in every chat but `#elsewhere`. */
+  const surfaced = (id = 'bot'): Plugin =>
+    definePlugin({
+      manifest: {
+        id,
+        kinds: ['connector'],
+        description: 'a bot',
+        account: `chat:${id}`,
+        config: z.object({ owner: z.number().optional(), group: z.number().optional() }),
+        outputs: { commands: { type: 'commands' } },
+      },
+      create: () => ({
+        connector: new FakeConnector({ account: `chat:${id}`, owner: OWNER }),
+        surface: {
+          serve: () => undefined,
+          answer: (command, to) =>
+            to.chat === '#elsewhere'
+              ? undefined
+              : {
+                  text: (t) => (
+                    later.push(`${command} ${to.chat} ${to.message ?? '-'} ${t}`),
+                    Promise.resolve()
+                  ),
+                  photo: () => (later.push(`${command} ${to.chat} photo`), Promise.resolve('f1')),
+                },
+        },
+      }),
+    });
+  /** A plugin whose `/ask` keeps the request, and its context, to answer later. */
+  const kept: { request?: Request; ctx?: PluginContext } = {};
+  const oracle = definePlugin({
+    manifest: {
+      id: 'oracle',
+      kinds: ['stats'],
+      description: 'answers in a while',
+      interface: { commands: { ask: { help: 'ask it' }, other: { help: 'another' } } },
+    },
+    create: (ctx) => {
+      kept.ctx = ctx;
+      return {
+        commands: {
+          ask: { run: async (_a, request) => void (kept.request = request) },
+          other: { run: () => Promise.resolve() },
+        },
+      };
+    },
+  });
+  const graphNodes = [
+    { id: 'bot', plugin: 'bot', config: { owner: Number(OWNER) } },
+    { id: 'oracle', plugin: 'oracle' },
+  ];
+
+  async function start(edges: GraphInput['edges']) {
+    later.length = 0;
+    const records: CoreRecord[] = [];
+    const core = new Core({
+      clock: new VirtualClock(Date.UTC(2026, 10, 15)),
+      record: (r) => void records.push(r as CoreRecord),
+      graph: { version: 2, nodes: graphNodes, edges },
+    });
+    core.register(surfaced('bot'), oracle);
+    await core.start();
+    return { core, records, ctx: kept.ctx as PluginContext };
+  }
+  const sends = (records: CoreRecord[]) =>
+    records
+      .filter((r) => r.type === 'core.send')
+      .map((r) => `${String(r['origin'])} ${String(r['chat'])} ${String(r['outcome'])}`);
+  const noAnswer: Answer = {
+    text: () => Promise.resolve(),
+    photo: () => Promise.resolve(undefined),
+  };
+
+  it('gives a command its reply address, and answers by it after a restart', async () => {
+    const edge = { from: 'bot.commands', to: 'oracle.commands', privateChats: true };
+    const first = await start([edge]);
+    const ask = first.core.served('bot').find((c) => c.name === 'ask') as ChatCommand;
+    await ask.run(noAnswer, { args: 'why', chat: '77', message: '12' });
+    const reply = kept.request?.reply;
+    expect(kept.request).toEqual({
+      args: 'why',
+      chat: '77',
+      message: '12',
+      reply: { connector: 'bot', command: 'ask', chat: '77', message: '12' },
+    });
+    // In this process, by the address.
+    await first.ctx.answer(reply as ReplyAddress).text('soon');
+    expect(later).toEqual(['ask 77 12 soon']);
+    expect(sends(first.records)).toEqual(['command /ask 77 sent']);
+    await first.core.stop();
+    // Stopped: no answer.
+    await expect(first.ctx.answer(reply as ReplyAddress).text('x')).rejects.toThrow(
+      'oracle is not running'
+    );
+    // After a restart, by the address kept as JSON, with no chat-out edge at all.
+    const second = await start([edge]);
+    const address = JSON.parse(JSON.stringify(reply)) as ReplyAddress;
+    await second.ctx.answer(address).text('done');
+    expect(await second.ctx.answer(address).photo('file-1')).toBe('f1');
+    expect(later).toEqual(['ask 77 12 done', 'ask 77 photo']);
+    expect(sends(second.records)).toEqual(['command /ask 77 sent', 'command /ask 77 sent']);
+    // A command asked in no chat has no address.
+    const again = second.core.served('bot').find((c) => c.name === 'ask') as ChatCommand;
+    await again.run(noAnswer, { args: '' });
+    expect(kept.request).toEqual({ args: '' });
+    await second.core.stop();
+  });
+
+  it('answers only through an edge that serves it, where the surface answers it', async () => {
+    const address: ReplyAddress = { connector: 'bot', command: 'ask', chat: '77' };
+    // No edge from that connector any more.
+    const none = await start([]);
+    await expect(none.ctx.answer(address).text('x')).rejects.toThrow(
+      'no commands edge from bot serves /ask of oracle'
+    );
+    await none.core.stop();
+    // An edge that serves another command alone; an unknown command; a chat out of its scope.
+    const narrow = await start([
+      { from: 'bot.commands', to: 'oracle.commands', serves: ['other'], chats: [GROUP] },
+    ]);
+    await expect(narrow.ctx.answer(address).text('x')).rejects.toThrow('no commands edge');
+    await expect(narrow.ctx.answer({ ...address, command: 'nope' }).text('x')).rejects.toThrow(
+      'no commands edge'
+    );
+    await expect(
+      narrow.ctx.answer({ ...address, command: 'other', chat: '#elsewhere' }).text('x')
+    ).rejects.toThrow('bot does not answer /other in #elsewhere now');
+    await expect(
+      narrow.ctx.answer({ ...address, connector: 'ghost' }).photo('file-1')
+    ).rejects.toThrow('no commands edge from ghost');
+    expect(later).toEqual([]);
+    await narrow.core.stop();
+    // A dry-run edge: logged, never sent.
+    const dry = await start([
+      { from: 'bot.commands', to: 'oracle.commands', privateChats: true, dryRun: true },
+    ]);
+    await dry.ctx.answer(address).text('x');
+    expect(later).toEqual([]);
+    expect(dry.records.filter((r) => r.type === 'core.send').at(-1)).toMatchObject({
+      origin: 'command /ask',
+      mode: 'dry-run',
+      outcome: 'dry-run',
+    });
+    await dry.core.stop();
   });
 });

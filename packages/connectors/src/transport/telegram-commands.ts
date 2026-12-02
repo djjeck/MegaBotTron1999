@@ -259,6 +259,13 @@ export interface PublicCommandsOptions {
   schedule?: (ms: number, fn: () => void) => void;
   /** Where a failed answer, or a failed deletion, is reported. */
   warn?: (line: string) => void;
+  /** The Bot API a late answer outside the switchboard's topic goes through (D208); none, no such answer. */
+  api?: Pick<Api, 'sendMessage' | 'sendPhoto' | 'deleteMessage'>;
+  /**
+   * A chat's names as the connector has seen them (its id, its `@username`), for a late answer's
+   * check of where its command is served (D208); its id alone when not given.
+   */
+  names?: (chat: string) => readonly string[];
 }
 
 /** In memory only: when each sender, and the chat, were last answered. */
@@ -296,7 +303,7 @@ export function installPublicCommands(
   switchboard: Pick<Switchboard, 'on' | 'send' | 'edit' | 'delete'>,
   bot: Pick<Bot, 'command' | 'on'>,
   o: PublicCommandsOptions
-): void {
+): Later {
   const warn = o.warn ?? ((line: string) => console.log(line));
   const schedule = o.schedule ?? ((ms: number, fn: () => void) => void setTimeout(fn, ms).unref());
   // The latest deletion scheduled of each answer, so that a tap counts it again.
@@ -325,10 +332,18 @@ export function installPublicCommands(
   };
   /** The chat of the switchboard's topic: the author's. */
   const authorChat: ChatRef = { id: o.authorId, type: 'private' };
-  const run = (command: string, answer: Answer, args: string, chat: number): void => {
-    o.handlers[command]?.(answer, { args: args.trim(), chat: String(chat) }).catch((err: unknown) =>
-      warn(`${command}: answer failed: ${String(err)}`)
-    );
+  const run = (
+    command: string,
+    answer: Answer,
+    args: string,
+    chat: number,
+    message?: number
+  ): void => {
+    o.handlers[command]?.(answer, {
+      args: args.trim(),
+      chat: String(chat),
+      ...(message === undefined ? {} : { message: String(message) }),
+    }).catch((err: unknown) => warn(`${command}: answer failed: ${String(err)}`));
   };
   // Each group's throttles its own, by group and command, made as they are first needed.
   const inGroups = new Map<string, Throttle>();
@@ -403,7 +418,8 @@ export function installPublicCommands(
       e.command,
       inTopic(e.topic, isOwner(e.command) ? undefined : e.messageId, e.command),
       e.args,
-      chat.id
+      chat.id,
+      e.messageId
     );
   });
 
@@ -473,7 +489,8 @@ export function installPublicCommands(
         ? inTopic(AUTHOR_TOPIC, undefined, command)
         : inChat(ctx.api, chat, ctx.msg.message_id, expire(command, group)),
       args,
-      chat
+      chat,
+      ctx.msg.message_id
     );
   };
   for (const [name, command] of Object.entries(names))
@@ -527,7 +544,44 @@ export function installPublicCommands(
       chat
     );
   });
+
+  // A late answer (D208): as the command would be answered in that chat now, in reply to the
+  // message that asked it; none where it is not answered.
+  return (command, to) => {
+    const api = o.api;
+    if (api === undefined || !Object.hasOwn(o.handlers, command)) return undefined;
+    // The surface names its chats by id (`Request.chat`); an address naming one otherwise, none.
+    if (!/^-?\d+$/u.test(to.chat)) return undefined;
+    const id = Number(to.chat);
+    const message = to.message === undefined ? undefined : Number(to.message);
+    const replyTo = message !== undefined && Number.isSafeInteger(message) ? message : undefined;
+    if (id === o.authorId) {
+      if (!servedIn(command, authorChat)) return undefined;
+      // The owner's, as notices are, not in reply; the rest in reply, in the switchboard's topic.
+      return inTopic(AUTHOR_TOPIC, isOwner(command) ? undefined : replyTo, command);
+    }
+    if (isOwner(command)) return undefined;
+    // A chat by its id: a person's private chat by a positive one, a group's by a negative one;
+    // its `@username`, where the connector has seen it.
+    const username = o
+      .names?.(to.chat)
+      .find((n) => n.startsWith('@'))
+      ?.slice(1);
+    const chat: ChatRef = {
+      id,
+      type: id > 0 ? 'private' : 'supergroup',
+      ...(username === undefined ? {} : { username }),
+    };
+    if (!servedIn(command, chat)) return undefined;
+    return inChat(api, id, replyTo, expire(command, isGroup(chat)), true);
+  };
 }
+
+/**
+ * A late answer (D208): to `command` in `to.chat`, in reply to `to.message` where given, as it is
+ * answered there now; undefined where it is not.
+ */
+export type Later = (command: string, to: { chat: string; message?: string }) => Answer | undefined;
 
 /** Whether a chat is a group's (a basic group or a supergroup). */
 export const isGroup = (chat: { type: string }): boolean =>
@@ -615,9 +669,26 @@ export function chatMenus(
   );
 }
 
-/** Answers in a chat outside the switchboard's topics, through the Bot API. */
-function inChat(api: Api, chatId: number, replyTo: number, expire: Expire): Answer {
-  const reply = { reply_parameters: { message_id: replyTo } };
+/**
+ * Answers in a chat outside the switchboard's topics, through the Bot API, in reply to `replyTo`
+ * if given; a late answer (D208) all the same if that message is gone.
+ */
+function inChat(
+  api: Pick<Api, 'sendMessage' | 'sendPhoto' | 'deleteMessage'>,
+  chatId: number,
+  replyTo: number | undefined,
+  expire: Expire,
+  late = false
+): Answer {
+  const reply =
+    replyTo === undefined
+      ? {}
+      : {
+          reply_parameters: {
+            message_id: replyTo,
+            ...(late && { allow_sending_without_reply: true }),
+          },
+        };
   return {
     text: async (text, format, options) => {
       const html = telegramHtml(text, format);

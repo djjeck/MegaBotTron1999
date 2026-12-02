@@ -47,6 +47,7 @@ export {
   photoFilename,
   photoLabel,
   photoRefusal,
+  type ReplyAddress,
   type Request,
   tapOf,
 } from './commands.ts';

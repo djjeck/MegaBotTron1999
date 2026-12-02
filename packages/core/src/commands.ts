@@ -135,6 +135,34 @@ export interface Request {
   args: string;
   /** The chat it was asked in, as its connector names it (a Telegram chat's id), when known. */
   chat?: string;
+  /**
+   * The network's id of the message that asked it (a Telegram message's), where it has one: an
+   * outbox's send may answer it (`SendOptions.replyTo`, bot-os.md D208).
+   */
+  message?: string;
+  /**
+   * Where its answer goes, as data the plugin may keep and answer by later, after a restart too
+   * (`PluginContext.answer`, D208): set by the core for a command a commands edge serves, asked in
+   * a chat the surface names.
+   */
+  reply?: ReplyAddress;
+}
+
+/**
+ * Where a command's answer goes (bot-os.md D208): the connector whose commands edge served it, the
+ * command, the chat it was asked in and the message that asked it. Plain data, kept as JSON, by
+ * which `PluginContext.answer` answers in a later turn or after a restart, through the same edge,
+ * while that edge still serves the command in that chat.
+ */
+export interface ReplyAddress {
+  /** The connector's node whose commands edge served it. */
+  connector: string;
+  /** The command, by its name (never an alias it was typed as). */
+  command: string;
+  /** The chat it was asked in, as its connector names it. */
+  chat: string;
+  /** The network's id of the message that asked it; none where the network has none. */
+  message?: string;
 }
 
 /** Where a chat surface answers a command (bot-os.md D109), as its commands edge says. */

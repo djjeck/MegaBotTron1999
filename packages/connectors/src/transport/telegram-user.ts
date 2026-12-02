@@ -161,7 +161,7 @@ export interface GramClient {
   /** The message sent: its id, and its chat's marked id (GramJS's `Message.chatId`). */
   sendMessage(
     entity: never,
-    params: { message: string; parseMode?: 'html' }
+    params: { message: string; parseMode?: 'html'; replyTo?: number }
   ): Promise<{ id: number; chatId?: { toString(): string } | undefined }>;
   /** A file's bytes uploaded (a photo's, D150): the handle a media message sends it by. */
   uploadFile(params: { file: CustomFile; workers: number }): Promise<Api.TypeInputFile>;
@@ -634,9 +634,9 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
   }
 
   /** Sends without waiting for the answer, which is logged if it fails; `deliver` waits. */
-  send(chat: string, text: string): boolean {
+  send(chat: string, text: string, options: { replyTo?: string } = {}): boolean {
     if (this.status().state !== 'connected' || !this.monitors(chat)) return false;
-    this.deliver(chat, text).catch((e: unknown) =>
+    this.deliver(chat, text, options).catch((e: unknown) =>
       this.o.log(`send to ${chat} failed: ${String(e)}`)
     );
     return true;
@@ -644,19 +644,21 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
 
   /**
    * Sends `text` and waits for Telegram's answer: HTML (D164) parsed as HTML, by GramJS, into the
-   * message's entities; any other as GramJS sends it.
+   * message's entities; any other as GramJS sends it. In reply to `replyTo` (D208).
    */
   async deliver(
     chat: string,
     text: string,
-    options: { format?: TextFormat } = {}
+    options: { format?: TextFormat; replyTo?: string } = {}
   ): Promise<{ id?: string }> {
     if (!this.monitors(chat)) throw new Error(`${chat} is not a chat of ${this.account}`);
     const html = options.format === 'html';
+    const replyTo = options.replyTo === undefined ? NaN : Number(options.replyTo);
     try {
       const sent = await this.o.client.sendMessage((await this.peer(chat)) as never, {
         message: text,
         ...(html && { parseMode: 'html' as const }),
+        ...(Number.isSafeInteger(replyTo) ? { replyTo } : {}),
       });
       this.own(chat, sent, text);
       return { id: String(sent.id) };

@@ -11,6 +11,7 @@
 
 import { z } from 'zod';
 import {
+  type Answer,
   type Buttons,
   type ChatCommand,
   type CommandButton,
@@ -416,9 +417,18 @@ export interface ChatSurface {
   /**
    * The commands to answer (`core.served(node)`: those its edges serve, then the core's own), once
    * every plugin has started; each asked in a chat its `where` does not name is neither listed nor
-   * answered there, and is run with the chat's id (`Request.chat`).
+   * answered there, and is run with the chat's id (`Request.chat`) and
+   * the asking message's (`Request.message`, D208).
    */
   serve(commands: readonly ChatCommand[]): void;
+  /**
+   * The answer to `command` (one it was served) in `to.chat`, in reply to `to.message` where given,
+   * as it would have answered it there (bot-os.md D208): a late answer, in a later turn or after a
+   * restart, by a `ReplyAddress` the plugin kept. Undefined where it does not answer that command
+   * now (not served yet, or not in that chat, as its edge says, judged by what the surface knows of
+   * the chat: a Telegram chat private by its id). The core calls it, never a plugin.
+   */
+  answer?(command: string, to: { chat: string; message?: string }): Answer | undefined;
   /**
    * The way back to the owner's main card on this surface, at the foot of the core's own cards
    * (§4.11): its connector's config names it (a `telegram-bot`'s `home`); the core's `home` when
@@ -434,6 +444,12 @@ export interface ConnectorSendOptions {
    * them (a `telegram-bot`'s owner's chat), dropped elsewhere.
    */
   buttons?: Buttons;
+  /**
+   * The network's id of a message in that chat it answers (bot-os.md D208): a connector whose
+   * network has replies sends it as one, sent all the same if that message is gone; any other (IRC)
+   * sends it as a plain message.
+   */
+  replyTo?: string;
 }
 
 /** What a photo sent through a connector may carry (bot-os.md D150). */

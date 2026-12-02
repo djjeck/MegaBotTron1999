@@ -40,6 +40,8 @@ import {
   type CommandHandler,
   photoLabel,
   photoRefusal,
+  type ReplyAddress,
+  type Request,
 } from './commands.ts';
 import {
   type Connector,
@@ -1084,7 +1086,7 @@ export class Core {
           const edge = b.commands;
           for (const c of all)
             if (c.plugin === e.id && (edge.serves === undefined || edge.serves.includes(c.name)))
-              out.push(this.servedOne(c, edge, b.dryRun === true, account));
+              out.push(this.servedOne(c, edge, b.dryRun === true, node, account));
         }
       }
     return [...out, ...all.filter((c) => c.plugin === 'core')];
@@ -1095,6 +1097,7 @@ export class Core {
     c: ChatCommand,
     edge: CommandsBinding,
     dryRun: boolean,
+    node: string,
     account: string
   ): ChatCommand {
     const { senders } = edge;
@@ -1113,8 +1116,72 @@ export class Core {
         ? {}
         : { allow: (a: Asker) => may(a) && (allow === undefined || allow(a)) }),
       run: (answer, request) =>
-        c.run(this.heldAnswer(answer, c, account, request.chat ?? '', dryRun), request),
+        c.run(
+          this.heldAnswer(answer, c, account, request.chat ?? '', dryRun),
+          withReply(request, node, c.name)
+        ),
     };
+  }
+
+  /**
+   * A late answer of plugin `plugin` (bot-os.md D208), by a reply address it kept: through the
+   * commands edge from `to.connector` that serves `to.command`, as that connector's surface
+   * answers in `to.chat`, held as any answer is (`heldAnswer`). Each send looks for them anew, and
+   * rejects with why when there is none.
+   */
+  private lateAnswer(plugin: string, to: ReplyAddress): Answer {
+    const reach = (): Answer => {
+      const entry = this.entries.get(plugin);
+      if (entry?.up !== true) throw new Error(`${plugin} is not running`);
+      const served = this.servedBy(to.connector, plugin, to.command);
+      if (served === undefined)
+        throw new Error(`no commands edge from ${to.connector} serves /${to.command} of ${plugin}`);
+      const connector = this.entries.get(to.connector);
+      const surface = connector?.up === true ? connector.instance?.surface : undefined;
+      const answer = surface?.answer?.(to.command, {
+        chat: to.chat,
+        ...(to.message === undefined ? {} : { message: to.message }),
+      });
+      if (answer === undefined)
+        throw new Error(`${to.connector} does not answer /${to.command} in ${to.chat} now`);
+      return this.heldAnswer(
+        answer,
+        served.c,
+        connector?.node.account ?? '',
+        to.chat,
+        served.dryRun
+      );
+    };
+    return {
+      text: async (text, format, options) => reach().text(text, format, options),
+      photo: async (photo, caption, format) => reach().photo(photo, caption, format),
+    };
+  }
+
+  /**
+   * Plugin `plugin`'s command `name` as a commands edge from connector `node` serves it (D109),
+   * with that edge's dry run; undefined when none does.
+   */
+  private servedBy(
+    node: string,
+    plugin: string,
+    name: string
+  ): { c: ChatCommand; dryRun: boolean } | undefined {
+    const entry = this.entries.get(plugin);
+    if (entry === undefined) return undefined;
+    const c = this.commands().find((x) => x.plugin === plugin && x.name === name);
+    if (c === undefined) return undefined;
+    for (const [port, input] of Object.entries(entry.node.ports)) {
+      if (input.type !== 'commands') continue;
+      for (const b of entry.node.inputs.get(port) ?? [])
+        if (
+          b.node === node &&
+          b.commands !== undefined &&
+          (b.commands.serves === undefined || b.commands.serves.includes(name))
+        )
+          return { c, dryRun: b.dryRun === true };
+    }
+    return undefined;
   }
 
   /**
@@ -2352,6 +2419,8 @@ export class Core {
         const bound = this.chatEnd(sendsOf(node), key);
         return outboxOf(bound, bound?.[0] === key ? key : undefined, key);
       },
+      // A late answer to its command, through the commands edge that served it (D208).
+      answer: (to) => this.lateAnswer(id, to),
       // Every edge of an output (D97), one handle per connector it binds.
       outboxes: (port) => {
         const seen = new Set<string>();
@@ -2853,6 +2922,21 @@ function readFilter(b: Binding): ReadFilter {
     reads: b.chat?.reads ?? [],
     ...(b.chat?.senders === undefined ? {} : { senders: b.chat.senders }),
   };
+}
+
+/**
+ * A command's request with its reply address (D208): the connector's node that serves it, the
+ * command's name, the chat and the message; as it was for one asked in no chat it names.
+ */
+function withReply(request: Request, node: string, command: string): Request {
+  if (request.chat === undefined || request.chat === '') return request;
+  const reply: ReplyAddress = {
+    connector: node,
+    command,
+    chat: request.chat,
+    ...(request.message === undefined ? {} : { message: request.message }),
+  };
+  return { ...request, reply };
 }
 
 function chatsOf(node: ResolvedNode): [string, Binding][] {

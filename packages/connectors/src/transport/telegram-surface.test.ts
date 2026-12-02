@@ -15,9 +15,11 @@ describe('TelegramSurface', () => {
       now: () => 0,
       onStatus: (l) => (status = l),
     });
+    // No late answer before it is served (D208).
+    expect(surface.answer('ping', { chat: '7' })).toBeUndefined();
     let listening = false;
     void surface.listening.then(() => (listening = true));
-    const sent = surface.send('before', [[{ label: 'Kill', action: 'kill' }]]);
+    const sent = surface.send('before', [[{ label: 'Kill', action: 'kill' }]], undefined, '5');
     await new Promise((r) => setTimeout(r, 10));
     expect(stub.calls).toEqual([]);
     surface.serve([]);
@@ -27,6 +29,7 @@ describe('TelegramSurface', () => {
     expect(stub.calls.map((c) => c.method)).toEqual(['sendMessage']);
     expect(stub.calls[0]?.payload['chat_id']).toBe(4242);
     expect(JSON.stringify(stub.calls[0]?.payload['reply_markup'])).toContain('Kill');
+    expect(JSON.stringify(stub.calls[0]?.payload['reply_parameters'])).toMatch(/"message_id":5/u);
     status({ state: 'connecting', phase: 'restarting' });
     status({ state: 'connected', phase: 'polling' });
     await new Promise((r) => setTimeout(r, 10));

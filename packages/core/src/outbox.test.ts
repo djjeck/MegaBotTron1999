@@ -23,6 +23,7 @@ class LaterConnector extends ConnectorBase implements Connector {
   formats: (string | undefined)[] = [];
   texts: string[] = [];
   buttons: unknown[] = [];
+  replies: unknown[] = [];
   constructor() {
     super('test:me', 'test');
     this.changed({ state: 'connected', phase: 'up' });
@@ -33,9 +34,10 @@ class LaterConnector extends ConnectorBase implements Connector {
   deliver(
     _chat: string,
     text: string,
-    options?: { format?: string; buttons?: unknown }
+    options?: { format?: string; buttons?: unknown; replyTo?: string }
   ): Promise<{ id?: string }> {
     this.texts.push(text);
+    this.replies.push(options?.replyTo);
     this.formats.push(options?.format);
     if (options?.buttons !== undefined) this.buttons.push(options.buttons);
     return (this.answers.shift() ?? (() => Promise.resolve({})))();
@@ -53,8 +55,10 @@ class FakeConnector extends ConnectorBase implements Connector {
   up = true;
   flood: number | undefined;
   buttons: unknown[] = [];
-  send(chat: string, text: string, options?: { buttons?: unknown }): boolean {
+  replies: unknown[] = [];
+  send(chat: string, text: string, options?: { buttons?: unknown; replyTo?: string }): boolean {
     if (options?.buttons !== undefined) this.buttons.push(options.buttons);
+    if (options?.replyTo !== undefined) this.replies.push(options.replyTo);
     if (this.flood !== undefined) {
       const ms = this.flood;
       this.flood = undefined;
@@ -166,6 +170,14 @@ describe('deliver', () => {
     const buttons = [[{ label: 'Go', action: '/go' }]];
     await p.deliver('#c', 'pick', { buttons });
     expect(connector.buttons).toEqual([buttons]);
+  });
+
+  it('hands the connector the message a text answers (D208)', async () => {
+    const { clock, connector, p } = later();
+    await p.deliver('#c', 'yes', { replyTo: '12' });
+    clock.advance(5000);
+    await p.deliver('#c', 'no');
+    expect(connector.replies).toEqual(['12', undefined]);
   });
 
   it('counts a send when it leaves, so two at once keep to the limits', async () => {
@@ -310,6 +322,26 @@ describe('Outbox.send', () => {
 });
 
 describe('Outbox.enqueue', () => {
+  it('hands the connector the message a send answers, and never coalesces a reply (D208)', async () => {
+    const { connector, outbox, clock } = setup();
+    const q = outbox.as('q');
+    const r = outbox.as('r');
+    const sends = [
+      q.enqueue('#c', 'hold'),
+      q.enqueue('#c', 'done', { replyTo: '7' }),
+      r.enqueue('#c', 'done'),
+      r.enqueue('#c', 'done', { replyTo: '8' }),
+    ];
+    clock.advanceTo(3_600_000);
+    await Promise.all(sends);
+    expect(connector.sent).toEqual(['#c hold', '#c done', '#c done', '#c done']);
+    expect(connector.replies).toEqual(['7', '8']);
+    // And `send` hands it too.
+    clock.advance(3000);
+    outbox.as('s').send('#c', 'now', { replyTo: '9' });
+    expect(connector.replies).toEqual(['7', '8', '9']);
+  });
+
   it('hands the connector the buttons of a send, and never coalesces one that has them', async () => {
     const { connector, outbox, clock } = setup();
     const buttons = [[{ label: 'Go', action: '/go' }]];

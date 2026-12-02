@@ -128,8 +128,8 @@ export interface FakePhoto {
 export type Heard = Omit<Inbound, 'account' | 'network' | 'playback'> & { playback?: boolean };
 
 /**
- * A send the fake connector made: its text, with the buttons it carried (`SendOptions.buttons`);
- * or a photo (bot-os.md D150), `text` its caption (`''` without one), with its `format`, the
+ * A send the fake connector made: its text, with the buttons it carried (`SendOptions.buttons`) and
+ * the message it answers (`replyTo`, D208); or a photo (bot-os.md D150), `text` its caption (`''` without one), with its `format`, the
  * message it answers (`replyTo`), and the id it was given (`id`, `'photo-<n>'` for bytes, the id
  * it was sent by otherwise).
  */
@@ -283,6 +283,7 @@ export class FakeConnector extends ConnectorBase implements Connector {
       chat,
       text,
       ...(options?.buttons === undefined ? {} : { buttons: options.buttons }),
+      ...(options?.replyTo === undefined ? {} : { replyTo: options.replyTo }),
     });
     return this.onSend?.(chat, text) ?? true;
   }

@@ -489,6 +489,9 @@ describe('TelegramUserConnector', () => {
       message: '<b>a</b> &amp; b',
       parseMode: 'html',
     });
+    // In reply to a message (D208).
+    await c.deliver(GROUP, 'yes', { replyTo: '41' });
+    expect(f.sent.at(-1)).toEqual({ entity: { peer: Number(GROUP) }, message: 'yes', replyTo: 41 });
     await expect(c.deliver('-100999', 'x')).rejects.toThrow(
       '-100999 is not a chat of telegram:alice'
     );

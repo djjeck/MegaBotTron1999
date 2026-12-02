@@ -14,6 +14,7 @@
  * tap runs the owner's command as a card's does.
  */
 import {
+  type Answer,
   type Buttons,
   type ChatCommand,
   type ChatSurface,
@@ -26,6 +27,7 @@ import { type Logger, type Switchboard } from 'grammy-switchboard';
 import {
   chatMenus,
   installPublicCommands,
+  type Later,
   registerPrivateMenu,
   surfaceOf,
 } from './telegram-commands.ts';
@@ -51,6 +53,11 @@ export interface TelegramSurfaceOptions {
   onStatus: (listener: (s: ConnectorStatus) => void) => void;
   /** The way back to the owner's main card, at the foot of the core's cards (its config's). */
   home?: CommandButton;
+  /**
+   * A chat's names as the connector has seen them (its id, its `@username`): where a late answer's
+   * command is served (D208).
+   */
+  names?: (chat: string) => readonly string[];
 }
 
 /** The switchboard's logger, on the connector's log. */
@@ -74,6 +81,7 @@ export class TelegramSurface implements ChatSurface {
   private readonly switchboard: Promise<Switchboard>;
   private menus: CommandMenus | undefined;
   private served = false;
+  private later: Later | undefined;
   /** The aliases served that Telegram does not mark as commands (D162): none until served. */
   unmarked: ReadonlySet<string> = new Set();
 
@@ -109,7 +117,7 @@ export class TelegramSurface implements ChatSurface {
     this.menus = menus;
     watchMembership(bot, menus);
     bot.use(switchboard);
-    installPublicCommands(switchboard, bot, {
+    this.later = installPublicCommands(switchboard, bot, {
       handlers: surface.handlers,
       served: surface.served,
       allow: surface.allow,
@@ -118,6 +126,8 @@ export class TelegramSurface implements ChatSurface {
       authorId: owner,
       now: this.o.now,
       warn: log,
+      api: bot.api,
+      ...(this.o.names === undefined ? {} : { names: this.o.names }),
     });
     this.o.onStatus((s) => {
       if (s.state !== 'connected') return;
@@ -130,9 +140,15 @@ export class TelegramSurface implements ChatSurface {
 
   /**
    * Sends to the owner's chat with buttons, through the switchboard, whose taps run the owner's
-   * commands; once served. Rejects as the switchboard does.
+   * commands; once served, in reply to `replyTo` if given (D208). Rejects as the switchboard does.
    */
-  async send(text: string, buttons: Buttons, format?: TextFormat): Promise<{ id?: string }> {
+  async send(
+    text: string,
+    buttons: Buttons,
+    format?: TextFormat,
+    replyTo?: string
+  ): Promise<{ id?: string }> {
+    const reply = replyTo === undefined ? NaN : Number(replyTo);
     const sent = await (
       await this.switchboard
     ).send({
@@ -140,9 +156,19 @@ export class TelegramSurface implements ChatSurface {
       text,
       ...(format === undefined ? {} : { format }),
       buttons: buttons.map((row) => [...row]),
+      ...(Number.isSafeInteger(reply) ? { replyTo: reply } : {}),
     });
     const id = sent.messageIds[0];
     return id === undefined ? {} : { id: String(id) };
+  }
+
+  /**
+   * A late answer (bot-os.md D208): to `command` in `to.chat`, in reply to `to.message`, as it is
+   * answered there now, through the same code a command asked now is; undefined until served, and
+   * where it is not answered.
+   */
+  answer(command: string, to: { chat: string; message?: string }): Answer | undefined {
+    return this.later?.(command, to);
   }
 
   /** Stops the menus' retries. */

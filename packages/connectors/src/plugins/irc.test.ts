@@ -130,6 +130,9 @@ describe('IrcConnector', () => {
     await f.connector.deliver('#lobby', '**a**', { format: 'markdown' });
     await f.connector.deliver('#lobby', '<u>b</u> &lt;3', { format: 'html' });
     expect(f.calls.slice(-2)).toEqual(['say **a**', 'say b <3']);
+    // No replies on IRC (D208): a reply goes as a plain line.
+    await f.connector.deliver('#lobby', 'done', { replyTo: '12' });
+    expect(f.calls.at(-1)).toBe('say done');
     f.disconnect();
     await expect(f.connector.deliver('#lobby', 'hi')).rejects.toThrow('not connected');
   });

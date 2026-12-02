@@ -124,7 +124,8 @@ export class IrcConnector extends ConnectorBase implements Connector {
   /**
    * Sends to its channel, the one chat it can reach; any other refused with why (bot-os.md D95), so
    * that the outbox records it and the owner is told, rather than a silent `false`. IRC shows no
-   * formatting: Markdown goes as written, HTML as the text it shows (`htmlToPlain`, D164).
+   * formatting: Markdown goes as written, HTML as the text it shows (`htmlToPlain`, D164). IRC has
+   * no replies, nor ids of messages: a send in reply to one (`replyTo`, D208) goes as a plain line.
    */
   deliver(
     chat: string,

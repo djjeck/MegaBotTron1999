@@ -1,4 +1,4 @@
-import { type Asker, type ChatCommand } from '@megabottron1999/core';
+import { type Asker, type ChatCommand, type Request } from '@megabottron1999/core';
 import { Switchboard } from 'grammy-switchboard';
 import { describe, expect, it } from 'vitest';
 import { callbackData, stubBot } from '#test/telegram.ts';
@@ -870,5 +870,121 @@ describe('Throttle', () => {
     expect(t.allow('1', T0)).toBe(true);
     expect(t.allow('2', T0)).toBe(true);
     expect(t.allow('1', T0 + 1)).toBe(false);
+  });
+});
+
+describe('a late answer (D208)', () => {
+  /**
+   * The surface on a fresh stub bot, as after a restart: `/ask` served in the group, `@example_lobby`
+   * (seen as -100555) and every private chat; `/status` the owner's. Returns the late answers'
+   * maker, and every request a handler was given.
+   */
+  function surface(o: { api?: boolean } = {}) {
+    const stub = stubBot();
+    const switchboard = new Switchboard({
+      api: stub.bot.api,
+      topics: telegramTopics(AUTHOR),
+      commands: { [AUTHOR_TOPIC]: [] },
+    });
+    stub.bot.use(switchboard);
+    const asked: Request[] = [];
+    const s = surfaceOf(
+      [
+        {
+          plugin: 'p',
+          name: 'ask',
+          help: 'ask',
+          aliases: [],
+          owner: false,
+          hidden: false,
+          run: (_a, r) => (asked.push(r), Promise.resolve()),
+          where: { chats: [String(GROUP), '@example_lobby'], privateChats: true },
+        },
+        {
+          plugin: 'core',
+          name: 'status',
+          help: 'status',
+          aliases: [],
+          owner: true,
+          hidden: false,
+          run: () => Promise.resolve(),
+        },
+      ],
+      { author: AUTHOR }
+    );
+    const later = installPublicCommands(switchboard, stub.bot, {
+      handlers: s.handlers,
+      served: s.served,
+      owner: s.owner,
+      authorId: AUTHOR,
+      now: () => T0,
+      ...(o.api === false ? {} : { api: stub.bot.api }),
+      names: (chat) => (chat === '-100555' ? [chat, '@example_lobby'] : [chat]),
+    });
+    const sent = () =>
+      stub.calls.filter((c) => c.method === 'sendMessage' || c.method === 'sendPhoto');
+    return { ...stub, later, asked, sent };
+  }
+
+  it('hands a command the id of the message that asked it', async () => {
+    const s = surface();
+    await s.bot.handleUpdate(s.command(GROUP, PLAYER, '/ask why'));
+    await s.bot.handleUpdate(s.command(PLAYER, PLAYER, '/ask'));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(s.asked).toEqual([
+      { args: 'why', chat: String(GROUP), message: expect.stringMatching(/^\d+$/u) },
+      { args: '', chat: String(PLAYER), message: expect.stringMatching(/^\d+$/u) },
+    ]);
+  });
+
+  it('answers in the chat asked, in reply, after a restart: a group and a private chat', async () => {
+    const s = surface();
+    expect(s.later('ask', { chat: String(GROUP), message: '31' })).toBeDefined();
+    await s.later('ask', { chat: String(GROUP), message: '31' })?.text('**done**', 'markdown');
+    await s.later('ask', { chat: String(PLAYER), message: '8' })?.text('yours');
+    expect(await s.later('ask', { chat: String(PLAYER) })?.photo('file-9', 'a map')).toMatch(
+      /^photo-/u
+    );
+    // A group the edge names by its @username, which the connector has seen.
+    await s.later('ask', { chat: '-100555', message: '4' })?.text('lobby');
+    expect(s.sent().map((c) => c.payload)).toEqual([
+      expect.objectContaining({
+        chat_id: GROUP,
+        text: '<b>done</b>',
+        parse_mode: 'HTML',
+        reply_parameters: { message_id: 31, allow_sending_without_reply: true },
+      }),
+      expect.objectContaining({
+        chat_id: PLAYER,
+        text: 'yours',
+        reply_parameters: { message_id: 8, allow_sending_without_reply: true },
+      }),
+      expect.objectContaining({ chat_id: PLAYER, photo: 'file-9', caption: 'a map' }),
+      expect.objectContaining({ chat_id: -100555, text: 'lobby' }),
+    ]);
+    // Sent without a message to answer: no reply.
+    expect(s.sent()[2]?.payload['reply_parameters']).toBeUndefined();
+  });
+
+  it("answers in the author's chat through the switchboard, the owner's not in reply", async () => {
+    const s = surface();
+    await s.later('ask', { chat: String(AUTHOR), message: '5' })?.text('here');
+    await s.later('status', { chat: String(AUTHOR), message: '6' })?.text('card');
+    const [ask, status] = s.sent();
+    expect(ask?.payload).toMatchObject({ chat_id: AUTHOR, text: 'here' });
+    expect(JSON.stringify(ask?.payload['reply_parameters'])).toMatch(/"message_id":5/u);
+    expect(status?.payload).toMatchObject({ chat_id: AUTHOR, text: 'card' });
+    expect(status?.payload['reply_parameters']).toBeUndefined();
+  });
+
+  it('answers nowhere its command is not served now', () => {
+    const s = surface();
+    // A group its edge does not name; the owner's elsewhere; no such command; not an id.
+    expect(s.later('ask', { chat: '-100999' })).toBeUndefined();
+    expect(s.later('status', { chat: String(PLAYER) })).toBeUndefined();
+    expect(s.later('nope', { chat: String(GROUP) })).toBeUndefined();
+    expect(s.later('ask', { chat: '@example_lobby' })).toBeUndefined();
+    // Without the Bot API, none at all.
+    expect(surface({ api: false }).later('ask', { chat: String(GROUP) })).toBeUndefined();
   });
 });

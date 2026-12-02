@@ -5,7 +5,7 @@
  */
 import { type BusHandle } from './bus.ts';
 import { type Clock } from './clock.ts';
-import { type Buttons, type CommandHandler } from './commands.ts';
+import { type Answer, type Buttons, type CommandHandler, type ReplyAddress } from './commands.ts';
 import {
   type ChatSurface,
   type Connector,
@@ -110,6 +110,15 @@ export interface PluginContext {
    * IRC at once. None while no edge binds it.
    */
   outboxes(port: string): OutboxHandle[];
+  /**
+   * A late answer to one of its commands (bot-os.md D208), by the `Request.reply` it kept: in the
+   * chat it was asked in, in reply to the message that asked it, as the connector's surface
+   * answers there, held as an answer is (recorded; a dry run on a dry-run edge). Through the
+   * commands edge that served it: each send rejects, with why, while no edge from that connector
+   * serves the command, the connector's surface does not answer it in that chat (not running, not
+   * served yet, or the chat out of the edge's scope), or the plugin is down.
+   */
+  answer(to: ReplyAddress): Answer;
   /**
    * The interface its input `port` is bound to (§2.1 `interface`, P6): only the members the input
    * uses, as the other instance offers them; `port` may also name the instance bound. Refused for

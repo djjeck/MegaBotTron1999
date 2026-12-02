@@ -292,6 +292,14 @@ export interface SendOptions {
    * queued send with buttons is never coalesced.
    */
   buttons?: Buttons;
+  /**
+   * The network's id of a message in that chat it answers (bot-os.md D208): a command's
+   * (`Request.message`), or any message read there (`Inbound.id`). A connector whose network has
+   * replies (Telegram) sends it as one, all the same if that message is gone; any other (IRC) as a
+   * plain message. A photo's own `replyTo` wins. A queued send that answers a message is never
+   * coalesced.
+   */
+  replyTo?: string;
 }
 
 /**
@@ -781,6 +789,7 @@ export class Outbox {
       const extra = {
         ...(!format || options.format === undefined ? {} : { format: options.format }),
         ...(options.buttons === undefined ? {} : { buttons: options.buttons }),
+        ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
       };
       return (connector.deliver as NonNullable<Connector['deliver']>).call(
         connector,
@@ -792,7 +801,9 @@ export class Outbox {
     const extra = {
       ...(message.caption === undefined ? {} : { caption: message.caption }),
       ...(options.format === undefined ? {} : { format: options.format }),
-      ...(message.replyTo === undefined ? {} : { replyTo: message.replyTo }),
+      ...((message.replyTo ?? options.replyTo) === undefined
+        ? {}
+        : { replyTo: message.replyTo ?? options.replyTo }),
     };
     return (connector.deliverPhoto as NonNullable<Connector['deliverPhoto']>).call(
       connector,
@@ -920,15 +931,21 @@ export class Outbox {
     if (deadline !== undefined) member.deadline = deadline;
     // Coalesced with the same text for the same chat, wherever it waits, but only another node's:
     // a node's own repeated send (buying an item twice) stays a send of its own.
-    // A send with buttons stays its own: its buttons are its sender's; and so does a photo.
+    // A send with buttons stays its own: its buttons are its sender's; and so do a photo and a
+    // reply (D208), which answers its sender's message.
     const same =
-      sendOptions.buttons === undefined && photo === undefined
+      sendOptions.buttons === undefined && sendOptions.replyTo === undefined && photo === undefined
         ? this.waitingList.find(
             (w) =>
               w.chat === chat &&
               w.text === text &&
               w.photo === undefined &&
-              !w.members.some((m) => m.plugin === plugin || m.options.buttons !== undefined)
+              !w.members.some(
+                (m) =>
+                  m.plugin === plugin ||
+                  m.options.buttons !== undefined ||
+                  m.options.replyTo !== undefined
+              )
           )
         : undefined;
     if (same === undefined)
@@ -1391,14 +1408,18 @@ export class Outbox {
       );
       return { result: { text, outcome: 'sent' }, answer };
     }
-    const { buttons } = options;
+    const { buttons, replyTo } = options;
     const plain = unformatted(text, options);
+    const extra = {
+      ...(buttons === undefined ? {} : { buttons }),
+      ...(replyTo === undefined ? {} : { replyTo }),
+    };
     let sent: boolean;
     try {
       sent =
-        (buttons === undefined
+        (Object.keys(extra).length === 0
           ? connector?.send(chat, plain)
-          : connector?.send(chat, plain, { buttons })) ?? false;
+          : connector?.send(chat, plain, extra)) ?? false;
     } catch (e) {
       if (!(e instanceof FloodWait)) throw e;
       this.heldUntil = now + e.ms;

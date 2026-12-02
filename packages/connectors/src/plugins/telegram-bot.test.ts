@@ -6,6 +6,8 @@ import {
   type GraphEdge,
   NEEDS_LOGIN,
   parseManifest,
+  type PluginContext,
+  type ReplyAddress,
   VirtualClock,
 } from '@megabottron1999/core';
 import { secretsWith } from '@megabottron1999/core/test/secrets.ts';
@@ -372,6 +374,108 @@ describe('the telegram-bot plugin', () => {
       'dry-run 55',
       `dry-run ${AUTHOR}`,
     ]);
+  });
+
+  it('answers a command later, after a restart, in the private chat it came from (D208)', async () => {
+    const kept: { reply?: ReplyAddress; ctx?: PluginContext } = {};
+    const oracle = definePlugin({
+      manifest: {
+        id: 'pinger',
+        kinds: ['stats'],
+        description: 'answers later',
+        interface: { commands: { ping: { help: 'ping' } } },
+      },
+      create: (ctx) => {
+        kept.ctx = ctx;
+        return {
+          commands: { ping: { run: async (_a, r) => void (kept.reply = r.reply as ReplyAddress) } },
+        };
+      },
+    });
+    const start = async (graph: (d: Graph) => Graph) => {
+      const stub = stubBot();
+      stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);
+      stub.bot.start = () => new Promise<void>(() => {});
+      stub.bot.stop = () => Promise.resolve();
+      const records: { type: string; origin?: string; outcome?: string; chat?: string }[] = [];
+      const core = new Core({
+        clock: new VirtualClock(),
+        documents: { 'telegram-bot': { login: { token: '1:abcdef' } } },
+        record: (r) => void records.push(r as (typeof records)[number]),
+        config: { 'telegram-bot': { owner: AUTHOR } },
+        graph,
+      });
+      core.register(telegramBotPlugin({ bot: () => stub.bot }), oracle);
+      await core.start();
+      await new Promise((r) => setTimeout(r, 20));
+      return { stub, core, records, ctx: kept.ctx as PluginContext };
+    };
+    // Asked in a private chat; the process stops before it answers.
+    const first = await start(served({ chats: [] }));
+    await first.stub.bot.handleUpdate(first.stub.command(55, 55, '/ping', 'carol'));
+    await new Promise((r) => setTimeout(r, 20));
+    await first.core.stop();
+    const reply = JSON.parse(JSON.stringify(kept.reply)) as ReplyAddress;
+    expect(reply).toEqual({
+      connector: 'telegram-bot',
+      command: 'ping',
+      chat: '55',
+      message: expect.stringMatching(/^\d+$/u) as string,
+    });
+    // After the restart: answered there, in reply, through the commands edge alone.
+    const second = await start(served({ chats: [] }));
+    await second.ctx.answer(reply).text('pong, at last');
+    const sent = second.stub.calls.filter((c) => c.method === 'sendMessage');
+    expect(sent.map((c) => c.payload)).toEqual([
+      expect.objectContaining({
+        chat_id: 55,
+        text: 'pong, at last',
+        reply_parameters: { message_id: Number(reply.message), allow_sending_without_reply: true },
+      }),
+    ]);
+    expect(second.records.filter((r) => r.origin === 'command /ping')).toEqual([
+      expect.objectContaining({ outcome: 'sent', chat: '55' }),
+    ]);
+    await second.core.stop();
+    // An edge that no longer serves private chats: no late answer there.
+    const narrowed = await start(served({ chats: [String(GROUP)], privateChats: undefined }));
+    await expect(narrowed.ctx.answer(reply).text('x')).rejects.toThrow(
+      'telegram-bot does not answer /ping in 55 now'
+    );
+    await narrowed.core.stop();
+  });
+
+  it('sends a text in reply, to the owner’s chat with buttons too (D208)', async () => {
+    const stub = stubBot();
+    stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);
+    stub.bot.start = () => new Promise<void>(() => {});
+    stub.bot.stop = () => Promise.resolve();
+    const core = new Core({
+      clock: new VirtualClock(),
+      documents: { 'telegram-bot': { login: { token: '1:abcdef' } } },
+      config: { 'telegram-bot': { owner: AUTHOR } },
+    });
+    core.register(telegramBotPlugin({ bot: () => stub.bot }));
+    await core.start();
+    await new Promise((r) => setTimeout(r, 20));
+    const c = core.connector('telegram-bot');
+    await c?.deliver?.(String(AUTHOR), 'pick', {
+      buttons: [[{ label: 'Go', action: 'kill' }]],
+      replyTo: '12',
+    });
+    await c?.deliver?.(String(GROUP), '**yes**', { format: 'markdown', replyTo: '13' });
+    await c?.deliver?.(String(GROUP), 'no', { replyTo: '14' });
+    const msgs = stub.calls.filter((x) => x.method === 'sendMessage').map((x) => x.payload);
+    expect(JSON.stringify(msgs[0]?.['reply_parameters'])).toMatch(/"message_id":12/u);
+    expect(msgs[1]).toMatchObject({
+      text: '<b>yes</b>',
+      reply_parameters: { message_id: 13, allow_sending_without_reply: true },
+    });
+    expect(msgs[2]).toMatchObject({
+      text: 'no',
+      reply_parameters: { message_id: 14, allow_sending_without_reply: true },
+    });
+    await core.stop();
   });
 
   it('ends the core’s cards with the way home its config names (D105)', async () => {
