@@ -494,9 +494,11 @@ unless it is safe:
   and nothing of the page around them; the body clips what it holds;
 - `@media`, `@supports` and `@container` only: no `@import`, no `@font-face`;
 - only properties that arrange and colour (colours, backgrounds, borders, shadows, text, spacing,
-  flex and grid, sizes, overflow), and custom properties such as `--view-accent`: no `content`,
-  `opacity`, `visibility`, `transform`, `filter`, `animation`; `display` but `none`; `position` but
-  `fixed` and `sticky`; `z-index` from 0 to 10; no `!important`;
+  flex and grid, sizes, overflow), what shows or hides an element (`display: none`, `visibility`,
+  `opacity`) and the pointer over it (`cursor`), since D222, and custom properties such as
+  `--view-accent`: no `content`, `transform`, `filter`, `animation`, `pointer-events`; `position`
+  but `fixed` (`sticky` stays within its box in the body, a table's head kept in sight); `z-index`
+  from 0 to 10; no `!important`;
 - `url()` only to a PNG, JPEG, GIF or WebP of the module's, beside the stylesheet;
 - at most 64 KiB.
 

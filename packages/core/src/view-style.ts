@@ -11,9 +11,11 @@
  * - **At-rules:** `@media`, `@supports` and `@container` only: no `@import`, `@font-face`, `@scope`
  *   of its own, nor any other.
  * - **Properties on an allow-list** (`ALLOWED`), and custom properties (`--view-accent`): what
- *   arranges and colours, not what hides or draws (no `content`, `visibility`, `opacity`,
- *   `transform`, `filter`, `clip-path`, `animation`, `pointer-events`), `display` but `none`,
- *   `position` but `fixed` and `sticky`, a `z-index` from 0 to `MAX_Z`; no `!important`.
+ *   arranges and colours, and since D222 what shows or hides an element of the view and the
+ *   pointer over it (`display: none`, `visibility`, `opacity`, `cursor`, `position: sticky`, which
+ *   stays within its box in the body); not what draws or moves (no `content`, `transform`,
+ *   `filter`, `clip-path`, `animation`, `pointer-events`), `position` but `fixed`, a `z-index` from
+ *   0 to `MAX_Z`; no `!important`.
  * - **Values:** functions on a list (`FUNCTIONS`: colours, gradients, `calc`, `var`, …); `url()`
  *   only to a picture of the module's own beside the stylesheet (PNG, JPEG, GIF, WebP), served at
  *   `GET /views/<node>/files/<path>`, the URL rewritten to it.
@@ -154,6 +156,10 @@ export const ALLOWED: ReadonlySet<string> = new Set([
   'overflow',
   'overflow-x',
   'overflow-y',
+  // What shows, and how it is pointed at (D222): within the body, as a widget may do already.
+  'opacity',
+  'visibility',
+  'cursor',
 ]);
 
 /** The functions a value may call: colours, gradients, arithmetic, grids and `url()` (checked). */
@@ -256,11 +262,9 @@ export function checkViewSheet(text: string, o: CheckSheetOptions): ViewStyle {
             break;
           }
           const value = csstree.generate(node.value).trim().toLowerCase();
-          if (p === 'display' && /\bnone\b/u.test(value))
-            problems.push(
-              `${at(node)}display: none is not allowed: it would hide what the view shows`
-            );
-          if (p === 'position' && /\b(fixed|sticky)\b/u.test(value))
+          // Fixed is placed by the window, past the body that clips the view; sticky stays within
+          // its box there (D222).
+          if (p === 'position' && /\bfixed\b/u.test(value))
             problems.push(
               `${at(node)}position: ${value} is not allowed: it would reach past the view`
             );

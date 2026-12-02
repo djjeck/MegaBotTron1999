@@ -461,10 +461,12 @@ the kind of section and nothing else; `format` says how a value is drawn.
   refused, the module with it, unless safe: the shell scopes it to the view's body
   (`@scope ([data-view-body="<node>"])`), which clips what it holds in a stacking context of its
   own; only `@media`, `@supports` and `@container` (no `@import`, no `@font-face`); only the
-  properties that arrange and colour (`ALLOWED` in `view-style.ts`), and custom properties; no
-  `!important`; `display` but `none`, `position` but `fixed` and `sticky`, `z-index` from 0 to 10;
-  functions on a list (colours, gradients, `calc`, `var`, …); `url()` only to a PNG, JPEG, GIF or
-  WebP of the module's beside it. At most 64 KiB. The page links it from the instance
+  properties that arrange and colour (`ALLOWED` in `view-style.ts`), and since D222 those that show
+  or hide (`display: none`, `visibility`, `opacity`) and the pointer (`cursor`), and custom
+  properties; no `!important`; `position` but `fixed` (`sticky` stays within its box), `z-index`
+  from 0 to 10; no `content`, `transform`, `filter`, `animation`, `pointer-events`; functions on a
+  list (colours, gradients, `calc`, `var`, …); `url()` only to a PNG, JPEG, GIF or WebP of the
+  module's beside it. At most 64 KiB. The page links it from the instance
   (`GET /views/<node>/style.css`, §4.11), never inline, the CSP as it was. A confirm is the
   browser's own, no element of the page, so no stylesheet reaches it.
 - **A module's widgets** (bot-os.md D200; how to write, build and ship one:
