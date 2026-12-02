@@ -233,16 +233,15 @@ export function ConfigForm(props: { leaf: ViewForm; label: string; node: string;
   const config = page?.configOf(props.node);
   const now = (): Record<string, unknown> =>
     Object.fromEntries(paths.map((p) => [p.join('.'), configValue(config, schema, p)]));
-  const [values, setValues] = useState<Record<string, unknown>>(now);
-  const [touched, setTouched] = useState(false);
+  // The owner's changes alone, by path (a key present with no value: the field emptied); every
+  // other field shows the node's value as it comes. Derived at each render rather than copied
+  // into state by an effect: an effect that put the node's values back once a write was read again
+  // ran late (React defers it) and wiped what the owner typed meanwhile.
+  const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [sent, setSent] = useState<{ state: 'idle' | 'busy' | 'done' | 'failed'; text?: string }>({
     state: 'idle',
   });
-  const currentText = JSON.stringify(now());
-  // The node's values as they come, until the owner changes one.
-  useEffect(() => {
-    if (!touched) setValues(now());
-  }, [currentText]);
+  const values: Record<string, unknown> = { ...now(), ...edits };
   if (page === undefined) return null;
   const form: JsonSchema = {
     type: 'object',
@@ -268,7 +267,15 @@ export function ConfigForm(props: { leaf: ViewForm; label: string; node: string;
       )
       .then(
         () => {
-          setTouched(false);
+          // Each saved path follows the node again, unless the owner changed it since.
+          setEdits((was) => {
+            const left = { ...was };
+            for (const p of todo) {
+              const k = p.join('.');
+              if (Object.is(left[k], values[k])) delete left[k];
+            }
+            return left;
+          });
           setSent({ state: 'done', text: `Saved ${todo.map((p) => p.join('.')).join(', ')}.` });
         },
         (e: unknown) => setSent({ state: 'failed', text: message(e) })
@@ -288,8 +295,16 @@ export function ConfigForm(props: { leaf: ViewForm; label: string; node: string;
         schema={form}
         value={values}
         onChange={(v) => {
-          setTouched(true);
-          setValues(v);
+          // Kept: each field whose value differs from the node's, or was changed before.
+          const current = now();
+          setEdits((was) => {
+            const next: Record<string, unknown> = {};
+            for (const p of paths) {
+              const k = p.join('.');
+              if (k in was || JSON.stringify(v[k]) !== JSON.stringify(current[k])) next[k] = v[k];
+            }
+            return next;
+          });
         }}
         node={props.node}
       />

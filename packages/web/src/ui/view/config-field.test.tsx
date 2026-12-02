@@ -162,11 +162,15 @@ describe('a view’s config fields (D205)', () => {
     expect(await within(form).findByText('Nothing changed.')).toBeDefined();
     fireEvent.click(within(form).getByRole('checkbox'));
     fireEvent.click(save);
+    // Typed while the write is out and its config read back: kept, not put back to the node's.
+    const note = within(form).getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(note, { target: { value: 'hi' } });
     expect(await within(form).findByText('Saved pause.')).toBeDefined();
     expect(posts(api.calls)).toEqual([
       'POST /plugins/drops/config {"view":"home","set":[{"path":["pause"],"value":true}]}',
     ]);
-    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'hi' } });
+    expect(note.value).toBe('hi');
+    expect((within(form).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(save);
     expect(await within(form).findByText('config note of drops is not live')).toBeDefined();
   });
