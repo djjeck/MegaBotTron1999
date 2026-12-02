@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PluginControl } from '#src/ui/api.ts';
 import type { Ranked } from './Costs.tsx';
-import { bytes, CostLine, costRows, CostTable, ranking, readsText } from './Costs.tsx';
+import { bytes, CostLine, costRows, CostTable, ranking, readsText, scansText } from './Costs.tsx';
 
 afterEach(() => {
   cleanup();
@@ -65,6 +65,52 @@ describe('the reads served of a node (D172)', () => {
   });
 });
 
+describe('the reads of the whole event log (D225)', () => {
+  it('shows them in a column and the line, apart from the reads over a window, adding no time', () => {
+    const plugins = [
+      node('tally', {
+        dispatch: { calls: 3, ms: 900, maxMs: 400 },
+        logScans: { calls: 2, ms: 800, maxMs: 410, records: 90_000 },
+        logReads: { calls: 1, ms: 5, maxMs: 5, records: 30 },
+      }),
+      node('digest', {
+        dispatch: { calls: 1, ms: 6, maxMs: 6 },
+        logReads: { calls: 1, ms: 5, maxMs: 5, records: 1 },
+      }),
+      node('quest', { dispatch: { calls: 100, ms: 12, maxMs: 0.5 } }),
+    ];
+    const rows = costRows(plugins);
+    expect(rows[0]).toMatchObject({
+      costMs: 900,
+      scans: 2,
+      scanMs: 800,
+      scanMaxMs: 410,
+      scanRecords: 90_000,
+      windows: 1,
+      windowMs: 5,
+    });
+    const text =
+      '2 log scans, 800.0 ms, at most 410.0 ms, 90000 records (and 1 windowed read, 5.0 ms)';
+    expect(scansText(rows[0]!)).toBe(text);
+    expect(scansText({ ...rows[0]!, scans: 1, scanRecords: 1, windows: 0 })).toBe(
+      '1 log scan, 800.0 ms, at most 410.0 ms, 1 record'
+    );
+    expect(scansText(rows[1]!)).toBe('1 windowed read, 5.0 ms');
+    expect(scansText(rows[2]!)).toBe('');
+    render(<CostTable plugins={plugins} select={() => {}} />);
+    const table = screen.getByRole('table', { name: 'nodes by cost' });
+    expect(table.textContent).toContain(text);
+    fireEvent.click(within(table).getByRole('button', { name: 'Log scans' }));
+    expect(within(table).getAllByRole('row')[1]?.querySelector('code')?.textContent).toBe('tally');
+    cleanup();
+    render(<CostLine cost={ranking(plugins).get('tally') as Ranked} />);
+    expect(document.body.textContent).toContain(text);
+    cleanup();
+    render(<CostLine cost={ranking(plugins).get('quest') as Ranked} />);
+    expect(document.body.textContent).not.toContain('log scan');
+  });
+});
+
 describe('the nodes by cost (D77)', () => {
   it('ranks a worker by its CPU, any other by its handlers’ time', () => {
     const rows = costRows(PLUGINS);
@@ -81,6 +127,12 @@ describe('the nodes by cost (D77)', () => {
       reads: 0,
       readMs: 0,
       readBytes: 0,
+      scans: 0,
+      scanMs: 0,
+      scanMaxMs: 0,
+      scanRecords: 0,
+      windows: 0,
+      windowMs: 0,
     });
     expect(rows.find((r) => r.id === 'quiet')).toMatchObject({ costMs: 0, calls: 0, avgMs: 0 });
   });

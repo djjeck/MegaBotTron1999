@@ -130,6 +130,7 @@ export {
 export {
   Costs,
   type DispatchCost,
+  type LogReadCost,
   type NodeCost,
   type OwnCost,
   type ReadCost,

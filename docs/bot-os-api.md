@@ -1579,7 +1579,11 @@ wake.
   `since` (hundreds of milliseconds on the main thread for a log of tens of megabytes); state
   derived from the log is a fold kept in the store (`foldLog`, below), and `read` is for a window
   that is itself the question (a digest of a day), never in a read, an action, a timer or a handler
-  of each event, never in place of state. **Replay belongs to the parsers** (bot-os.md D62): a
+  of each event, never in place of state. **Each read is counted** (bot-os.md D225): its time and
+  the records it read, in the node's cost (§4.11), a read from the log's first day (no `since`, or
+  one at or before it) as `logScans` and one over a window as `logReads`; and a read from the first
+  day while the node runs, outside its start (its `create`, `start` and `ready`), logs a warning on
+  its log, once per node, pointing to D224. **Replay belongs to the parsers** (bot-os.md D62): a
   parser resumes from its own records (what it parsed: its store, or its events read back through
   its fold), never by re-reading the chat. What was said while the instance was down is the
   connector's to deliver, once, as missed messages (§4.5). It reads the instance's log
@@ -2597,11 +2601,16 @@ control API, the web UI and later the agents, whose grants will be subsets of it
   D172), the reads the control API served of it (`GET /plugins/<id>/state/<read>` and `POST /reads`,
   to a page, a view or a panel), once it served one: their `calls`, their time (`ms`, the read and
   its answer's serialization, on the core's main thread) and the longest (`maxMs`), and their
-  answers' `bytes`. Each node's panel in the editor says its own, and the editor's **Costs** side
-  sheet (`#/resources` opens it, bot-os.md D111) lists the nodes by cost, a worker's CPU or else its
-  handlers' time, plus its reads' time, most first, sortable by any column (its reads one, a model's
-  spend another), the top three marked with their share. The timing costs about 0.16 µs a handler
-  call.
+  answers' `bytes`; and `logScans` and `logReads` (bot-os.md D225), its reads of the event log
+  (`ctx.events.read`, §4.4) from its first day and over a window, once it made one: their `calls`,
+  their time (`ms`, the log's files read and their records filtered, on the core's main thread, part
+  of the handler's or the read's time that made them) and the longest (`maxMs`), and the `records`
+  they read before the filter. Each node's panel in the editor says its own, and the editor's
+  **Costs** side sheet (`#/resources` opens it, bot-os.md D111) lists the nodes by cost, a worker's
+  CPU or else its handlers' time, plus its reads' time, most first, sortable by any column (its
+  reads one, a model's spend another, its **Log scans**, the whole-log reads with the windowed ones
+  after them, another), the top three marked with their share. The timing costs about 0.16 µs a
+  handler call.
 - **The owner's changes:** a declared read (`read`) and a declared action (`act`), whose input is
   checked against the action's schema (an error names the field) and which the plugin refuses by
   throwing, with why; a node's stop cleared (`clearStop`), for the next start. No control raises a

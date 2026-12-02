@@ -201,7 +201,7 @@ describe('the levels in the core', () => {
       'quest.note info',
     ]);
     // Read back as written, without the level the log keeps beside it; a game's own `level`, its.
-    const gains = ctx.events.read({ type: 'quest.gain', until: T0 + 10 });
+    const gains = ctx.events.read({ type: 'quest.gain', since: T0, until: T0 + 10 });
     expect(gains.map((g) => [g['item'], g['level'], Object.hasOwn(g, '@level')])).toEqual([
       ['torch', 3, false],
       ['rope', 4, false],

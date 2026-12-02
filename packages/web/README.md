@@ -251,20 +251,21 @@ the server that guards them.
   sheet's edge and closes it; the rollback is the History page's. Under it, the **Costs** tab opens
   the nodes by cost (`Costs.tsx`, docs/bot-os.md D77: since the start, the CPU a script's worker
   spent running its code or else the time in its handlers, sortable by any column, the top three
-  marked; and a model connector's money over the last 24 hours, docs/bot-os.md D117), each node's
-  name selecting it. Under it, the **Files** tab opens every node's files (`FilesTable` in
-  `Files.tsx`, docs/bot-os.md D203, from `GET /files`, read as it opens): a row per file, its node
-  (or the plugin whose nodes share it, or `(no node)`), its name and type, its size and when it was
-  written, largest first, sortable by any column, each node's name selecting it and a node's own
-  file a download. **A model connector** (its manifest's `model`, D117) has a coin on its card
-  (D180), so that the owner watches it; what it spent shows on its card through its widget, and in
-  its panel's Cost line. **What belongs to a node is on it** (docs/bot-os.md D111): a connector's
-  cards show its connection when it is not connected (`connecting`, `closed`, its step on hover) and
-  whom it is logged in as (`@ExampleBot`, docs/bot-os.md D120), and its panel as whom it runs and
-  its connection (`GET /accounts`); every node's panel says what it costs, its share and whether it
-  is among the top three, and, while it runs, its status (read there, so its reads offer no **Read**
-  of it), its settings in force (each set at once with its **Set**, as `/set` does in chat, above
-  the form of the settings a fresh instance starts with) and its reads and actions, each called with
+  marked; the reads served of it, D172; its reads of the whole event log, **Log scans**, D225; and a
+  model connector's money over the last 24 hours, docs/bot-os.md D117), each node's name selecting
+  it. Under it, the **Files** tab opens every node's files (`FilesTable` in `Files.tsx`,
+  docs/bot-os.md D203, from `GET /files`, read as it opens): a row per file, its node (or the plugin
+  whose nodes share it, or `(no node)`), its name and type, its size and when it was written,
+  largest first, sortable by any column, each node's name selecting it and a node's own file a
+  download. **A model connector** (its manifest's `model`, D117) has a coin on its card (D180), so
+  that the owner watches it; what it spent shows on its card through its widget, and in its panel's
+  Cost line. **What belongs to a node is on it** (docs/bot-os.md D111): a connector's cards show its
+  connection when it is not connected (`connecting`, `closed`, its step on hover) and whom it is
+  logged in as (`@ExampleBot`, docs/bot-os.md D120), and its panel as whom it runs and its
+  connection (`GET /accounts`); every node's panel says what it costs, its share and whether it is
+  among the top three, and, while it runs, its status (read there, so its reads offer no **Read** of
+  it), its settings in force (each set at once with its **Set**, as `/set` does in chat, above the
+  form of the settings a fresh instance starts with) and its reads and actions, each called with
   **Read** or **Run**, its input in a form made from its schema, its answer under it
   (`NodeControls.tsx`). **A connector's login** (docs/bot-os.md D116): one that logs in from its
   node (a Telegram, IRC or Claude API one) says `needs login` on its card until it has credentials,

@@ -49,7 +49,9 @@ the same state from the same events, and `updatedAt` moves only when it returns 
 
 **1.3 `ctx.events.read` without `since` is a one-time backfill, never in a read, an action, a timer
 or a handler of each event.** `foldLog` does that backfill itself, once, when it finds no document
-or its version changed ([D224](bot-os.md)).
+or its version changed ([D224](bot-os.md)). The shell counts each whole-log read in the node's cost,
+the **Log scans** column of the editor's Costs, and logs a warning, once per node, at the first one
+outside its start (its `create`, `start` and `ready`) ([D225](bot-os.md), §4.11).
 
 **1.4 A read over a window is fine when the window is the question, never in place of state.** A
 digest of yesterday reads yesterday; a count since the start is a fold ([D224](bot-os.md)).

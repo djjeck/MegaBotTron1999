@@ -4,8 +4,10 @@
  * node's instance says of its own (`Instance.cost`: a script's worker thread, its CPU, its heap and
  * its handlers' calls; a model connector's money, D117); and the reads the control API serves a
  * page or a view of it (D172: `GET /plugins/<id>/state/<read>`, each timed with its answer's
- * serialization, its bytes counted). Time is the process's own (`performance.now()`), real time, never a
- * plugin's clock: the dev kit's is virtual. Kept in memory, from the start.
+ * serialization, its bytes counted); and its reads of the event log (`ctx.events.read`, D225), those
+ * from the log's first day apart from those over a window. Time is the process's own
+ * (`performance.now()`), real time, never a plugin's clock: the dev kit's is virtual. Kept in
+ * memory, from the start.
  */
 
 /** A node's handlers, as the core dispatched to them. */
@@ -28,6 +30,21 @@ export interface ReadCost {
   maxMs: number;
   /** Their answers' bytes. */
   bytes: number;
+}
+
+/**
+ * A node's reads of the event log (`ctx.events.read`, D225), as the core read and filtered them on
+ * its main thread: from the log's first day (no `since`, or one at or before it), or over a window.
+ */
+export interface LogReadCost {
+  /** Reads. */
+  calls: number;
+  /** Their time, the log's files read and their records filtered, in milliseconds. */
+  ms: number;
+  /** The longest one. */
+  maxMs: number;
+  /** The records they read, before the filter kept the node's. */
+  records: number;
 }
 
 /** What a node's instance says it costs (`Instance.cost`): a script's worker, for one. */
@@ -65,6 +82,13 @@ export interface NodeCost {
   dispatch: DispatchCost;
   /** The reads served of it (D172); none until one is. */
   reads?: ReadCost;
+  /**
+   * Its reads of the whole event log, from its first day (D225): a backfill at its start, or else
+   * state that should be a fold (D224); none until one is. Part of its handlers' or reads' time.
+   */
+  logScans?: LogReadCost;
+  /** Its reads of the event log over a window, `since` after its first day (D225); none until one. */
+  logReads?: LogReadCost;
   own?: OwnCost;
 }
 
@@ -72,6 +96,28 @@ export interface NodeCost {
 export class Costs {
   private readonly byNode = new Map<string, DispatchCost>();
   private readonly readsByNode = new Map<string, ReadCost>();
+  private readonly scansByNode = new Map<string, LogReadCost>();
+  private readonly windowsByNode = new Map<string, LogReadCost>();
+
+  /**
+   * Counts a read of the event log by `node` (D225): from its first day (`whole`) or over a window;
+   * its time and the records it read.
+   */
+  logRead(node: string, whole: boolean, ms: number, records: number): void {
+    const by = whole ? this.scansByNode : this.windowsByNode;
+    let c = by.get(node);
+    if (c === undefined) by.set(node, (c = { calls: 0, ms: 0, maxMs: 0, records: 0 }));
+    c.calls += 1;
+    c.ms += ms;
+    c.records += records;
+    if (ms > c.maxMs) c.maxMs = ms;
+  }
+
+  /** A node's reads of the event log, whole or over a window (D225): undefined before the first. */
+  logReads(node: string, whole: boolean): LogReadCost | undefined {
+    const c = (whole ? this.scansByNode : this.windowsByNode).get(node);
+    return c === undefined ? undefined : { ...c };
+  }
 
   /** Counts a read served of `node` (D172): its time and its answer's bytes. */
   served(node: string, ms: number, bytes: number): void {

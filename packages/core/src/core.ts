@@ -453,6 +453,10 @@ export class Core {
   private sweepTimer?: ReturnType<Clock['setTimeout']>;
   /** Each node's handlers' time, where the core dispatches to them (bot-os.md D77). */
   private readonly costs = new Costs();
+  /** The nodes in their `ready` now: a whole-log read there is a backfill at start (D225). */
+  private readonly readying = new Set<string>();
+  /** The nodes already warned of a whole-log read outside their start (D225), each once. */
+  private readonly scanWarned = new Set<string>();
   /** The graph's people (D206): every running connector's directory, merged by id. */
   private readonly people = peopleOf(() =>
     [...this.entries.keys()].flatMap((id) => this.connector(id) ?? [])
@@ -834,9 +838,13 @@ export class Core {
       this.logger(id).error(`cost: ${message(err)}`);
     }
     const reads = this.costs.reads(id);
+    const logScans = this.costs.logReads(id, true);
+    const logReads = this.costs.logReads(id, false);
     return {
       dispatch: this.costs.of(id),
       ...(reads === undefined ? {} : { reads }),
+      ...(logScans === undefined ? {} : { logScans }),
+      ...(logReads === undefined ? {} : { logReads }),
       ...(own === undefined ? {} : { own }),
     };
   }
@@ -2265,6 +2273,7 @@ export class Core {
   private async readyOne(entry: Entry): Promise<void> {
     const { instance } = entry;
     if (instance?.ready === undefined || entry.up !== true) return;
+    this.readying.add(entry.id);
     try {
       await this.within(
         Promise.resolve().then(() => instance.ready?.()),
@@ -2272,6 +2281,8 @@ export class Core {
       );
     } catch (e) {
       await this.failRunning(entry, message(e));
+    } finally {
+      this.readying.delete(entry.id);
     }
   }
 
@@ -2564,12 +2575,31 @@ export class Core {
     const keep = this.logFilter(entry, o.type === undefined ? undefined : [o.type], o.all);
     const log = this.o.events;
     if (log === undefined) return [];
+    const start = performance.now();
     const until = o.until ?? this.o.clock.now();
-    const since = o.since ?? log.firstDay() ?? until;
-    return log
-      .recordsSince(since, until)
-      .filter(keep)
-      .map((r) => withoutLevel(r));
+    const first = log.firstDay();
+    const since = o.since ?? first ?? until;
+    const records = log.recordsSince(since, until);
+    const out = records.filter(keep).map((r) => withoutLevel(r));
+    const ms = performance.now() - start;
+    // From the log's first day (D225): counted apart, and, outside its start, warned of once.
+    const whole = o.since === undefined || first === undefined || o.since <= first;
+    this.costs.logRead(entry.id, whole, ms, records.length);
+    if (
+      whole &&
+      entry.status.state === 'running' &&
+      !this.readying.has(entry.id) &&
+      !this.scanWarned.has(entry.id)
+    ) {
+      this.scanWarned.add(entry.id);
+      this.logger(entry.id).warn(
+        `read the whole event log outside its start (${Math.round(ms)} ms, ${records.length} records): ` +
+          'state derived from the log is a fold kept in the store, not read back whole ' +
+          '(docs/bot-os.md D224, docs/plugin-guide.md 1.3); each such read is counted in its cost ' +
+          '(Costs, Log scans); warned once'
+      );
+    }
+    return out;
   }
 
   /**

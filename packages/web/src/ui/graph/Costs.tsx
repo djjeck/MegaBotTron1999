@@ -8,7 +8,10 @@
  * click, the top three marked, each node's name selecting it. A model connector's money over the
  * last 24 hours is beside its time (`own.spend`, D117): what it spent, and its calls. The reads
  * served of it to a page, a view or a panel (`reads`, D172) are in its cost, the core's main
- * thread's time either way, and in a column of their own: how many, their time, their bytes.
+ * thread's time either way, and in a column of their own: how many, their time, their bytes. Its
+ * reads of the whole event log (`logScans`, D225), part of that time already, are in a column of
+ * their own too, **Log scans**: how many, their time, the longest; its reads over a window
+ * (`logReads`) beside them, muted.
  */
 import { useState } from 'react';
 import type { NodeCost, PluginControl, Spend } from '#src/ui/api.ts';
@@ -30,6 +33,14 @@ export interface CostRow {
   reads: number;
   readMs: number;
   readBytes: number;
+  /** Its reads of the whole event log (D225): how many, their time, the longest, records read. */
+  scans: number;
+  scanMs: number;
+  scanMaxMs: number;
+  scanRecords: number;
+  /** Its reads of the event log over a window (D225): how many, their time. */
+  windows: number;
+  windowMs: number;
   /** A model connector's money over the last 24 hours (D117). */
   spend?: Spend;
 }
@@ -55,6 +66,12 @@ export function costRows(plugins: readonly PluginControl[]): CostRow[] {
       reads: c.reads?.calls ?? 0,
       readMs: c.reads?.ms ?? 0,
       readBytes: c.reads?.bytes ?? 0,
+      scans: c.logScans?.calls ?? 0,
+      scanMs: c.logScans?.ms ?? 0,
+      scanMaxMs: c.logScans?.maxMs ?? 0,
+      scanRecords: c.logScans?.records ?? 0,
+      windows: c.logReads?.calls ?? 0,
+      windowMs: c.logReads?.ms ?? 0,
       ...(own?.spend === undefined ? {} : { spend: own.spend }),
     };
   });
@@ -103,7 +120,8 @@ export function CostLine({ cost }: { cost: Ranked }) {
         · {row.calls} call{row.calls === 1 ? '' : 's'}, {ms(row.avgMs)} on average, at most{' '}
         {ms(row.maxMs)}
         {row.heapMb === undefined ? '' : ` · ${row.heapMb.toFixed(1)} MB heap`}
-        {row.reads === 0 ? '' : ` · ${readsText(row)}`}; since the start
+        {row.reads === 0 ? '' : ` · ${readsText(row)}`}
+        {scansText(row) === '' ? '' : ` · ${scansText(row)}`}; since the start
       </span>
       {row.spend === undefined ? null : (
         <>
@@ -121,6 +139,25 @@ export function CostLine({ cost }: { cost: Ranked }) {
 /** A node's reads served, in words: `120 reads, 340 ms, 1.2 MB` (D172). */
 export function readsText(r: Pick<CostRow, 'reads' | 'readMs' | 'readBytes'>): string {
   return `${r.reads} read${r.reads === 1 ? '' : 's'}, ${ms(r.readMs)}, ${bytes(r.readBytes)}`;
+}
+
+/**
+ * A node's reads of the whole event log in words (D225): `3 log scans, 1.20 s, at most 410 ms,
+ * 90000 records`; and its reads over a window, if any, after it.
+ */
+export function scansText(
+  r: Pick<CostRow, 'scans' | 'scanMs' | 'scanMaxMs' | 'scanRecords' | 'windows' | 'windowMs'>
+): string {
+  const scans =
+    r.scans === 0
+      ? ''
+      : `${r.scans} log scan${r.scans === 1 ? '' : 's'}, ${ms(r.scanMs)}, at most ${ms(r.scanMaxMs)}, ` +
+        `${r.scanRecords} record${r.scanRecords === 1 ? '' : 's'}`;
+  const windows =
+    r.windows === 0
+      ? ''
+      : `${r.windows} windowed read${r.windows === 1 ? '' : 's'}, ${ms(r.windowMs)}`;
+  return scans === '' ? windows : windows === '' ? scans : `${scans} (and ${windows})`;
 }
 
 /** A size in words: `512 B`, `3.4 kB`, `1.2 MB`. */
@@ -147,6 +184,11 @@ const COLUMNS: { key: Key; title: string; help: string }[] = [
     key: 'readMs',
     title: 'Reads',
     help: 'The reads served of it to a page, a view or a panel: how many, their time, their answers’ size',
+  },
+  {
+    key: 'scanMs',
+    title: 'Log scans',
+    help: 'Its reads of the whole event log (ctx.events.read from its first day): how many, their time, the longest, the records read; part of its cost already. Fine once, as a backfill at its start; anywhere else, state that should be a fold (D224). Its reads over a window after them',
   },
   { key: 'calls', title: 'Calls', help: 'Its handlers’ calls' },
   { key: 'avgMs', title: 'Avg', help: 'A call’s time, on average' },
@@ -187,7 +229,9 @@ export function CostTable(props: {
       <p className="muted small">
         Since the start. A script’s cost is the CPU its worker spent running its code; any other
         node’s, the time its handlers take as the core hands it events, messages and timers; each
-        adds the time of the reads served of it to pages and views. The top three are marked.
+        adds the time of the reads served of it to pages and views. Log scans are its reads of the
+        whole event log, part of that time: once at its start is a backfill, more is state that
+        should be a fold. The top three are marked.
       </p>
       <div className="table-scroll">
         <table aria-label="nodes by cost">
@@ -255,6 +299,7 @@ export function CostTable(props: {
                     )}
                   </td>
                   <td>{r.reads === 0 ? '' : readsText(r)}</td>
+                  <td>{scansText(r)}</td>
                   <td>{r.calls}</td>
                   <td>{ms(r.avgMs)}</td>
                   <td>{ms(r.maxMs)}</td>
