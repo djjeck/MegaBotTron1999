@@ -11,10 +11,20 @@
  * thread's time either way, and in a column of their own: how many, their time, their bytes. Its
  * reads of the whole event log (`logScans`, D225), part of that time already, are in a column of
  * their own too, **Log scans**: how many, their time, the longest; its reads over a window
- * (`logReads`) beside them, muted.
+ * (`logReads`) beside them, muted. Its last start (`start`, D226), each phase the core ran of it,
+ * in a **Start** column, and its calls to its store (`storeIo`, D226), documents and files, in a
+ * **Store I/O** one, each kind on hover; and above the table, how the instance started (`boot.times`
+ * of `GET /status`): its whole and its phases.
  */
 import { useState } from 'react';
-import type { NodeCost, PluginControl, Spend } from '#src/ui/api.ts';
+import type {
+  BootTimes,
+  NodeCost,
+  PluginControl,
+  Spend,
+  StartCost,
+  StoreIoCost,
+} from '#src/ui/api.ts';
 import { Icon } from './Icon.tsx';
 
 /** A node's row: its cost, the CPU of its worker or its handlers' time, and the rest. */
@@ -41,6 +51,14 @@ export interface CostRow {
   /** Its reads of the event log over a window (D225): how many, their time. */
   windows: number;
   windowMs: number;
+  /** Its last start (D226): its phases' time together, and each. */
+  startMs: number;
+  start?: StartCost;
+  /** Its calls to its store (D226): how many, their time, the longest; and each kind. */
+  ioCalls: number;
+  ioMs: number;
+  ioMaxMs: number;
+  io?: StoreIoCost;
   /** A model connector's money over the last 24 hours (D117). */
   spend?: Spend;
 }
@@ -72,9 +90,23 @@ export function costRows(plugins: readonly PluginControl[]): CostRow[] {
       scanRecords: c.logScans?.records ?? 0,
       windows: c.logReads?.calls ?? 0,
       windowMs: c.logReads?.ms ?? 0,
+      startMs: c.start?.ms ?? 0,
+      ...(c.start === undefined ? {} : { start: c.start }),
+      ...ioOf(c.storeIo),
       ...(own?.spend === undefined ? {} : { spend: own.spend }),
     };
   });
+}
+
+/** A node's store calls, all kinds together (D226), and each kind. */
+function ioOf(io: StoreIoCost | undefined): Pick<CostRow, 'ioCalls' | 'ioMs' | 'ioMaxMs' | 'io'> {
+  const kinds = Object.values(io ?? {});
+  return {
+    ioCalls: kinds.reduce((t, k) => t + k.calls, 0),
+    ioMs: kinds.reduce((t, k) => t + k.ms, 0),
+    ioMaxMs: kinds.reduce((t, k) => Math.max(t, k.maxMs), 0),
+    ...(io === undefined ? {} : { io }),
+  };
 }
 
 /** A node's cost among the others': its row, its share of the whole, and whether it is in the top three. */
@@ -121,7 +153,9 @@ export function CostLine({ cost }: { cost: Ranked }) {
         {ms(row.maxMs)}
         {row.heapMb === undefined ? '' : ` · ${row.heapMb.toFixed(1)} MB heap`}
         {row.reads === 0 ? '' : ` · ${readsText(row)}`}
-        {scansText(row) === '' ? '' : ` · ${scansText(row)}`}; since the start
+        {scansText(row) === '' ? '' : ` · ${scansText(row)}`}
+        {row.start === undefined ? '' : ` · started in ${startText(row.start)}`}
+        {row.ioCalls === 0 ? '' : ` · its store: ${ioText(row)}`}; since the start
       </span>
       {row.spend === undefined ? null : (
         <>
@@ -160,6 +194,60 @@ export function scansText(
   return scans === '' ? windows : windows === '' ? scans : `${scans} (and ${windows})`;
 }
 
+/**
+ * A node's last start in words (D226): `5.20 s: create 1.20 s (0.40 s sync), start 4.00 s`; the
+ * phases under a millisecond left out.
+ */
+export function startText(s: StartCost): string {
+  const phases = (['migrate', 'create', 'start', 'ready'] as const).flatMap((p) => {
+    const t = s[p];
+    if (t === undefined || t.ms < 1) return [];
+    const sync = t.ms - t.syncMs >= 1 ? ` (${ms(t.syncMs)} sync)` : '';
+    return [`${p} ${ms(t.ms)}${sync}`];
+  });
+  return phases.length === 0 ? ms(s.ms) : `${ms(s.ms)}: ${phases.join(', ')}`;
+}
+
+/** When a node's start began, in words: `at 3.10 s` since the process started (D226). */
+export function startedAt(s: StartCost): string {
+  const at = s.migrate?.at ?? s.create?.at;
+  return at === undefined ? '' : `began ${ms(at)} after the process`;
+}
+
+/** A node's store calls in words (D226): `1240 calls, 830 ms, at most 40 ms`. */
+export function ioText(r: Pick<CostRow, 'ioCalls' | 'ioMs' | 'ioMaxMs'>): string {
+  return `${r.ioCalls} call${r.ioCalls === 1 ? '' : 's'}, ${ms(r.ioMs)}, at most ${ms(r.ioMaxMs)}`;
+}
+
+/**
+ * Each kind of a node's store calls, a line each, most time first (D226): `files.list: 12 calls,
+ * 600 ms, at most 90 ms, 18000 files`.
+ */
+export function ioDetail(io: StoreIoCost): string {
+  return Object.entries(io)
+    .sort(([, a], [, b]) => b.ms - a.ms)
+    .map(
+      ([op, c]) =>
+        `${op}: ${c.calls} call${c.calls === 1 ? '' : 's'}, ${ms(c.ms)}, at most ${ms(c.maxMs)}` +
+        (c.bytes === undefined ? '' : `, ${bytes(c.bytes)}`) +
+        (c.items === undefined ? '' : `, ${c.items} file${c.items === 1 ? '' : 's'}`)
+    )
+    .join('\n');
+}
+
+/**
+ * How the instance started in words (D226): `Started in 21.6 s, 0.60 s after the process began:
+ * packages 0.40 s, modules 1.20 s, graph 0.10 s, nodes 19.8 s, ready 0.30 s.`; empty before it has.
+ */
+export function bootText(t: BootTimes | undefined): string {
+  if (t?.ms === undefined) return '';
+  const phases = (['packages', 'modules', 'graph', 'nodes', 'ready'] as const).flatMap((p) => {
+    const v = t[p];
+    return v === undefined ? [] : [`${p} ${ms(v)}`];
+  });
+  return `Started in ${ms(t.ms)}, ${ms(t.at)} after the process began: ${phases.join(', ')}.`;
+}
+
 /** A size in words: `512 B`, `3.4 kB`, `1.2 MB`. */
 export const bytes = (v: number): string =>
   v < 1000 ? `${v} B` : v < 1e6 ? `${(v / 1000).toFixed(1)} kB` : `${(v / 1e6).toFixed(1)} MB`;
@@ -171,7 +259,7 @@ export function spent(s: Spend): string {
   return `${usd}, ${calls}${s.unpriced === 0 ? '' : ` (${s.unpriced} of no price, cost unknown)`}`;
 }
 
-type Key = Exclude<keyof CostRow, 'state'>;
+type Key = Exclude<keyof CostRow, 'state' | 'start' | 'io' | 'ioCalls' | 'ioMaxMs'>;
 const COLUMNS: { key: Key; title: string; help: string }[] = [
   { key: 'id', title: 'Node', help: 'The node, and its plugin' },
   { key: 'runs', title: 'Runs', help: 'In a worker thread of its own (a script), or in process' },
@@ -189,6 +277,16 @@ const COLUMNS: { key: Key; title: string; help: string }[] = [
     key: 'scanMs',
     title: 'Log scans',
     help: 'Its reads of the whole event log (ctx.events.read from its first day): how many, their time, the longest, the records read; part of its cost already. Fine once, as a backfill at its start; anywhere else, state that should be a fold (D224). Its reads over a window after them',
+  },
+  {
+    key: 'startMs',
+    title: 'Start',
+    help: 'Its last start: each phase the core ran of it (its store’s migrations, its create, start and ready), their time awaited and, where it differs, the main thread’s part; the next nodes’ starts waited on it. On hover, when it began',
+  },
+  {
+    key: 'ioMs',
+    title: 'Store I/O',
+    help: 'Its calls to its store, documents and files: how many, their time (the main thread’s), the longest; each kind on hover',
   },
   { key: 'calls', title: 'Calls', help: 'Its handlers’ calls' },
   { key: 'avgMs', title: 'Avg', help: 'A call’s time, on average' },
@@ -210,6 +308,8 @@ export const ms = (v: number): string =>
 export function CostTable(props: {
   plugins: readonly PluginControl[];
   select: (id: string) => void;
+  /** How the instance started (D226), from `GET /status`. */
+  boot?: BootTimes;
 }) {
   const [sort, setSort] = useState<{ key: Key; down: boolean }>({ key: 'costMs', down: true });
   const ranked = ranking(props.plugins);
@@ -233,6 +333,7 @@ export function CostTable(props: {
         whole event log, part of that time: once at its start is a backfill, more is state that
         should be a fold. The top three are marked.
       </p>
+      {bootText(props.boot) === '' ? null : <p className="small">{bootText(props.boot)}</p>}
       <div className="table-scroll">
         <table aria-label="nodes by cost">
           <thead>
@@ -300,6 +401,12 @@ export function CostTable(props: {
                   </td>
                   <td>{r.reads === 0 ? '' : readsText(r)}</td>
                   <td>{scansText(r)}</td>
+                  <td title={r.start === undefined ? undefined : startedAt(r.start)}>
+                    {r.start === undefined ? '' : startText(r.start)}
+                  </td>
+                  <td title={r.io === undefined ? undefined : ioDetail(r.io)}>
+                    {r.ioCalls === 0 ? '' : ioText(r)}
+                  </td>
                   <td>{r.calls}</td>
                   <td>{ms(r.avgMs)}</td>
                   <td>{ms(r.maxMs)}</td>

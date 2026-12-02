@@ -87,6 +87,8 @@ export async function bootstrap(o: BootstrapOptions): Promise<Bootstrapped> {
   const print = o.print ?? (() => {});
   const { core } = o;
   core.booting();
+  // Each phase timed, for the instance's start (D226).
+  let from = performance.now();
   const packages = await loadPackages(o.packages, o.timeoutMs);
   const failures = [...packages.failures];
   const reserved: string[] = [];
@@ -100,6 +102,8 @@ export async function bootstrap(o: BootstrapOptions): Promise<Bootstrapped> {
       }
     }
   }
+  core.bootPhase('packages', performance.now() - from);
+  from = performance.now();
   let modules: ModulesLoad | undefined;
   if (o.modules !== undefined) {
     try {
@@ -130,6 +134,7 @@ export async function bootstrap(o: BootstrapOptions): Promise<Bootstrapped> {
     } catch (e) {
       failures.push({ source: 'the modules', error: message(e) });
     }
+    core.bootPhase('modules', performance.now() - from);
   }
   core.failedToLoad(...failures);
   try {
@@ -184,4 +189,36 @@ export function guard(
   const tell = (e: unknown): void => core.uncaught(e, blame(e, modules()));
   process.on('unhandledRejection', tell);
   process.on('uncaughtException', tell);
+}
+
+/** A duration in words, for the log: `0.42 s`, `21.6 s`. */
+const seconds = (ms: number): string =>
+  ms < 10_000 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`;
+
+/**
+ * How the start went, for its `started` line (D226): its whole, from the wiring serving, its
+ * phases, and the three nodes whose starts took longest, each its `migrate`, `create`, `start` and
+ * `ready` together; empty before the core has started.
+ */
+export function startedIn(core: Pick<Core, 'boot' | 'nodes' | 'cost'>): string {
+  const times = core.boot().times;
+  if (times?.ms === undefined) return '';
+  const phases = (['packages', 'modules', 'graph', 'nodes', 'ready'] as const).flatMap((p) => {
+    const ms = times[p];
+    return ms === undefined ? [] : [`${p} ${seconds(ms)}`];
+  });
+  const slowest = core
+    .nodes()
+    .flatMap((n) => {
+      const ms = core.cost(n.id)?.start?.ms;
+      return ms === undefined ? [] : [{ id: n.id, ms }];
+    })
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, 3)
+    .map((n) => `${n.id} ${seconds(n.ms)}`);
+  return (
+    `in ${seconds(times.ms)} (${phases.join(', ')}` +
+    (slowest.length === 0 ? '' : `; slowest: ${slowest.join(', ')}`) +
+    ')'
+  );
 }

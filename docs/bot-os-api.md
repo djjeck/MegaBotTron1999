@@ -1244,7 +1244,14 @@ failure, a cleared stop) is logged as it happens.
   which it binds (`inactive`, `needs dice (unloaded)`); the rest runs. Which failure took a plugin
   is read from where each plugin came from at the last start that loaded it (the core's
   `plugin-sources` document); a plugin never loaded names every failure. With nothing failed to
-  load, a plugin not offered refuses the graph, as below.
+  load, a plugin not offered refuses the graph, as below. **How long it took** (bot-os.md D226):
+  `boot.times` in `GET /status`, in milliseconds, `at` when the start began since the process
+  started (the entry point serving), then each phase once it ended, `packages` (the image's packages
+  imported), `modules`, `graph` (the graph loaded and checked), `nodes` (each node's migrations,
+  `create` and `start`, one after another) and `ready`, and `ms`, the whole from `at` to started;
+  the entry point's `started` line says the whole, the phases and the three slowest nodes
+  (`started, 44 plugin instance(s) in the graph, in 21.6 s (packages 0.41 s, modules 1.20 s, graph 0.09 s, nodes 19.8 s, ready 0.31 s; slowest: art 5.50 s, …)`,
+  `startedIn`).
 - **Errors of the deployment** fail the whole graph at load, before any plugin runs, naming the
   plugin and what is wrong: a bad manifest, two plugins with one id, a bad graph, a cycle, a bad
   configuration value, a secret declared but not provided, an archived plugin in the graph (unless
@@ -2605,12 +2612,23 @@ control API, the web UI and later the agents, whose grants will be subsets of it
   (`ctx.events.read`, §4.4) from its first day and over a window, once it made one: their `calls`,
   their time (`ms`, the log's files read and their records filtered, on the core's main thread, part
   of the handler's or the read's time that made them) and the longest (`maxMs`), and the `records`
-  they read before the filter. Each node's panel in the editor says its own, and the editor's
-  **Costs** side sheet (`#/resources` opens it, bot-os.md D111) lists the nodes by cost, a worker's
-  CPU or else its handlers' time, plus its reads' time, most first, sortable by any column (its
-  reads one, a model's spend another, its **Log scans**, the whole-log reads with the windowed ones
-  after them, another), the top three marked with their share. The timing costs about 0.16 µs a
-  handler call.
+  they read before the filter; and `start` (bot-os.md D226), its last start: each phase the core ran
+  of it, `migrate` (its store's migrations), `create`, `start` and `ready`, each
+  `{ at, ms, syncMs }` (when it began, in milliseconds since the process started; its time to its
+  end, awaited parts included; and its synchronous part, until the call returned), a phase it has
+  not (no `start` of its own) absent, and `ms`, the phases' time together, what it held the next
+  nodes' starts up; and `storeIo` (bot-os.md D226), its calls to its store (`ctx.store`, its
+  connector's sealed one through it), by kind once it made one: `read`, `write`, `remove`, `names`,
+  `files.read`, `files.write`, `files.delete`, `files.list`, `files.info` and `files.limit`, each
+  `{ calls, ms, maxMs }` (each call synchronous, its time the main thread's), with the `bytes` of
+  the files read or written and the `items` the lists returned. Each node's panel in the editor says
+  its own, and the editor's **Costs** side sheet (`#/resources` opens it, bot-os.md D111) lists the
+  nodes by cost, a worker's CPU or else its handlers' time, plus its reads' time, most first,
+  sortable by any column (its reads one, a model's spend another, its **Log scans**, the whole-log
+  reads with the windowed ones after them, another; its **Start**, each phase on hover; its **Store
+  I/O**, each kind on hover), the top three marked with their share, and above them how the instance
+  started (`boot.times`). The timing costs about 0.16 µs a handler call, and about 0.1 µs a store
+  call (bot-os.md D226).
 - **The owner's changes:** a declared read (`read`) and a declared action (`act`), whose input is
   checked against the action's schema (an error names the field) and which the plugin refuses by
   throwing, with why; a node's stop cleared (`clearStop`), for the next start. No control raises a
@@ -2647,25 +2665,26 @@ its config (`ChatSurface.home`, a `telegram-bot`'s `home`, bot-os.md D105), else
 **The HTTP control API** (`packages/core/src/control-server.ts`), one request handler
 (`controlHandler`) that the entry point serves twice: on the container's loopback (`CONTROL_PORT`,
 8081), and under `/api/` on the web UI's listener, only behind its login. `GET /status` (with
-`boot`, `{ phase, failures }`: where the start is, and what failed to load, D143); `GET /instance`
-(off or on, the release it runs as `version` and the commit its image was built from as `commit`,
-absent when unknown, the process's uptime, Node's version and memory, the plugins and the accounts
-counted by state); `GET /accounts`; `GET /accounts/<id>/surfaces?search=&limit=50&peers=1` (a
-connector's surfaces, §4.5: `{ running, listed, surfaces, peers? }`, `running` false until it runs,
-`listed` false for a connector that cannot list its chats, 409 with why when it cannot tell now,
-such as not connected, 404 for a node that is not a connector; with `peers=1`, `peers`: for each
-other running connector of its network, the chats it lists for the same query that this one does not
-by any name, nor its own account's chat (a chat with itself), bot-os.md D96);
-`GET /accounts/<id>/people?search=&limit=200` (the people its directory knows, §4.5, bot-os.md D167:
-`{ running, people }`, most recently seen first, a search matching an id, or a part of a username or
-a name; none from a connector that keeps no directory; 404 for a node that is not a connector);
-`POST /people/resolve` `{ ids }` (the graph's people, §4.5, bot-os.md D206:
-`{ people: { <id>: Person } }`, each id, a text or a whole number, or a username, that some running
-connector has seen, as the one that saw them last knows them, the others left out; at most 1000 ids,
-400 for a body that is no list of them); `GET /drift`; `GET /files` (every store that keeps files,
-bot-os.md D203: `[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`,
-`store` an instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the
-plugin, none for an instance no node uses; read whatever the nodes' state);
+`boot`, `{ phase, failures, times? }`: where the start is, what failed to load, D143, and how long
+each phase took, D226); `GET /instance` (off or on, the release it runs as `version` and the commit
+its image was built from as `commit`, absent when unknown, the process's uptime, Node's version and
+memory, the plugins and the accounts counted by state); `GET /accounts`;
+`GET /accounts/<id>/surfaces?search=&limit=50&peers=1` (a connector's surfaces, §4.5:
+`{ running, listed, surfaces, peers? }`, `running` false until it runs, `listed` false for a
+connector that cannot list its chats, 409 with why when it cannot tell now, such as not connected,
+404 for a node that is not a connector; with `peers=1`, `peers`: for each other running connector of
+its network, the chats it lists for the same query that this one does not by any name, nor its own
+account's chat (a chat with itself), bot-os.md D96); `GET /accounts/<id>/people?search=&limit=200`
+(the people its directory knows, §4.5, bot-os.md D167: `{ running, people }`, most recently seen
+first, a search matching an id, or a part of a username or a name; none from a connector that keeps
+no directory; 404 for a node that is not a connector); `POST /people/resolve` `{ ids }` (the graph's
+people, §4.5, bot-os.md D206: `{ people: { <id>: Person } }`, each id, a text or a whole number, or
+a username, that some running connector has seen, as the one that saw them last knows them, the
+others left out; at most 1000 ids, 400 for a body that is no list of them); `GET /drift`;
+`GET /files` (every store that keeps files, bot-os.md D203:
+`[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`, `store` an
+instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the plugin,
+none for an instance no node uses; read whatever the nodes' state);
 `GET /events?limit=100&type=<prefix>&hours=24&level=<level>` (the event log's latest records, newest
 first, those at `level` or above, bot-os.md D204; every level without); `POST /off`, `/on`, `/kill`;
 `GET` and `POST /settings`; `GET /graph` and `GET /graph/view` (§4.12); `POST /plugins/<id>/kill`

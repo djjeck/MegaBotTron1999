@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { Costs } from './costs.ts';
 import { DevKit, FakeConnector, fakeConnectorPlugin } from './devkit.ts';
 import { definePlugin, type PluginContext } from './plugin.ts';
+import { Stores } from './store.ts';
 
 describe('Costs', () => {
   it('counts each call’s time per node, and its longest, even one that throws', () => {
@@ -99,7 +100,10 @@ describe('a node’s cost', () => {
     const watch = kit.core.cost('watch');
     expect(watch?.dispatch.calls).toBe(4);
     expect(watch?.own).toEqual({ cpuMs: 3 });
-    expect(kit.core.cost('broken')).toEqual({ dispatch: { calls: 0, ms: 0, maxMs: 0 } });
+    expect(kit.core.cost('broken')).toEqual({
+      dispatch: { calls: 0, ms: 0, maxMs: 0 },
+      start: expect.objectContaining({ create: expect.any(Object) }) as unknown,
+    });
     expect(kit.core.cost('nowhere')).toBeUndefined();
     const status = kit.core.controls.status().plugins.find((p) => p.id === 'watch');
     expect(status?.cost?.dispatch.calls).toBe(4);
@@ -177,6 +181,146 @@ describe('the reads of the event log (D225)', () => {
     expect(warned()[0]).toContain('docs/plugin-guide.md');
     const status = kit.core.controls.status().plugins.find((p) => p.id === 'dice');
     expect(status?.cost?.logScans?.calls).toBe(4);
+    await kit.stop();
+  });
+});
+
+/** Holds the main thread for `ms`. */
+const busy = (ms: number): void => {
+  const end = performance.now() + ms;
+  while (performance.now() < end);
+};
+
+describe('a node’s start (D226)', () => {
+  it('times each phase: when it began, its synchronous part and its whole, even one that fails', async () => {
+    const c = new Costs();
+    expect(c.start('a')).toBeUndefined();
+    const out = await c.phase('a', 'create', async () => {
+      busy(2);
+      await new Promise((r) => setTimeout(r, 20));
+      return 7;
+    });
+    expect(out).toBe(7);
+    await expect(
+      c.phase('a', 'start', () => {
+        busy(2);
+        throw new Error('no');
+      })
+    ).rejects.toThrow('no');
+    await expect(c.phase('a', 'ready', () => Promise.reject(new Error('late')))).rejects.toThrow(
+      'late'
+    );
+    const s = c.start('a');
+    expect(Object.keys(s ?? {})).toEqual(['ms', 'create', 'start', 'ready']);
+    expect(s?.create?.syncMs).toBeGreaterThanOrEqual(2);
+    expect(s?.create?.ms).toBeGreaterThanOrEqual(15);
+    expect(s?.create?.syncMs).toBeLessThan(s?.create?.ms ?? 0);
+    // One that throws as it is called: all of it synchronous.
+    expect(s?.start?.syncMs).toBe(s?.start?.ms);
+    expect(s?.start?.at).toBeGreaterThan(s?.create?.at ?? Infinity);
+    expect(s?.ms).toBeCloseTo((s?.create?.ms ?? 0) + (s?.start?.ms ?? 0) + (s?.ready?.ms ?? 0), 6);
+  });
+
+  it('is in each node’s cost, its phases in order', async () => {
+    const kit = new DevKit({
+      plugins: [
+        definePlugin({
+          manifest: { id: 'slow', kinds: ['stats'], description: 'Slow to start' },
+          create: () => {
+            busy(3);
+            return {
+              start: () => busy(2),
+              ready: async () => {
+                await new Promise((r) => setTimeout(r, 5));
+              },
+            };
+          },
+        }),
+        definePlugin({
+          manifest: { id: 'plain', kinds: ['stats'], description: 'No start of its own' },
+          create: () => ({}),
+        }),
+      ],
+    });
+    await kit.start();
+    const slow = kit.core.cost('slow')?.start;
+    expect(slow?.migrate).toBeDefined();
+    expect(slow?.create?.syncMs).toBeGreaterThanOrEqual(3);
+    expect(slow?.start?.syncMs).toBeGreaterThanOrEqual(2);
+    expect(slow?.ready?.ms).toBeGreaterThanOrEqual(4);
+    const plain = kit.core.cost('plain')?.start;
+    expect(Object.keys(plain ?? {}).sort()).toEqual(['create', 'migrate', 'ms']);
+    // The nodes start one after another, in load order: the second began after the first's start.
+    expect(plain?.migrate?.at).toBeGreaterThan((slow?.start?.at ?? 0) + (slow?.start?.ms ?? 0));
+    expect(kit.core.boot().times).toMatchObject({ graph: expect.any(Number) as unknown });
+    await kit.stop();
+  });
+});
+
+describe('a node’s calls to its store (D226)', () => {
+  it('counts each kind, its time, its longest, a file’s bytes and the files listed', () => {
+    const c = new Costs();
+    expect(c.storeIo('a')).toBeUndefined();
+    const store = c.timedStore('a', new Stores().open('a'));
+    store.write('doc', { n: 1 });
+    expect(store.read<{ n: number }>('doc')).toEqual({ n: 1 });
+    expect(store.read('none')).toBeUndefined();
+    expect(store.names()).toEqual(['doc']);
+    store.remove('doc');
+    store.files.write('a.png', new Uint8Array(10));
+    store.files.write('b.png', new Uint8Array(5), { type: 'image/png' });
+    expect(store.files.read('a.png')?.byteLength).toBe(10);
+    expect(store.files.read('none.png')).toBeUndefined();
+    expect(store.files.list()).toHaveLength(2);
+    expect(store.files.info('b.png')?.size).toBe(5);
+    expect(store.files.limit().used).toBe(15);
+    store.files.delete('b.png');
+    // One that throws: counted all the same.
+    expect(() => store.read('../out')).toThrow();
+    const io = c.storeIo('a');
+    expect(Object.keys(io ?? {})).toEqual([
+      'read',
+      'write',
+      'remove',
+      'names',
+      'files.read',
+      'files.write',
+      'files.delete',
+      'files.list',
+      'files.info',
+      'files.limit',
+    ]);
+    expect(io?.read?.calls).toBe(3);
+    expect(io?.read?.bytes).toBeUndefined();
+    expect(io?.['files.write']).toMatchObject({ calls: 2, bytes: 15 });
+    expect(io?.['files.read']).toMatchObject({ calls: 2, bytes: 10 });
+    expect(io?.['files.list']).toMatchObject({ calls: 1, items: 2 });
+    expect(io?.['files.list']?.bytes).toBeUndefined();
+    expect(io?.write?.ms).toBeGreaterThanOrEqual(io?.write?.maxMs ?? Infinity);
+  });
+
+  it('is in each node’s cost, as GET /status gives it', async () => {
+    let ctx: PluginContext | undefined;
+    const kit = new DevKit({
+      plugins: [
+        definePlugin({
+          manifest: { id: 'keeper', kinds: ['stats'], description: 'Keeps things' },
+          create: (c) => {
+            ctx = c;
+            c.store.write('seen', 1);
+            return {};
+          },
+        }),
+      ],
+    });
+    await kit.start();
+    ctx?.store.files.list();
+    const io = kit.core.cost('keeper')?.storeIo;
+    expect(io?.write?.calls).toBe(1);
+    expect(io?.['files.list']).toMatchObject({ calls: 1, items: 0 });
+    expect(
+      kit.core.controls.status().plugins.find((p) => p.id === 'keeper')?.cost?.storeIo
+    ).toEqual(io);
     await kit.stop();
   });
 });

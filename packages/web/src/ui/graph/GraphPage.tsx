@@ -2137,7 +2137,11 @@ export function GraphPage({
               close
             </button>
           </h2>
-          <CostTable plugins={status.data?.plugins ?? []} select={selectNode} />
+          <CostTable
+            plugins={status.data?.plugins ?? []}
+            select={selectNode}
+            {...(status.data?.boot?.times === undefined ? {} : { boot: status.data.boot.times })}
+          />
         </aside>
       </div>
       {/* Every node's files (D203): a side sheet too, its tab under the costs'. */}

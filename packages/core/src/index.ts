@@ -26,6 +26,7 @@ export {
   loadPackages,
   type PackagesLoad,
   type PackageSpec,
+  startedIn,
 } from './boot.ts';
 export { type BusEvent, type BusHandle, type EventHandler, type PublishOptions } from './bus.ts';
 export { chartFontFile, type ChartPictureOptions, chartPng, chartSvg } from './chart-render.ts';
@@ -128,13 +129,22 @@ export {
   STOP_DOC,
 } from './core.ts';
 export {
+  type BootTimes,
   Costs,
   type DispatchCost,
+  type IoCost,
   type LogReadCost,
   type NodeCost,
   type OwnCost,
+  type PhaseTime,
   type ReadCost,
   type Spend,
+  START_PHASES,
+  type StartCost,
+  type StartPhase,
+  STORE_OPS,
+  type StoreIoCost,
+  type StoreOp,
 } from './costs.ts';
 export {
   assertMedia,

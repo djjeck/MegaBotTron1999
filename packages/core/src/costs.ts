@@ -5,10 +5,12 @@
  * its handlers' calls; a model connector's money, D117); and the reads the control API serves a
  * page or a view of it (D172: `GET /plugins/<id>/state/<read>`, each timed with its answer's
  * serialization, its bytes counted); and its reads of the event log (`ctx.events.read`, D225), those
- * from the log's first day apart from those over a window. Time is the process's own
- * (`performance.now()`), real time, never a plugin's clock: the dev kit's is virtual. Kept in
- * memory, from the start.
+ * from the log's first day apart from those over a window; and its last start, each phase the core
+ * ran of it and when, and its calls to its store, documents and files (D226). Time is the process's
+ * own (`performance.now()`, from the process's start), real time, never a plugin's clock: the dev
+ * kit's is virtual. Kept in memory, from the start.
  */
+import { type FilesSpace, type Store, type StoreFileInfo, type StoreFiles } from './store.ts';
 
 /** A node's handlers, as the core dispatched to them. */
 export interface DispatchCost {
@@ -77,6 +79,74 @@ export interface Spend {
   unpriced: number;
 }
 
+/**
+ * One phase of a node's start (D226): when it began, in milliseconds since the process started; its
+ * time to its end, awaited parts included (`ms`); and its synchronous part, until the call returned
+ * (`syncMs`), the main thread held.
+ */
+export interface PhaseTime {
+  at: number;
+  ms: number;
+  syncMs: number;
+}
+
+/** The phases of a node's start, as the core runs them (D226), in order. */
+export const START_PHASES = ['migrate', 'create', 'start', 'ready'] as const;
+export type StartPhase = (typeof START_PHASES)[number];
+
+/**
+ * A node's last start (D226): each phase the core ran of it, its store's migrations (`migrate`), its
+ * plugin's `create`, its instance's `start` and `ready`; and their time together (`ms`), what it
+ * held the instance's start up, the next nodes' starts waiting on it.
+ */
+export type StartCost = { [P in StartPhase]?: PhaseTime } & { ms: number };
+
+/** Calls of one kind of a node to its store (D226): how many, their time, the longest. */
+export interface IoCost {
+  calls: number;
+  /** Their time, in milliseconds: each call synchronous, so the main thread's. */
+  ms: number;
+  maxMs: number;
+  /** The bytes read or written: a file's, for `files.read` and `files.write`. */
+  bytes?: number;
+  /** The files listed, for `files.list`. */
+  items?: number;
+}
+
+/** The calls of a node to its store the core counts (D226): its documents', then its files'. */
+export const STORE_OPS = [
+  'read',
+  'write',
+  'remove',
+  'names',
+  'files.read',
+  'files.write',
+  'files.delete',
+  'files.list',
+  'files.info',
+  'files.limit',
+] as const;
+export type StoreOp = (typeof STORE_OPS)[number];
+
+/** A node's calls to its store, by kind (D226); a kind there once it made one. */
+export type StoreIoCost = { [O in StoreOp]?: IoCost };
+
+/**
+ * How the instance started (D226), in milliseconds: when its start began, since the process
+ * started (the wiring serving, D143); each phase once it ended (the image's packages loaded, the
+ * modules, the graph loaded and checked, the nodes made and started one after another, their
+ * `ready`); and the whole, from its beginning to started.
+ */
+export interface BootTimes {
+  at: number;
+  packages?: number;
+  modules?: number;
+  graph?: number;
+  nodes?: number;
+  ready?: number;
+  ms?: number;
+}
+
 /** A node's cost, as `GET /status` gives it (`PluginControl.cost`). */
 export interface NodeCost {
   dispatch: DispatchCost;
@@ -89,6 +159,10 @@ export interface NodeCost {
   logScans?: LogReadCost;
   /** Its reads of the event log over a window, `since` after its first day (D225); none until one. */
   logReads?: LogReadCost;
+  /** Its last start, each phase the core ran of it (D226); none before it starts. */
+  start?: StartCost;
+  /** Its calls to its store (D226), documents and files; none until one. */
+  storeIo?: StoreIoCost;
   own?: OwnCost;
 }
 
@@ -98,6 +172,117 @@ export class Costs {
   private readonly readsByNode = new Map<string, ReadCost>();
   private readonly scansByNode = new Map<string, LogReadCost>();
   private readonly windowsByNode = new Map<string, LogReadCost>();
+  private readonly startsByNode = new Map<string, { [P in StartPhase]?: PhaseTime }>();
+  private readonly ioByNode = new Map<string, StoreIoCost>();
+
+  /**
+   * Runs `fn`, a phase of `node`'s start (D226), and keeps its time: when it began, its synchronous
+   * part (until `fn` returned, or threw) and its whole, awaited, even if it fails.
+   */
+  async phase<T>(node: string, phase: StartPhase, fn: () => T | Promise<T>): Promise<T> {
+    const at = performance.now();
+    let syncMs: number | undefined;
+    try {
+      const out = fn();
+      syncMs = performance.now() - at;
+      return await out;
+    } finally {
+      const ms = performance.now() - at;
+      let s = this.startsByNode.get(node);
+      if (s === undefined) this.startsByNode.set(node, (s = {}));
+      s[phase] = { at, ms, syncMs: syncMs ?? ms };
+    }
+  }
+
+  /** A node's last start (D226): undefined before it starts. */
+  start(node: string): StartCost | undefined {
+    const s = this.startsByNode.get(node);
+    if (s === undefined) return undefined;
+    const out: StartCost = { ms: 0 };
+    for (const p of START_PHASES) {
+      const t = s[p];
+      if (t === undefined) continue;
+      out[p] = { ...t };
+      out.ms += t.ms;
+    }
+    return out;
+  }
+
+  /** Counts a call of `node` to its store (D226): its time, and the bytes or files it moved. */
+  io(node: string, op: StoreOp, ms: number, bytes?: number, items?: number): void {
+    let by = this.ioByNode.get(node);
+    if (by === undefined) this.ioByNode.set(node, (by = {}));
+    let c = by[op];
+    if (c === undefined) by[op] = c = { calls: 0, ms: 0, maxMs: 0 };
+    c.calls += 1;
+    c.ms += ms;
+    if (ms > c.maxMs) c.maxMs = ms;
+    if (bytes !== undefined) c.bytes = (c.bytes ?? 0) + bytes;
+    if (items !== undefined) c.items = (c.items ?? 0) + items;
+  }
+
+  /** A node's calls to its store, by kind (D226): undefined before the first. */
+  storeIo(node: string): StoreIoCost | undefined {
+    const by = this.ioByNode.get(node);
+    if (by === undefined) return undefined;
+    const out: StoreIoCost = {};
+    for (const op of STORE_OPS) {
+      const c = by[op];
+      if (c !== undefined) out[op] = { ...c };
+    }
+    return out;
+  }
+
+  /**
+   * `store`, its calls counted as `node`'s (D226): each timed (`performance.now()` around it, every
+   * call synchronous), even one that throws; a file's bytes and the files listed counted too.
+   */
+  timedStore(node: string, store: Store): Store {
+    const timed = <T>(op: StoreOp, fn: () => T, size?: (out: T) => number | undefined): T => {
+      const start = performance.now();
+      let n: number | undefined;
+      try {
+        const out = fn();
+        n = size?.(out);
+        return out;
+      } finally {
+        const ms = performance.now() - start;
+        if (op === 'files.list') this.io(node, op, ms, undefined, n);
+        else this.io(node, op, ms, n);
+      }
+    };
+    const f = store.files;
+    const files: StoreFiles = {
+      write: (name, bytes, options) =>
+        timed(
+          'files.write',
+          () => f.write(name, bytes, options),
+          () => bytes.byteLength
+        ),
+      read: (name) =>
+        timed(
+          'files.read',
+          () => f.read(name),
+          (b) => b?.byteLength
+        ),
+      info: (name) => timed('files.info', () => f.info(name)),
+      list: () =>
+        timed(
+          'files.list',
+          (): StoreFileInfo[] => f.list(),
+          (l) => l.length
+        ),
+      delete: (name) => timed('files.delete', () => f.delete(name)),
+      limit: (): FilesSpace => timed('files.limit', () => f.limit()),
+    };
+    return {
+      read: <T = unknown>(name: string) => timed('read', () => store.read<T>(name)),
+      write: (name, value) => timed('write', () => store.write(name, value)),
+      remove: (name) => timed('remove', () => store.remove(name)),
+      names: () => timed('names', () => store.names()),
+      files,
+    };
+  }
 
   /**
    * Counts a read of the event log by `node` (D225): from its first day (`whole`) or over a window;

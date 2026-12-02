@@ -39,6 +39,7 @@ import {
   Sealer,
   Secrets,
   shutdown,
+  startedIn,
   Stores,
   wallClock,
 } from '@megabottron1999/core';
@@ -275,9 +276,12 @@ void bootstrap({
   loaded: () => graphFile.started(core),
   print: (line) => console.log(line),
 }).then((b) => {
+  // How long it took, its phases and its slowest nodes (D226).
+  const took = startedIn(core);
   console.log(
     `${release}: started, ${core.nodes().length} plugin instance(s) in the graph` +
-      (b.failures.length === 0 ? '' : `, ${b.failures.length} failed to load`)
+      (b.failures.length === 0 ? '' : `, ${b.failures.length} failed to load`) +
+      (took === '' ? '' : `, ${took}`)
   );
   // Modules from repository links, checked for updates from now on (D67, D102).
   gitModules.start();

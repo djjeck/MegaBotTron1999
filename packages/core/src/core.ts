@@ -51,7 +51,7 @@ import {
   type ReadFilter,
 } from './connector.ts';
 import { Controls, type FileStoreView, type StopRecord, type StopSource } from './controls.ts';
-import { Costs, type NodeCost, type OwnCost } from './costs.ts';
+import { type BootTimes, Costs, type NodeCost, type OwnCost } from './costs.ts';
 import { DEFAULT_DRIFT, type DriftCounts, DriftMonitor, type DriftRecord } from './drift.ts';
 import { type EventReader, type LogCursor, type LogEntry, type LogTail } from './event-log.ts';
 import {
@@ -190,6 +190,8 @@ export interface HeldNode {
 export interface BootView {
   phase: 'loading' | 'starting' | 'started';
   failures: LoadFailure[];
+  /** How long each phase took (D226), once the start began. */
+  times?: BootTimes;
 }
 
 /** A record the core writes to the event log. */
@@ -417,6 +419,8 @@ export class Core {
   private heldNodes: HeldNode[] = [];
   /** The wiring loads the plugins in the background (D143): `booting` until the load. */
   private bootPending = false;
+  /** How the instance started (D226): its phases' times, from its `booting` or else its `start`. */
+  private bootTimes?: BootTimes;
   /** Every node has been started (or failed to), and heard `ready`. */
   private startedAll = false;
   /** The instance stops: a start under way starts no more nodes. */
@@ -695,6 +699,17 @@ export class Core {
    */
   booting(): void {
     this.bootPending = true;
+    this.bootClock();
+  }
+
+  /** The start's times (D226), begun now if they were not. */
+  private bootClock(): BootTimes {
+    return (this.bootTimes ??= { at: performance.now() });
+  }
+
+  /** A phase of the start the wiring runs (D226): the image's packages loaded, or the modules. */
+  bootPhase(phase: 'packages' | 'modules', ms: number): void {
+    this.bootClock()[phase] = ms;
   }
 
   /**
@@ -728,6 +743,7 @@ export class Core {
     return {
       phase: !this.loaded ? 'loading' : this.startedAll ? 'started' : 'starting',
       failures: this.failures.map((f) => ({ ...f })),
+      ...(this.bootTimes === undefined ? {} : { times: { ...this.bootTimes } }),
     };
   }
 
@@ -840,11 +856,15 @@ export class Core {
     const reads = this.costs.reads(id);
     const logScans = this.costs.logReads(id, true);
     const logReads = this.costs.logReads(id, false);
+    const start = this.costs.start(id);
+    const storeIo = this.costs.storeIo(id);
     return {
       dispatch: this.costs.of(id),
       ...(reads === undefined ? {} : { reads }),
       ...(logScans === undefined ? {} : { logScans }),
       ...(logReads === undefined ? {} : { logReads }),
+      ...(start === undefined ? {} : { start }),
+      ...(storeIo === undefined ? {} : { storeIo }),
       ...(own === undefined ? {} : { own }),
     };
   }
@@ -1529,8 +1549,10 @@ export class Core {
     this.started = true;
     this.summaries.started();
     const from = this.o.clock.now();
+    const times = this.bootClock();
     this.load();
     this.folding = true;
+    const nodesFrom = performance.now();
     try {
       for (const entry of this.entries.values()) {
         if (this.stopping) break;
@@ -1538,10 +1560,13 @@ export class Core {
       }
     } finally {
       this.folding = false;
+      times.nodes = performance.now() - nodesFrom;
     }
     if (this.stopping) return;
     // Every plugin has started: each hears it, in load order (§3).
+    const readyFrom = performance.now();
     for (const entry of this.entries.values()) await this.readyOne(entry);
+    times.ready = performance.now() - readyFrom;
     // The chat surfaces answer the commands their edges serve from now on (D109), each with its
     // own way home.
     for (const entry of this.entries.values()) {
@@ -1553,6 +1578,7 @@ export class Core {
         this.logger(entry.id).error(`serve failed: ${message(e)}`);
       }
     }
+    times.ms = performance.now() - times.at;
     this.recordStarted(from);
     this.startedAll = true;
     this.sweepDaily();
@@ -1595,6 +1621,15 @@ export class Core {
   load(): void {
     if (this.loaded) return;
     this.loaded = true;
+    const from = performance.now();
+    try {
+      this.loadGraph();
+    } finally {
+      this.bootClock().graph = performance.now() - from;
+    }
+  }
+
+  private loadGraph(): void {
     const { raw, fromFile } = this.graphSource();
     let compiled: Compiled;
     try {
@@ -2231,11 +2266,13 @@ export class Core {
     /** Its start was given up on (D143): what its `create` makes late is stopped. */
     let late = false;
     const work = async (): Promise<void> => {
-      await this.stores.migrate(
-        entry.node.instance,
-        entry.manifest.state.migrations as Migration[]
+      // Each phase timed (D226): when it began, its synchronous part and its whole.
+      await this.costs.phase(id, 'migrate', () =>
+        this.stores.migrate(entry.node.instance, entry.manifest.state.migrations as Migration[])
       );
-      const instance = await entry.plugin.create(this.contextFor(entry));
+      const instance = await this.costs.phase(id, 'create', () =>
+        entry.plugin.create(this.contextFor(entry))
+      );
       if (late) {
         await this.withTimeout(() => instance.stop?.(), id).catch(() => {});
         return;
@@ -2254,7 +2291,8 @@ export class Core {
       for (const name of Object.keys(entry.manifest.interface.commands ?? {}))
         if (typeof instance.commands?.[name]?.run !== 'function')
           throw new Error(`it declares the command ${name}, and offers no handler for it`);
-      await instance.start?.();
+      if (instance.start !== undefined)
+        await this.costs.phase(id, 'start', () => instance.start?.());
     };
     try {
       await this.within(work(), 'its start did not finish');
@@ -2276,7 +2314,7 @@ export class Core {
     this.readying.add(entry.id);
     try {
       await this.within(
-        Promise.resolve().then(() => instance.ready?.()),
+        Promise.resolve().then(() => this.costs.phase(entry.id, 'ready', () => instance.ready?.())),
         'its ready did not finish'
       );
     } catch (e) {
@@ -2424,7 +2462,8 @@ export class Core {
       log,
       clock: this.o.clock,
       people: this.people,
-      store: this.stores.open(node.instance),
+      // Its calls counted in its cost (D226).
+      store: this.costs.timedStore(id, this.stores.open(node.instance)),
       // Read anew each time: a live save (D205) puts its new values here.
       get config() {
         return entry.config;
@@ -2712,7 +2751,7 @@ export class Core {
     const entry = this.entries.get(id);
     const instance = entry?.node.instance ?? id;
     const store = new SealedStore({
-      base: this.stores.open(instance),
+      base: this.costs.timedStore(id, this.stores.open(instance)),
       sealer: this.sealer,
       scope: instance,
       warn: (line) => this.logger(id).warn(line),

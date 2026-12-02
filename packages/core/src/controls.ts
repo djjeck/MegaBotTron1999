@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import { type BackoffView } from './answers.ts';
 import { type Buttons } from './commands.ts';
 import { type ConnectorStatus, type Surface, type SurfaceQuery } from './connector.ts';
-import { type NodeCost } from './costs.ts';
+import { type BootTimes, type NodeCost } from './costs.ts';
 import { type DriftCounts } from './drift.ts';
 import { type LoginState } from './login.ts';
 import { type Manifest } from './manifest.ts';
@@ -214,6 +214,8 @@ export interface HeldControl {
 export interface BootControl {
   phase: 'loading' | 'starting' | 'started';
   failures: LoadFailureView[];
+  /** How long each phase took (D226), once the start began. */
+  times?: BootTimes;
 }
 
 /** What the controls read of a running connector. */

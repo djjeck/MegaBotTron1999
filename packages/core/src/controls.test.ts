@@ -167,7 +167,7 @@ describe('Controls', () => {
     await core.start();
     expect(core.controls.status()).toEqual({
       off: false,
-      boot: { phase: 'started', failures: [] },
+      boot: { phase: 'started', failures: [], times: expect.any(Object) as unknown },
       plugins: [
         expect.objectContaining({ id: 'chat', state: 'running', settings: {}, reads: [] }),
         {
@@ -180,7 +180,7 @@ describe('Controls', () => {
           reads: ['status', 'broken', 'absent'],
           actions: ['bump', 'refuse'],
           status: { count: 0 },
-          cost: { dispatch: { calls: 0, ms: 0, maxMs: 0 } },
+          cost: { dispatch: { calls: 0, ms: 0, maxMs: 0 }, start: expect.any(Object) as unknown },
         },
         expect.objectContaining({ id: 'broken', state: 'running' }),
       ],

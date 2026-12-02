@@ -251,41 +251,43 @@ the server that guards them.
   sheet's edge and closes it; the rollback is the History page's. Under it, the **Costs** tab opens
   the nodes by cost (`Costs.tsx`, docs/bot-os.md D77: since the start, the CPU a script's worker
   spent running its code or else the time in its handlers, sortable by any column, the top three
-  marked; the reads served of it, D172; its reads of the whole event log, **Log scans**, D225; and a
-  model connector's money over the last 24 hours, docs/bot-os.md D117), each node's name selecting
-  it. Under it, the **Files** tab opens every node's files (`FilesTable` in `Files.tsx`,
-  docs/bot-os.md D203, from `GET /files`, read as it opens): a row per file, its node (or the plugin
-  whose nodes share it, or `(no node)`), its name and type, its size and when it was written,
-  largest first, sortable by any column, each node's name selecting it and a node's own file a
-  download. **A model connector** (its manifest's `model`, D117) has a coin on its card (D180), so
-  that the owner watches it; what it spent shows on its card through its widget, and in its panel's
-  Cost line. **What belongs to a node is on it** (docs/bot-os.md D111): a connector's cards show its
-  connection when it is not connected (`connecting`, `closed`, its step on hover) and whom it is
-  logged in as (`@ExampleBot`, docs/bot-os.md D120), and its panel as whom it runs and its
-  connection (`GET /accounts`); every node's panel says what it costs, its share and whether it is
-  among the top three, and, while it runs, its status (read there, so its reads offer no **Read** of
-  it), its settings in force (each set at once with its **Set**, as `/set` does in chat, above the
-  form of the settings a fresh instance starts with) and its reads and actions, each called with
-  **Read** or **Run**, its input in a form made from its schema, its answer under it
-  (`NodeControls.tsx`). **A connector's login** (docs/bot-os.md D116): one that logs in from its
-  node (a Telegram, IRC or Claude API one) says `needs login` on its card until it has credentials,
-  and its panel, while it runs or is stopped (D125), shows its **Login** as its connector says it
-  (`ConnectorLogin.tsx`, `GET` and `POST /plugins/<id>/login`): a step's title, how-to and link, a
-  QR code drawn from its link (`qrcode-generator`, renewed as the login asks again every 2 s while
-  under way), its fields (a secret one typed unseen, cleared once sent) and its buttons (a logout
-  asking first); once its credentials changed, **Restart now** restarts the instance as Apply does.
-  Its Docker secrets show as its fallback, not required. **Widgets** (docs/bot-os.md D112): a node
-  whose plugin declares a widget shows it as its card's readout while it runs (`readout.ts`,
-  `widget-text.ts`, D181: a caption, a big value and a line: a field and the next two, a count, a
-  list's count and first items, a table's rows counted, an amount out of its total with a bar, or a
-  countdown to a time, moving with the clock, a word in place of the time as it is:
-  `follows your play`, D138), from `GET /status`'s `widget`; every card has its screen, so none is
-  taller for it. Its node's page is gone (docs/bot-os.md D178): an old `#/node/<id>` link opens the
-  node in the editor, and what a page showed is a view's (below). A table, a widget's or a view's
-  (docs/bot-os.md D157, `TableRow.tsx`) shows a picture column as thumbnails (up to 14rem, whole and
-  in proportion, large enough to judge a picture by), each opening the picture whole (a file of the
-  node's, `GET /api/plugins/<id>/files/<name>`, or a media), and a button per row for each of its
-  row actions: one whose input the row and constants fill runs at once (asking first when it says
+  marked; the reads served of it, D172; its reads of the whole event log, **Log scans**, D225; its
+  last start, **Start**, and its calls to its store, **Store I/O**, each phase or kind on hover,
+  with how the instance started above the table, D226; and a model connector's money over the last
+  24 hours, docs/bot-os.md D117), each node's name selecting it. Under it, the **Files** tab opens
+  every node's files (`FilesTable` in `Files.tsx`, docs/bot-os.md D203, from `GET /files`, read as
+  it opens): a row per file, its node (or the plugin whose nodes share it, or `(no node)`), its name
+  and type, its size and when it was written, largest first, sortable by any column, each node's
+  name selecting it and a node's own file a download. **A model connector** (its manifest's `model`,
+  D117) has a coin on its card (D180), so that the owner watches it; what it spent shows on its card
+  through its widget, and in its panel's Cost line. **What belongs to a node is on it**
+  (docs/bot-os.md D111): a connector's cards show its connection when it is not connected
+  (`connecting`, `closed`, its step on hover) and whom it is logged in as (`@ExampleBot`,
+  docs/bot-os.md D120), and its panel as whom it runs and its connection (`GET /accounts`); every
+  node's panel says what it costs, its share and whether it is among the top three, and, while it
+  runs, its status (read there, so its reads offer no **Read** of it), its settings in force (each
+  set at once with its **Set**, as `/set` does in chat, above the form of the settings a fresh
+  instance starts with) and its reads and actions, each called with **Read** or **Run**, its input
+  in a form made from its schema, its answer under it (`NodeControls.tsx`). **A connector's login**
+  (docs/bot-os.md D116): one that logs in from its node (a Telegram, IRC or Claude API one) says
+  `needs login` on its card until it has credentials, and its panel, while it runs or is stopped
+  (D125), shows its **Login** as its connector says it (`ConnectorLogin.tsx`, `GET` and
+  `POST /plugins/<id>/login`): a step's title, how-to and link, a QR code drawn from its link
+  (`qrcode-generator`, renewed as the login asks again every 2 s while under way), its fields (a
+  secret one typed unseen, cleared once sent) and its buttons (a logout asking first); once its
+  credentials changed, **Restart now** restarts the instance as Apply does. Its Docker secrets show
+  as its fallback, not required. **Widgets** (docs/bot-os.md D112): a node whose plugin declares a
+  widget shows it as its card's readout while it runs (`readout.ts`, `widget-text.ts`, D181: a
+  caption, a big value and a line: a field and the next two, a count, a list's count and first
+  items, a table's rows counted, an amount out of its total with a bar, or a countdown to a time,
+  moving with the clock, a word in place of the time as it is: `follows your play`, D138), from
+  `GET /status`'s `widget`; every card has its screen, so none is taller for it. Its node's page is
+  gone (docs/bot-os.md D178): an old `#/node/<id>` link opens the node in the editor, and what a
+  page showed is a view's (below). A table, a widget's or a view's (docs/bot-os.md D157,
+  `TableRow.tsx`) shows a picture column as thumbnails (up to 14rem, whole and in proportion, large
+  enough to judge a picture by), each opening the picture whole (a file of the node's,
+  `GET /api/plugins/<id>/files/<name>`, or a media), and a button per row for each of its row
+  actions: one whose input the row and constants fill runs at once (asking first when it says
   `confirm`); one with fields left opens a small form of them under the row, drawn by the shared
   form builder, those of its `current` preselected from the row, and **Run** runs it. The button is
   busy while it runs, its answer or refusal is said under it, and the page's reads are asked again.

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { entrySource, manifestOf, tempDir, writeModule } from '#test/modules.ts';
-import { blame, bootstrap, guard, loadPackages, type PackageSpec } from './boot.ts';
+import { blame, bootstrap, guard, loadPackages, type PackageSpec, startedIn } from './boot.ts';
 import { wallClock } from './clock.ts';
 import { controlHandler } from './control-server.ts';
 import { Core, type CoreRecord } from './core.ts';
@@ -180,6 +180,13 @@ describe('starting in the background (D143)', () => {
       boot: { phase: 'started', failures: done.failures },
     });
     expect(stateIn(status.body, 'chat')).toMatchObject({ state: 'running' });
+    // How long each phase took (D226), and the started line's account of it.
+    const times = (status.body as { boot: { times: Record<string, number> } }).boot.times;
+    expect(Object.keys(times).sort()).toEqual(['at', 'graph', 'ms', 'nodes', 'packages', 'ready']);
+    expect(times['ms']).toBeGreaterThanOrEqual(times['nodes'] ?? Infinity);
+    expect(startedIn(core)).toMatch(
+      /^in \d+\.\d+ s \(packages \d+\.\d+ s, graph \d+\.\d+ s, nodes \d+\.\d+ s, ready \d+\.\d+ s; slowest: chat \d+\.\d+ s\)$/
+    );
     expect(stateIn(status.body, 'scorer')).toMatchObject({
       state: 'unloaded',
       reason: "its plugin scorer did not load: package scorer failed: Unexpected token ';'",
@@ -252,12 +259,16 @@ describe('starting in the background (D143)', () => {
       ],
       edges: [],
     });
+    // Not started yet: no account of a start (D226).
+    expect(startedIn(core)).toBe('');
     const done = await bootstrap({
       core,
       packages: [],
       modules: (reserved) =>
         loadModules({ dir: modules, host: import.meta.url, reserved, register: () => {} }),
     });
+    expect(core.boot().times?.modules).toBeGreaterThan(0);
+    expect(startedIn(core)).toContain(', modules ');
     expect(done.modules?.modules.map((m) => m.id)).toEqual(['fine']);
     expect(done.failures).toEqual([
       {

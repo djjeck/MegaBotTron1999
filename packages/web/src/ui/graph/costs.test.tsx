@@ -3,7 +3,20 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PluginControl } from '#src/ui/api.ts';
 import type { Ranked } from './Costs.tsx';
-import { bytes, CostLine, costRows, CostTable, ranking, readsText, scansText } from './Costs.tsx';
+import {
+  bootText,
+  bytes,
+  CostLine,
+  costRows,
+  CostTable,
+  ioDetail,
+  ioText,
+  ranking,
+  readsText,
+  scansText,
+  startedAt,
+  startText,
+} from './Costs.tsx';
 
 afterEach(() => {
   cleanup();
@@ -133,6 +146,10 @@ describe('the nodes by cost (D77)', () => {
       scanRecords: 0,
       windows: 0,
       windowMs: 0,
+      startMs: 0,
+      ioCalls: 0,
+      ioMs: 0,
+      ioMaxMs: 0,
     });
     expect(rows.find((r) => r.id === 'quiet')).toMatchObject({ costMs: 0, calls: 0, avgMs: 0 });
   });
@@ -193,5 +210,75 @@ describe('the nodes by cost (D77)', () => {
     );
     const table = screen.getByRole('table', { name: 'nodes by cost' });
     expect(within(table).queryByText('top')).toBeNull();
+  });
+});
+
+describe('a node’s start and its store calls (D226)', () => {
+  const start = {
+    ms: 5200.5,
+    migrate: { at: 3100, ms: 0.5, syncMs: 0.5 },
+    create: { at: 3100.5, ms: 1200, syncMs: 400 },
+    start: { at: 4300.5, ms: 4000, syncMs: 3999.5 },
+  };
+  const storeIo = {
+    read: { calls: 40, ms: 20, maxMs: 2 },
+    'files.list': { calls: 12, ms: 600, maxMs: 90, items: 18_000 },
+    'files.write': { calls: 1, ms: 30, maxMs: 30, bytes: 2_000_000 },
+  };
+  const plugins = [
+    node('art', { dispatch: { calls: 1, ms: 1, maxMs: 1 }, start, storeIo }),
+    node('quest', { dispatch: { calls: 100, ms: 12, maxMs: 0.5 }, start: { ms: 0.2 } }),
+  ];
+
+  it('says each in words', () => {
+    expect(startText(start)).toBe('5.20 s: create 1.20 s (400.0 ms sync), start 4.00 s');
+    expect(startText({ ms: 0.2 })).toBe('0.20 ms');
+    expect(startedAt(start)).toBe('began 3.10 s after the process');
+    expect(startedAt({ ms: 0, create: { at: 2, ms: 0, syncMs: 0 } })).toBe(
+      'began 2.0 ms after the process'
+    );
+    expect(startedAt({ ms: 0 })).toBe('');
+    const [row] = costRows(plugins);
+    expect(row).toMatchObject({ startMs: 5200.5, ioCalls: 53, ioMs: 650, ioMaxMs: 90 });
+    expect(ioText(row!)).toBe('53 calls, 650.0 ms, at most 90.0 ms');
+    expect(ioText({ ioCalls: 1, ioMs: 1, ioMaxMs: 1 })).toBe('1 call, 1.0 ms, at most 1.0 ms');
+    expect(ioDetail(storeIo).split('\n')).toEqual([
+      'files.list: 12 calls, 600.0 ms, at most 90.0 ms, 18000 files',
+      'files.write: 1 call, 30.0 ms, at most 30.0 ms, 2.0 MB',
+      'read: 40 calls, 20.0 ms, at most 2.0 ms',
+    ]);
+    expect(ioDetail({ 'files.list': { calls: 1, ms: 1, maxMs: 1, items: 1 } })).toContain('1 file');
+    expect(costRows([node('none')])[0]).toMatchObject({ startMs: 0, ioCalls: 0, ioMaxMs: 0 });
+  });
+
+  it('shows them in columns of their own and in the line, and how the instance started', () => {
+    const times = { at: 600, packages: 400, graph: 100, nodes: 19_800, ready: 300, ms: 21_600 };
+    expect(bootText(times)).toBe(
+      'Started in 21.60 s, 600.0 ms after the process began: packages 400.0 ms, graph 100.0 ms, nodes 19.80 s, ready 300.0 ms.'
+    );
+    expect(bootText({ at: 600 })).toBe('');
+    expect(bootText(undefined)).toBe('');
+    render(<CostTable plugins={plugins} select={() => {}} boot={times} />);
+    expect(document.body.textContent).toContain('Started in 21.60 s');
+    const table = screen.getByRole('table', { name: 'nodes by cost' });
+    expect(table.textContent).toContain('5.20 s: create 1.20 s (400.0 ms sync), start 4.00 s');
+    expect(table.textContent).toContain('53 calls, 650.0 ms, at most 90.0 ms');
+    expect(within(table).getByTitle(/^files\.list: 12 calls/u)).toBeDefined();
+    expect(within(table).getByTitle('began 3.10 s after the process')).toBeDefined();
+    fireEvent.click(within(table).getByRole('button', { name: 'Start' }));
+    expect(within(table).getAllByRole('row')[1]?.querySelector('code')?.textContent).toBe('art');
+    fireEvent.click(within(table).getByRole('button', { name: 'Store I/O' }));
+    expect(within(table).getAllByRole('row')[1]?.querySelector('code')?.textContent).toBe('art');
+    cleanup();
+    render(<CostTable plugins={plugins} select={() => {}} />);
+    expect(document.body.textContent).not.toContain('Started in');
+    cleanup();
+    render(<CostLine cost={ranking(plugins).get('art') as Ranked} />);
+    expect(document.body.textContent).toContain('started in 5.20 s: create');
+    expect(document.body.textContent).toContain('its store: 53 calls');
+    cleanup();
+    render(<CostLine cost={ranking([node('bare')]).get('bare') as Ranked} />);
+    expect(document.body.textContent).not.toContain('started in');
+    expect(document.body.textContent).not.toContain('its store');
   });
 });
