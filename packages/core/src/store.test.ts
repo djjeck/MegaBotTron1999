@@ -260,8 +260,11 @@ describe('a store’s files (D149)', () => {
     ]) {
       const files = stores.open('a').files as StoreFiles & { used(): number };
       files.write('one', new Uint8Array(2500));
+      expect(files.limit()).toEqual({ file: 3000, total: 4000, used: 2500, shared: 0, free: 1500 });
       stores.setFilesTotal('a', 2000);
       expect(stores.limitsOf('a')).toEqual({ file: 3000, total: 2000 });
+      // Past a total lowered since, nothing is free, never less.
+      expect(files.limit()).toMatchObject({ total: 2000, used: 2500, free: 0 });
       // Another instance keeps the deployment's.
       expect(stores.limitsOf('b')).toEqual({ file: 3000, total: 4000 });
       expect(() => files.write('two', new Uint8Array(1))).toThrow('over the 2.0 KB');
@@ -311,6 +314,9 @@ describe('a store’s files (D149)', () => {
           'over the 2.9 KB an instance may keep'
       );
       expect(() => a.write('y', new Uint8Array(1600))).toThrow('over the 3.9 KB');
+      // What a plugin reads of its space (D216): its node's total, its own and shared files.
+      expect(b.limit()).toEqual({ file: 3000, total: 3000, used: 3000, shared: 2500, free: 0 });
+      expect(a.limit()).toEqual({ file: 3000, total: 4000, used: 2500, shared: 2500, free: 1500 });
       // Another plugin's instance counts none of them.
       stores.open('c').files.write('y', new Uint8Array(3000));
       // A shared write is held to each instance's total: here b's, the lower.

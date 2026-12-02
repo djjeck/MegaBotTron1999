@@ -68,6 +68,27 @@ export interface StoreFiles {
   /** Each file, by name: from what the core keeps of its files, none read (D212). */
   list(): StoreFileInfo[];
   delete(name: string): void;
+  /**
+   * The space its files may take now, and what they take (D216): the limits in force (its node's
+   * own total, `filesMaxMb`, else the deployment's, D201), its own files and its plugin's shared
+   * ones counted together (D202), and what is left; read at each call, so a change from the editor
+   * shows at once. From what the core keeps of its files, none read (D212).
+   */
+  limit(): FilesSpace;
+}
+
+/** The space a node's files may take, and what they take, in bytes (D216): `files.limit()`. */
+export interface FilesSpace {
+  /** The most one file may be. */
+  file: number;
+  /** The most its files may take together: its node's `filesMaxMb`, else the deployment's. */
+  total: number;
+  /** What they take now: its own files and its plugin's shared ones (D202). */
+  used: number;
+  /** Of `used`, its plugin's shared files. */
+  shared: number;
+  /** What is left before `total`, never below 0: a write of more is refused. */
+  free: number;
 }
 
 /** How much a plugin instance's files may take, in bytes. */
@@ -437,8 +458,14 @@ class BackendFiles implements StoreFiles {
     return this.policy.shared();
   }
   /** The limits it keeps to, now. */
-  get limit(): FileLimits {
+  get limits(): FileLimits {
     return { ...this.policy.limits() };
+  }
+  limit(): FilesSpace {
+    const { file, total } = this.policy.limits();
+    const shared = this.policy.shared();
+    const used = this.backend.used() + shared;
+    return { file, total, used, shared, free: Math.max(0, total - used) };
   }
 }
 

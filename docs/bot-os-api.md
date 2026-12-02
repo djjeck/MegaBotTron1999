@@ -1389,6 +1389,7 @@ interface StoreFiles {
   info(name: string): { name: string; size: number; type: string; written: number } | undefined;
   list(): { name: string; size: number; type: string; written: number }[]; // by name
   delete(name: string): void;
+  limit(): { file: number; total: number; used: number; shared: number; free: number }; // bytes
 }
 ```
 
@@ -1432,6 +1433,16 @@ interface StoreFiles {
   write to the shared ones is refused if it would take any node of the plugin past its own total,
   the error naming it; the core tells the stores each instance's plugin as the graph loads
   (`Stores.setPlugins`), and with none loaded the shared files keep to the deployment's total.
+- **Read by the plugin** (bot-os.md D216): `files.limit()` (`FilesSpace`) is the space its node's
+  files may take and what they take, in bytes, as the write checks them: `file`, the most one file
+  may be; `total`, its node's `filesMaxMb`, else the deployment's; `used`, its own files and its
+  plugin's shared ones together; `shared`, those of `used` that are shared; `free`, what is left
+  before `total` (never below 0, a total lowered under what is kept leaving none). Read at each
+  call, from what the core keeps of the files (none read, D212), so that a total changed in the
+  editor shows at once: a plugin about to keep a batch compares its size with `free` and says what
+  it needs (`the gallery takes 40 MB, and this node has 12 MB free: raise its file space`) rather
+  than failing at the write that no longer fits. On a plugin's shared store (`ctx.secrets.shared`),
+  the shared files' own: the deployment's total, each node's `limit()` counting them too.
 - **Migrations** see the files (`MigrationStore` is a `Store`). The staged copy hard-links them
   rather than copying them (a copy where the file system refuses a link), as they may be large: a
   write replaces a file by a rename and a delete unlinks it, never a change in place, so the store's

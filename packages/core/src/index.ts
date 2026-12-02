@@ -575,6 +575,7 @@ export {
   FileLimitError,
   type FileLimits,
   FILES_DIR,
+  type FilesSpace,
   guessType,
   INSTANCES_DIR,
   type Migration,

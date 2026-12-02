@@ -144,7 +144,7 @@ export interface NodeFiles {
   used(): number;
   /** What its plugin's shared files take, in bytes, counted against its limit too (D202). */
   shared?(): number;
-  readonly limit: FileLimits;
+  readonly limits: FileLimits;
 }
 
 /** A node's files, as the owner sees them (`GET /plugins/<id>/files`, D149). */
@@ -462,7 +462,7 @@ export class Controls {
     return {
       used,
       ...(shared === 0 ? {} : { shared }),
-      limit: files.limit.total,
+      limit: files.limits.total,
       ...(fallback === undefined ? {} : { default: fallback }),
     };
   }
@@ -836,7 +836,7 @@ export class Controls {
       files: files.list(),
       used: files.used(),
       ...(shared === 0 ? {} : { shared }),
-      limits: files.limit,
+      limits: files.limits,
     };
   }
 

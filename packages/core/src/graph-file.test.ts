@@ -499,6 +499,15 @@ describe('the core on the graph file', () => {
     );
     kept.get('big')?.write('a.png', new Uint8Array(MB / 2 + 1));
     expect(usage('big')).toMatchObject({ used: MB + 1, shared: MB / 2 });
+    // A plugin reads the space its node may take, as the panel shows it (D216).
+    expect(kept.get('small')?.limit()).toEqual({
+      file: 16 * MB,
+      total: MB,
+      used: MB / 2,
+      shared: MB / 2,
+      free: MB / 2,
+    });
+    expect(kept.get('big')?.limit()).toMatchObject({ total: 256 * MB, used: MB + 1 });
     await core.stop();
   });
 
