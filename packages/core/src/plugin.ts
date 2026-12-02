@@ -202,8 +202,8 @@ export interface PluginContext {
   /**
    * The event log, read back (§4.4): the records of the namespaces it registers, of its plugin's
    * own, and of those its events inputs consume; of one type (`dice.roll`) or namespace (`dice`),
-   * or of all of them; over the whole log or since a time. For a replay of recent history at
-   * `ready`, or a fresh instance reading the whole log once.
+   * or of all of them; over the whole log or since a time. For a window that is the question (a
+   * day's digest), never for state: state derived from the log is a fold (`foldLog`, D224).
    */
   readonly events: {
     read(query?: EventQuery): LogEntry[];

@@ -1575,17 +1575,20 @@ wake.
   records in time order, of the namespaces it registers, of its plugin's id, and of those its events
   inputs consume (asking for another is refused, naming what it reads): one type (`dice.roll`), one
   namespace (`dice`), or all of them; from `since` (the log's first day without) to `until` (now
-  without). **Replay belongs to the parsers** (bot-os.md D62): a parser resumes from its own records
-  (what it parsed: its store, or its events read back), never by re-reading the chat; it rebuilds
-  its recent state at `ready` with `read({ type: 'dice.roll', since: ctx.clock.now() - 6 * HOUR })`,
-  and a fresh instance reads the whole log once with `read({ type: 'dice.roll' })`. What was said
-  while the instance was down is the connector's to deliver, once, as missed messages (§4.5). It
-  reads the instance's log (`CoreOptions.events`); the dev kit's is in memory (§4.10); without one
-  it reads nothing. **By instance:** it reads its own instance's records of its own namespaces, and,
-  of a namespace an events input consumes, those of the instances its edges bind, as the bus would
-  have delivered them; so two instances of one plugin (a player per bot) never read each other's.
-  `all: true` reads every instance's. A record with no `instance` (the core's own, or one written
-  before records carried one) belongs to no instance, and every reader of its namespace reads it.
+  without). **Not for state** (bot-os.md D224): `read` reads the log's files, the whole log without
+  `since` (hundreds of milliseconds on the main thread for a log of tens of megabytes); state
+  derived from the log is a fold kept in the store (`foldLog`, below), and `read` is for a window
+  that is itself the question (a digest of a day), never in a read, an action, a timer or a handler
+  of each event, never in place of state. **Replay belongs to the parsers** (bot-os.md D62): a
+  parser resumes from its own records (what it parsed: its store, or its events read back through
+  its fold), never by re-reading the chat. What was said while the instance was down is the
+  connector's to deliver, once, as missed messages (§4.5). It reads the instance's log
+  (`CoreOptions.events`); the dev kit's is in memory (§4.10); without one it reads nothing. **By
+  instance:** it reads its own instance's records of its own namespaces, and, of a namespace an
+  events input consumes, those of the instances its edges bind, as the bus would have delivered
+  them; so two instances of one plugin (a player per bot) never read each other's. `all: true` reads
+  every instance's. A record with no `instance` (the core's own, or one written before records
+  carried one) belongs to no instance, and every reader of its namespace reads it.
 
 **A cursor into the log** (bot-os.md D72), for a reader that resumes where it left the log (the
 state plugins, §5). A record goes to the file of its own time's UTC day, so one of an old time (a
@@ -1602,6 +1605,46 @@ instances); and the cursor past everything read, kept or not. Files only grow, s
 true across restarts; a file found shorter than it (a backup put back) is not read again. A reader
 that subscribes and reads after its cursor in one synchronous step misses nothing and reads nothing
 twice: what was published before is in the log, what comes after is heard live.
+
+**A fold of the log** (bot-os.md D224): state a plugin derives from the log (a tally, a table, a
+player's last moves) is a pure reducer over the types it chooses, kept with its cursor in one
+document of its store, never read back whole. `foldLog(ctx, spec)` (`@megabottron1999/core`,
+`packages/core/src/log-fold.ts`) keeps one, as the state plugins keep theirs (§5):
+
+```ts
+const tally = foldLog<Record<string, number>>(ctx, {
+  doc: 'tally', // its document in the store
+  types: ['dice.roll'], // types, or whole namespaces, it may read and hear (its events inputs)
+  version: 1, // its reducer's: bumped when apply changes meaning
+  init: () => ({}),
+  apply: (s, e) => ({ ...s, [e['player'] as string]: (s[e['player'] as string] ?? 0) + 1 }),
+});
+// create returns: start() { tally.start(); }, stop() { tally.stop(); },
+// and its reads answer from memory: interface: { state: { counts: () => tally.state } }
+```
+
+- **Kept:** `{ version, state, cursor, updatedAt }` in `doc`, and the plugin's own fields beside
+  them (`fields()`, called at each write); `updatedAt`, when `apply` last returned a new state (it
+  returns `state` itself for an event that changes nothing), is for display and freshness only: what
+  it reconciles by is the cursor, never a record's time (D72).
+- **`start()`**, from its plugin's `start`: subscribes to its types' namespaces and reads the log
+  after its cursor in one synchronous step, applies what it finds
+  (`apply(state, event, { live: false, at })`), then each event heard (`live: true`), passing one
+  the catch-up read already; `caughtUp(n)` is called after the catch-up, then the document written
+  if anything moved. **`stop()`**, from its plugin's `stop`: stops hearing, and writes what is
+  pending.
+- **Written** once a delivery is over (a microtask), state and cursor together, then `saved()`;
+  live, its cursor only moves forward (an event published inside another's delivery reaches it
+  first). A crash before the write loses nothing: the next start reads it again.
+- **`state`** is what it holds, from memory, for reads that answer at once (D176): a derived view (a
+  ranking, a total) is computed from it, never from the log. `cursor`, `updatedAt`, `kept` (the
+  document found, of any version) and `rebuilt` beside it.
+- **Its version** (`version`, 1 by default) is its reducer's: a document kept by another is dropped
+  and rebuilt once from the whole log (`rebuilt`, logged); one kept with no version counts as its
+  current one (nothing rebuilt), and is stamped with it at its next start. `check(state)` (a
+  schema's parse) checks a kept state, returning it, or throwing why, which fails the node.
+- Its `ctx` is the plugin's (`FoldContext`: its store, events, bus, clock and log); `apply` and the
+  hooks are synchronous. A fold with no types, or a version not a whole number from 1, throws.
 
 **History, not news** (bot-os.md D83): an event read from a message played back (`Inbound.playback`:
 missed while the instance was down and delivered by a connector's catch-up more than its grace,
@@ -3162,21 +3205,21 @@ the connector runs its jobs once every node has started (`ready`).
 An entry point used to hand plugin factories closures of its own; a plugin built from its config
 alone (§4) finds each in its context, its config or an edge:
 
-| A factory was given                                    | A plugin now uses                                                                                                       |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| the bot messages of the whole log, read once           | `ctx.events.read({ type: '<ns>.message' })`, when its store keeps nothing yet (a fresh instance)                        |
-| the bot messages of the last hours, to replay          | `ctx.events.read({ type, since: ctx.clock.now() - hours * HOUR })` at `ready`, the hours in its config                  |
-| the event log's records from one time to another       | `ctx.events.read({ since, until })`, of the namespaces it registers or its events inputs consume                        |
-| a log writer                                           | `ctx.bus.publish` for an event others hear, `ctx.record(type, fields)` for a trace of its own                           |
-| a print function                                       | `ctx.log.info` (`warn`, `error`): stdout, prefixed with its node's id                                                   |
-| `now`, timers                                          | `ctx.clock` (`now()`, `setTimeout`), virtual in tests; durable timers in `ctx.scheduler`                                |
-| the account it plays                                   | its config, or `ctx.connector(port).self()`, the connected account's own name                                           |
-| a group or a chat to post in                           | its config names it, and its chat-out edge carries it in its `sends` (the outbox refuses any other)                     |
-| an LLM's ask function                                  | an interface input bound to the `anthropic` connector, `ctx.use(port).actions.submit` and `wait` (§4.13)                |
-| a drawing function                                     | `ctx.render.svgToPng`, or `ctx.render.chart` for a chart (§4.13)                                                        |
-| another plugin's object (a game, a ledger, a registry) | that plugin's declared interface (`state`, `actions`), through an interface input an edge binds: `ctx.use(port)` (§2.1) |
-| a callback on a setting                                | its instance's `settingsChanged`, or the other plugin's action                                                          |
-| a credential                                           | only a connector: what its login keeps in its sealed store (`ctx.secrets.store`, §4.9, D189)                            |
+| A factory was given                                    | A plugin now uses                                                                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| the bot messages of the whole log, read once           | a fold of them kept in its store (`foldLog`, §4.4, D224), whose catch-up reads the whole log once, when it finds no document                |
+| the bot messages of the last hours, to replay          | `ctx.events.read({ type, since: ctx.clock.now() - hours * HOUR })` once at `ready`, the hours in its config; never for its own state (D224) |
+| the event log's records from one time to another       | `ctx.events.read({ since, until })`, of the namespaces it registers or its events inputs consume                                            |
+| a log writer                                           | `ctx.bus.publish` for an event others hear, `ctx.record(type, fields)` for a trace of its own                                               |
+| a print function                                       | `ctx.log.info` (`warn`, `error`): stdout, prefixed with its node's id                                                                       |
+| `now`, timers                                          | `ctx.clock` (`now()`, `setTimeout`), virtual in tests; durable timers in `ctx.scheduler`                                                    |
+| the account it plays                                   | its config, or `ctx.connector(port).self()`, the connected account's own name                                                               |
+| a group or a chat to post in                           | its config names it, and its chat-out edge carries it in its `sends` (the outbox refuses any other)                                         |
+| an LLM's ask function                                  | an interface input bound to the `anthropic` connector, `ctx.use(port).actions.submit` and `wait` (§4.13)                                    |
+| a drawing function                                     | `ctx.render.svgToPng`, or `ctx.render.chart` for a chart (§4.13)                                                                            |
+| another plugin's object (a game, a ledger, a registry) | that plugin's declared interface (`state`, `actions`), through an interface input an edge binds: `ctx.use(port)` (§2.1)                     |
+| a callback on a setting                                | its instance's `settingsChanged`, or the other plugin's action                                                                              |
+| a credential                                           | only a connector: what its login keeps in its sealed store (`ctx.secrets.store`, §4.9, D189)                                                |
 
 ### 4.15 Reactions
 
@@ -4226,10 +4269,13 @@ its bytes is for later.
     `reduce(state, event)`, pure; `freshness(event, changed)`, what the event says of the sections
     it touches (`snapshot`, `delta` or `uncertain`; by default each section it changed a `delta`);
     `queries`, reads of its interface beside `get` and `freshness`; `events` and `announce`, its own
-    events (below); and `migrations` (§4.2) for a kept state whose schema changed (one that does not
-    fit fails the node, with why). Its kind is `state`; its namespace is its id.
-  - **Kept** in its store, one document, `state`:
-    `{ state, updatedAt, cursor, freshness, batch, unannounced }`. **Freshness** per section:
+    events (below); `migrations` (§4.2) for a kept state whose schema changed (one that does not fit
+    fails the node, with why); and `reducerVersion` (1 by default, bot-os.md D224), bumped when
+    `reduce` changes meaning: a state kept by another version is rebuilt once from the whole log,
+    and announced as a change of every section. Its kind is `state`; its namespace is its id.
+  - **Kept** in its store, one document, `state`, through the core's `foldLog` (§4.4):
+    `{ version, state, updatedAt, cursor, freshness, batch, unannounced }`; a state kept before
+    versions counts as its `reducerVersion`'s. **Freshness** per section:
     `{ snapshot?: { t, event }, deltas, uncertain, updated?: { t, event } }`, "a full snapshot at T,
     plus 3 deltas since, 1 of them uncertain"; a snapshot sets `deltas` and `uncertain` back to 0.
   - **Exactly once** (§4.4, a cursor into the log): at start it subscribes to its namespaces and
@@ -4238,11 +4284,12 @@ its bytes is for later.
     and the state and the cursor are written together once the bus's delivery is over (a microtask):
     an event published while another is delivered reaches it first, so the cursor passes the other
     until it is applied too. A crash before the write: the next start reads both from the log again.
-    A fresh instance reads the whole log. An event the reducer throws on, or whose result the schema
-    refuses, leaves the state as it was, is passed (the cursor moves past it) and recorded
-    (`<id>.refused`, with why), never retried; and raised as a `refused` notice (§4.16, bot-os.md
-    D91), for a node that tells the owner. The events heard live, applied and refused, are counted
-    in the owner's summary (§4.17, D92): `40 events applied, 2 refused`.
+    A fresh instance reads the whole log, as does a state kept by another version. An event the
+    reducer throws on, or whose result the schema refuses, leaves the state as it was, is passed
+    (the cursor moves past it) and recorded (`<id>.refused`, with why), never retried; and raised as
+    a `refused` notice (§4.16, bot-os.md D91), for a node that tells the owner. The events heard
+    live, applied and refused, are counted in the owner's summary (§4.17, D92):
+    `40 events applied, 2 refused`.
   - **Announced** after the write: each applied event that changed a section's value or freshness as
     `<id>.changed`, `{ sections, refreshed, event: { type, t } }`; a catch-up at start as one, its
     sections summed, with no event. A crash between the write and the announcement: the batch kept

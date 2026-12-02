@@ -281,6 +281,14 @@ export {
   setAt,
 } from './live-config.ts';
 export {
+  type FoldContext,
+  type FoldDelivery,
+  type FoldDoc,
+  foldLog,
+  type FoldSpec,
+  type LogFold,
+} from './log-fold.ts';
+export {
   COLLAPSE_WINDOW_MS,
   LEVEL_KEY,
   levelOfRecord,

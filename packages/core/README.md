@@ -88,6 +88,11 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
 - `src/state-view.ts`: a node's state as the owner sees it (its schema, freshness and pins,
   docs/bot-os.md D72), for the state plugins and the web UI's viewer; `src/event-log.ts` keeps a
   cursor into the log (a length read per day file) for a reader that resumes where it left it.
+- `src/log-fold.ts`: `foldLog(ctx, spec)`, state derived from the event log kept as a fold in a
+  plugin's store (`{ version, state, cursor, updatedAt }`), caught up from its cursor and heard live
+  in one step, each event applied once across restarts, rebuilt once when its reducer's version
+  changes, its state answered from memory (docs/bot-os.md D224); the state plugins keep theirs by
+  it.
 - `src/rng.ts`: a seeded generator, so that a simulated run repeats exactly.
 - `src/graph.ts`, `src/ports.ts`: the graph, its port types (`chat-in`, `chat-out`, `events`,
   `interface`, `commands`, and `attention`, a simulated person's to its players, run by

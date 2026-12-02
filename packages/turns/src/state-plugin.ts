@@ -11,12 +11,13 @@
  *   with the reducer; a reducer that throws, or makes a state its schema refuses, leaves the
  *   state as it was, and the event is recorded as refused (`<id>.refused`), raised as a notice for
  *   the owner (`refused`, bot-os.md D91) and passed.
- * - **Keeps** `{ state, updatedAt, cursor, freshness }` in its store (`state`), so that it
+ * - **Keeps** `{ version, state, updatedAt, cursor, freshness }` in its store (`state`), so that it
  *   survives restarts (P8).
  * - **Resumes from its cursor** (D72): at start it reads the event log after its cursor, applies
  *   what it finds of its types in order, and goes live in the same step, so each event is applied
  *   exactly once across restarts and day files, those published while it was down or stopped
- *   included. A fresh instance reads the whole log.
+ *   included. A fresh instance reads the whole log, and so does one whose kept state was kept by
+ *   another `reducerVersion`. The log's keeping is the core's `foldLog` (bot-os.md D224).
  * - **Announces** each applied event that changed something as `<id>.changed` (the sections whose
  *   value changed, and those whose freshness did), after the state is kept: a crash between the
  *   two announces it again at the next start, so a change is announced at least once, never lost.
@@ -40,12 +41,11 @@
  */
 import {
   activity,
-  behind,
   type BusEvent,
   counted,
   definePlugin,
-  type LogCursor,
-  type LogPosition,
+  type FoldDoc,
+  foldLog,
   type Plugin,
   schemaAtPath,
   type SectionFreshness,
@@ -95,6 +95,12 @@ export interface StateSpec<S extends Record<string, unknown>> {
    * that a spec that passes it compiles.
    */
   version?: string;
+  /**
+   * Its reducer's version (bot-os.md D224), 1 by default: bumped when `reduce` changes meaning,
+   * so that a state kept by another version is dropped and rebuilt once from the whole log. A
+   * state kept before versions counts as this one's.
+   */
+  reducerVersion?: number;
   /** The state's schema: an object, whose keys are its sections, each `.describe()`d for the viewer. */
   schema: z.ZodObject;
   /** The state a fresh instance starts from. */
@@ -170,12 +176,8 @@ interface Announced {
   t: number;
 }
 
-/** What the store keeps. */
-interface Kept<S> {
-  state: S;
-  /** When the state last changed (ms). */
-  updatedAt?: number;
-  cursor: LogCursor;
+/** What the store keeps: its fold (bot-os.md D224), and its freshness and announcements. */
+interface Kept<S> extends FoldDoc<S> {
   freshness: Record<string, SectionFreshness>;
   /** The number of the last batch of announcements, and those not known announced yet. */
   batch: number;
@@ -354,27 +356,16 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
     },
     create: (ctx) => {
       const pin = (ctx.config as z.output<typeof config>).pin;
-      const kept = ctx.store.read<Kept<S>>(STATE_DOC);
-      let state: S = kept?.state ?? start();
-      if (kept !== undefined) {
-        const fits = schema.safeParse(kept.state);
-        if (!fits.success)
-          fail(
-            `its kept state does not fit its schema (a migration is missing): ${fits.error.message}`
-          );
-      }
-      let updatedAt = kept?.updatedAt;
-      let cursor: LogCursor = { ...kept?.cursor };
-      const freshness: Record<string, SectionFreshness> = { ...kept?.freshness };
-      let batch = kept?.batch ?? 0;
-      const announced = ctx.store.read<{ batch: number }>(ANNOUNCED_DOC)?.batch ?? 0;
       /** The announcements of what was applied since the last save. */
       let pending: Changed[] = [];
       /** The spec's own events of the news applied since the last save (D83): never kept. */
       let news: Announced[] = [];
-      let dirty = false;
-      let scheduled = false;
-      let live = false;
+      /** What the next write keeps as unannounced, announced once it is kept. */
+      let out: Changed[] = [];
+      /** Each section's freshness: the kept one's, filled once the fold has read its document. */
+      const freshness: Record<string, SectionFreshness> = {};
+      /** The number of the last batch of announcements kept. */
+      let batch = 0;
       /** The events heard live, `applied` or `refused`, for the owner's summary (D92). */
       const tally = new Tally(ctx.clock);
       ctx.summary?.contribute((w) => {
@@ -386,39 +377,10 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
         ]);
       });
 
-      /** Keeps the state, then announces what changed, then notes it announced. */
-      const save = (): void => {
-        scheduled = false;
-        if (!dirty) return;
-        dirty = false;
-        const out = pending;
-        pending = [];
-        if (out.length > 0) batch += 1;
-        ctx.store.write(STATE_DOC, {
-          state,
-          ...(updatedAt === undefined ? {} : { updatedAt }),
-          cursor,
-          freshness,
-          batch,
-          unannounced: out,
-        } satisfies Kept<S>);
-        announce(out, batch);
-        const said = news;
-        news = [];
-        for (const a of said) ctx.bus.publish(a.type, a.payload, a.t);
-      };
-      const announce = (out: readonly Changed[], n: number): void => {
-        if (out.length === 0) return;
-        for (const c of out) ctx.bus.publish(`${spec.id}.changed`, { ...c });
+      const announce = (changes: readonly Changed[], n: number): void => {
+        if (changes.length === 0) return;
+        for (const c of changes) ctx.bus.publish(`${spec.id}.changed`, { ...c });
         ctx.store.write(ANNOUNCED_DOC, { batch: n });
-      };
-      // Live, a save waits for the end of the synchronous delivery: an event another subscriber
-      // publishes while handling one is delivered before the rest of it, so the cursor may pass
-      // an event not applied yet; once the delivery is over, every event behind it is applied.
-      const later = (): void => {
-        if (scheduled) return;
-        scheduled = true;
-        queueMicrotask(save);
       };
 
       const mark = (section: string, how: Mark, stamp: { t: number; event: string }): void => {
@@ -434,25 +396,19 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
               };
       };
 
-      /** Where the catch-up left the log: what is behind it was applied then. */
-      let caught: LogCursor = {};
-
       /**
-       * Applies one event of its types, and moves the cursor past it. Live, an event published
-       * while another is delivered reaches it first, so the cursor only grows: it is kept once
-       * the delivery is over, when everything behind it is applied.
+       * The next state for one event of its types (the fold moves the cursor past it, and keeps
+       * both once the delivery is over, bot-os.md D224): the state itself for an event refused,
+       * or one that changes no section.
        */
-      const apply = (event: BusEvent, at: LogPosition | undefined, heard = false): void => {
-        if (at !== undefined)
-          cursor = { ...cursor, [at.day]: Math.max(cursor[at.day] ?? 0, at.end) };
-        dirty = true;
+      const apply = (state: S, event: BusEvent, live: boolean): S => {
         let next: S;
         try {
           next = reduce(state, event);
           const fits = schema.safeParse(next);
           if (!fits.success) throw new Error(`a state its schema refuses: ${fits.error.message}`);
         } catch (e) {
-          if (heard) tally.add('refused');
+          if (live) tally.add('refused');
           ctx.log.warn(`${event.type} at ${event.t} not applied: ${message(e)}`);
           ctx.record(`${spec.id}.refused`, { event: event.type, at: event.t, reason: message(e) });
           // For the owner's attention (D91): a node that tells them groups these.
@@ -461,7 +417,7 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
             at: event.t,
             reason: message(e),
           });
-          return;
+          return state;
         }
         const changed = sections.filter((s) => !isDeepStrictEqual(state[s], next[s]));
         const marks: Partial<Record<string, Mark>> =
@@ -471,14 +427,63 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
         const refreshed = Object.entries(marks).flatMap(([s, how]) =>
           how === undefined || !sections.includes(s) ? [] : (mark(s, how, stamp), [s])
         );
-        if (heard) tally.add('applied');
-        const before = state;
-        state = next;
-        if (changed.length > 0) updatedAt = ctx.clock.now();
+        if (live) tally.add('applied');
         if (changed.length > 0 || refreshed.length > 0)
           pending.push({ sections: changed, refreshed, event: { type: event.type, t: event.t } });
-        if (heard && event['playback'] !== true) news.push(...told(before, next, event));
+        if (live && event['playback'] !== true) news.push(...told(state, next, event));
+        return changed.length > 0 ? next : state;
       };
+
+      const fold = foldLog<S>(ctx, {
+        doc: STATE_DOC,
+        types: consumes,
+        version: spec.reducerVersion ?? 1,
+        init: start,
+        apply: (state, event, { live }) => apply(state, event, live),
+        check: (kept) => {
+          const fits = schema.safeParse(kept);
+          if (!fits.success)
+            fail(
+              `its kept state does not fit its schema (a migration is missing): ${fits.error.message}`
+            );
+          return kept as S;
+        },
+        // Keeps the announcements with the state, then announces them once it is kept.
+        fields: () => {
+          out = pending;
+          pending = [];
+          if (out.length > 0) batch += 1;
+          return { freshness, batch, unannounced: out } satisfies Omit<Kept<S>, keyof FoldDoc<S>>;
+        },
+        saved: () => {
+          announce(out, batch);
+          const said = news;
+          news = [];
+          for (const a of said) ctx.bus.publish(a.type, a.payload, a.t);
+        },
+        // The catch-up announced as one change, its sections summed (every one, rebuilt: each
+        // may differ from the state dropped); it tells nothing of what happened (D83): history,
+        // not news.
+        caughtUp: () => {
+          const applied = pending;
+          pending =
+            applied.length === 0 && !fold.rebuilt
+              ? []
+              : [
+                  {
+                    sections: fold.rebuilt
+                      ? [...sections]
+                      : [...new Set(applied.flatMap((c) => c.sections))],
+                    refreshed: [...new Set(applied.flatMap((c) => c.refreshed))],
+                  },
+                ];
+        },
+      });
+      const kept = fold.kept as Partial<Kept<S>> | undefined;
+      // A state rebuilt from the whole log counts its freshness again; its batches go on counting.
+      if (!fold.rebuilt) Object.assign(freshness, kept?.freshness);
+      batch = kept?.batch ?? 0;
+      const announced = ctx.store.read<{ batch: number }>(ANNOUNCED_DOC)?.batch ?? 0;
 
       /**
        * The spec's own events for an applied event (D83), each checked against its schema: one
@@ -515,7 +520,7 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
       /** The player's contract (D141): the readiness now, and a send handed to its parser. */
       const readiness = (m: ReadinessModel): ReadinessInterface => ({
         state: {
-          ready: () => m.ready(state[READINESS_SECTION] as ReadinessState, ctx.clock.now()),
+          ready: () => m.ready(fold.state[READINESS_SECTION] as ReadinessState, ctx.clock.now()),
           commands: () => structuredClone(m.declared),
           bot: () => m.bot,
         },
@@ -524,60 +529,26 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
         },
       });
       const contract = model === undefined ? undefined : readiness(model);
-      const unsubscribe: (() => void)[] = [];
       const view = (): StateView => ({
         schema: viewSchema,
-        state,
-        ...(updatedAt === undefined ? {} : { updatedAt }),
+        state: fold.state,
+        ...(fold.updatedAt === undefined ? {} : { updatedAt: fold.updatedAt }),
         freshness,
         pin,
       });
       return {
         start() {
           // A crash between keeping the state and announcing its change: announced now.
-          if (batch > announced && kept !== undefined) announce(kept.unannounced, batch);
-          // Live and the catch-up in one step: nothing is published in between, so what the log
-          // holds after the cursor is read now, and everything after it is heard live.
-          // By namespace: its events inputs are bound to its parsers, each of a namespace.
-          for (const ns of new Set(consumes.map((t) => t.slice(0, t.indexOf('.')))))
-            unsubscribe.push(
-              ctx.bus.subscribe(ns, (e, at) => {
-                if (!live || !consumes.includes(e.type)) return;
-                if (at !== undefined && behind(at, caught)) return;
-                apply(e, at, true);
-                later();
-              })
-            );
-          const tail = ctx.events.after(cursor, { types: consumes });
-          for (const { entry, at } of tail.entries) apply(entry as BusEvent, at);
-          cursor = tail.cursor;
-          caught = tail.cursor;
-          live = true;
-          // The catch-up announced as one change, its sections summed; it tells nothing of what
-          // happened (D83): history, not news.
-          const applied = pending;
-          pending =
-            applied.length === 0
-              ? []
-              : [
-                  {
-                    sections: [...new Set(applied.flatMap((c) => c.sections))],
-                    refreshed: [...new Set(applied.flatMap((c) => c.refreshed))],
-                  },
-                ];
-          if (tail.entries.length > 0) ctx.log.info(`caught up: ${tail.entries.length} event(s)`);
-          dirty =
-            dirty || tail.entries.length > 0 || !isDeepStrictEqual(cursor, kept?.cursor ?? {});
-          save();
+          if (batch > announced && kept !== undefined) announce(kept.unannounced ?? [], batch);
+          fold.start();
         },
         stop() {
-          live = false;
-          for (const u of unsubscribe.splice(0)) u();
-          save();
+          fold.stop();
         },
         interface: {
           state: {
-            get: (input: { path?: string } = {}) => structuredClone(valueAtPath(state, input.path)),
+            get: (input: { path?: string } = {}) =>
+              structuredClone(valueAtPath(fold.state, input.path)),
             freshness: (input: { section?: string } = {}) =>
               input.section === undefined
                 ? structuredClone(freshness)
@@ -585,7 +556,7 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
             ...Object.fromEntries(
               queries.map(([name, q]) => [
                 name,
-                (input?: unknown) => q.run(structuredClone(state), (input ?? {}) as never),
+                (input?: unknown) => q.run(structuredClone(fold.state), (input ?? {}) as never),
               ])
             ),
             ...contract?.state,

@@ -19,6 +19,8 @@ knows no game. See [README.md](README.md) for the overview.
 ### Read the documentation first
 
 - [README.md](README.md): what the project is, how to run it, how plugins work.
+- [docs/plugin-guide.md](docs/plugin-guide.md): the rules for plugin and module authors, each with
+  its decision; read first among the plugin docs.
 - [docs/bot-os.md](docs/bot-os.md): the principles (P1–P18) and the decisions (D1–D178). Check every
   design choice against them; a choice that breaks one changes the principle there, with its reason,
   or is dropped.

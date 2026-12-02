@@ -111,9 +111,11 @@ function questState(
   more: {
     reduce?: (s: QuestState, e: BusEvent) => QuestState;
     announce?: (before: QuestState, after: QuestState, e: BusEvent) => Announcement[];
+    version?: number;
   } = {}
 ): Plugin {
   return statePlugin<QuestState>({
+    ...(more.version === undefined ? {} : { reducerVersion: more.version }),
     events: questEventsOwn,
     announce: more.announce ?? questAnnounce,
     id: 'quest-state',
@@ -346,6 +348,45 @@ describe('statePlugin', () => {
     ]);
     expect(third.changed).toEqual([]);
     await third.core.stop();
+  });
+
+  it('rebuilds from the whole log a state kept by another reducer version, and only then', async () => {
+    const first = await boot();
+    await first.emit('quest.inventory', { items: [{ name: 'rope', count: 2 }], gold: 40 });
+    await first.emit('quest.gain', { name: 'rope' });
+    await first.core.stop();
+    const file = path.join(dir, 'data', 'instances', 'quest-state', `${STATE_DOC}.json`);
+    const { version, ...old } = first.kept();
+    expect(version).toBe(1);
+    // Kept before versions, as every state was (a level no event set marks it): its own version,
+    // nothing read again, its version stamped.
+    const state = old['state'] as QuestState;
+    fs.writeFileSync(file, JSON.stringify({ ...old, state: { ...state, profile: { level: 7 } } }));
+    const second = await boot();
+    expect(second.read('get', { path: 'profile.level' })).toBe(7);
+    expect(second.kept()['version']).toBe(1);
+    expect(second.changed).toEqual([]);
+    await second.core.stop();
+
+    // Its reducer changed meaning: the state rebuilt once from the whole log, its freshness
+    // counted again, and announced as one change of every section.
+    const third = await boot({ plugins: [questParser(), questState({ version: 2 })] });
+    expect(third.read('get')).toEqual({
+      inventory: { items: [{ name: 'rope', count: 3 }], gold: 40 },
+      profile: { level: 1 },
+    });
+    expect(third.read('freshness', { section: 'inventory' })).toMatchObject({
+      deltas: 1,
+      uncertain: 0,
+    });
+    expect(third.changed.map((c) => c['sections'])).toEqual([['inventory', 'profile']]);
+    // Its batches go on counting, so that a crash before announcing is still told apart.
+    expect(third.kept()).toMatchObject({ version: 2, batch: 3 });
+    await third.core.stop();
+    const fourth = await boot({ plugins: [questParser(), questState({ version: 2 })] });
+    expect(fourth.changed).toEqual([]);
+    expect(fourth.read('get', { path: 'inventory.items' })).toEqual([{ name: 'rope', count: 3 }]);
+    await fourth.core.stop();
   });
 
   it('applies what a node published before it started from the log, and the rest live', async () => {

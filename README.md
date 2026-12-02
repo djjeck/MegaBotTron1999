@@ -198,6 +198,10 @@ UI's bottom bar show beside the release (the published images carry theirs).
 
 ## How plugins work
 
+Before writing one, read [the plugin guide](docs/plugin-guide.md): the rules a plugin or module
+follows (state derived from the event log kept as a fold, reads that answer at once, sends through
+the outbox, secrets), each with the decision behind it.
+
 A plugin is a TypeScript module that exports a manifest and a `create` function:
 
 ```ts
@@ -333,7 +337,7 @@ API is [docs/bot-os-api.md](docs/bot-os-api.md).
 | `packages/chart`           | `@megabottron1999/chart`: a view's charts as points and Observable Plot's options, the same code in the web UI and for a chart's picture on the server (docs/bot-os.md D174)                                       |
 | `packages/web`             | `@megabottron1999/web`: the web UI (React, React Flow, built by Vite) and its server behind a login                                                                                                                |
 | `src/main.ts`              | The image's entry point                                                                                                                                                                                            |
-| `docs/`                    | The design: [principles and decisions](docs/bot-os.md), [the plugin API](docs/bot-os-api.md), and [Telegram's chat exports](docs/telegram-export.md)                                                               |
+| `docs/`                    | The design: [the plugin guide](docs/plugin-guide.md), [principles and decisions](docs/bot-os.md), [the plugin API](docs/bot-os-api.md), and [Telegram's chat exports](docs/telegram-export.md)                     |
 
 Each package has its own README.
 

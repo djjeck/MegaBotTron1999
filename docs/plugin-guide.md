@@ -1,0 +1,147 @@
+# Writing a plugin: the rules
+
+The first document to read before writing a plugin or a module for MegaBotTron1999. Each rule is one
+sentence, why, and where it was decided: [bot-os.md](bot-os.md) holds the decisions (Dn) and
+principles (Pn), [bot-os-api.md](bot-os-api.md) the API (§n). When a rule and your plugin disagree,
+the rule wins, or a new decision changes it, with its reason.
+
+## Contents
+
+1. [State and the event log](#1-state-and-the-event-log)
+2. [Reads, actions and the main thread](#2-reads-actions-and-the-main-thread)
+3. [What survives a restart](#3-what-survives-a-restart)
+4. [Sending and acting](#4-sending-and-acting)
+5. [Secrets](#5-secrets)
+6. [The shell and its modules](#6-the-shell-and-its-modules)
+
+## 1. State and the event log
+
+**1.1 State derived from the log is a fold kept in your store, caught up from its cursor.** Reading
+the log is reading its files, the whole log without `since`: on a live instance that held the main
+thread for hundreds of milliseconds a read ([D224](bot-os.md), [D72](bot-os.md), §4.4). Use
+`foldLog` from `@megabottron1999/core`: it keeps `{ version, state, cursor, updatedAt }` in one
+document, reads only what was written after its cursor at start, and hears the rest live.
+
+```ts
+// Do: a fold, created with the node, started and stopped with it.
+create: (ctx) => {
+  const wins = foldLog<Record<string, number>>(ctx, {
+    doc: 'wins',
+    types: ['quest.won'],
+    init: () => ({}),
+    apply: (s, e) => ({ ...s, [e['player'] as string]: (s[e['player'] as string] ?? 0) + 1 }),
+  });
+  return {
+    start: () => wins.start(),
+    stop: () => wins.stop(),
+    interface: { state: { wins: () => wins.state } },
+  };
+};
+
+// Don't: the whole log read again at every read.
+const wins = () => count(ctx.events.read({ type: 'quest.won' }));
+```
+
+**1.2 `apply` is pure: `(state, event) => state`, changing neither, returning `state` itself when
+nothing changed.** The fold replays it from the log after a restart or a rebuild, so it must give
+the same state from the same events, and `updatedAt` moves only when it returns a new one
+([D224](bot-os.md), §4.4).
+
+**1.3 `ctx.events.read` without `since` is a one-time backfill, never in a read, an action, a timer
+or a handler of each event.** `foldLog` does that backfill itself, once, when it finds no document
+or its version changed ([D224](bot-os.md)).
+
+**1.4 A read over a window is fine when the window is the question, never in place of state.** A
+digest of yesterday reads yesterday; a count since the start is a fold ([D224](bot-os.md)).
+
+**1.5 Bump the fold's `version` when `apply` changes meaning.** A document kept by another version
+is dropped and rebuilt once from the whole log; one kept before versions counts as the current one,
+so an upgrade rebuilds nothing ([D224](bot-os.md), §4.4; a state plugin's is its `reducerVersion`,
+§5).
+
+**1.6 Reconcile by the cursor, never by a record's time.** A message missed while the instance was
+down is published late with its old time, into an old day's file: a time-based "since my last one"
+passes it. `updatedAt` is for display and freshness only ([D72](bot-os.md), [D224](bot-os.md)).
+
+**1.7 Subscribe and catch up in one synchronous step, or let `foldLog` do it.** Anything else misses
+the events published between the two, or counts some twice ([D72](bot-os.md), §4.4).
+
+**1.8 History is not news: an event with `playback: true` is applied, never acted on.** It comes
+from a message missed and played back; a fold keeps it, a reaction or a send skips it
+([D83](bot-os.md), §4.4).
+
+**1.9 A game's player state is a state plugin.** `statePlugin` (`@megabottron1999/turns`) adds its
+schema, freshness, announcements and viewer to the same fold ([D72](bot-os.md), §5).
+
+## 2. Reads, actions and the main thread
+
+**2.1 A read answers at once, from what the node holds in memory; a promise is refused.** Views,
+widgets and agents read what a node holds now; what takes time is an action ([D176](bot-os.md), §2).
+A derived view (a ranking, a total) is computed from the state held ([D224](bot-os.md)).
+
+**2.2 Nothing slow runs on the main thread: no whole-log read, no listing of a directory per item,
+no synchronous loop over files.** Every node, the UI's requests and the health check share one
+thread; a loop that held it 28 s failed the health check ([D212](bot-os.md), [D224](bot-os.md)).
+
+**2.3 Long work is a job, not a waiting read or action.** A call to a model is submitted as a job
+with a key you can rebuild, and waited for by its id, so that a restart finds it rather than paying
+again ([D210](bot-os.md), §4.13).
+
+**2.4 Tell the shell when your reads change without a write or an event: `ctx.changed()`.** A view
+asks them again within about half a second ([D173](bot-os.md), §4).
+
+## 3. What survives a restart
+
+**3.1 Write what must survive to your store as it changes.** That survives a crash too; the store's
+writes are atomic, a document at a time ([P8](bot-os.md), §3, §4.2).
+
+**3.2 `serialise` is for state cheap to lose but costly to rebuild.** It is called at stop, and its
+value handed back to the next `create` as `ctx.restored`; a crash calls no stop ([P8](bot-os.md),
+§3).
+
+**3.3 Timers that must outlive a restart are the scheduler's, and carry data, not closures.** A
+`ctx.scheduler` timer is kept in the store, and its handler is `onTimer(name, payload)` (§4.3);
+`ctx.clock` gives the time, virtual in tests (§4.14).
+
+**3.4 Your store is yours alone; another plugin's data comes through its interface.** A plugin reads
+and writes only its own storage, and uses another's through a declared, reviewed interface
+([P6](bot-os.md), §4.2, §2.1).
+
+**3.5 A kept document whose shape changed needs a migration.** The manifest's `state.migrations` run
+at start; a state its schema refuses fails the node, with why (§4.2, §5).
+
+## 4. Sending and acting
+
+**4.1 Every send goes through the outbox, by a chat-out edge.** The shell holds what a plugin sends:
+its node's state, the edge's reach and dry run, the pace ([P10](bot-os.md), [D64](bot-os.md), §4.6).
+
+**4.2 Ask for the owner's attention with a notice, not a message of your own.** `ctx.notice` raises
+one that a node that tells the owner groups, paces and sends by its level ([D91](bot-os.md), §4.16).
+
+**4.3 A routine step is logged at `debug`.** The log keeps `info` and above; a `debug` record only
+while its node is followed closely ([D204](bot-os.md), §4.4).
+
+## 5. Secrets
+
+**5.1 No plugin receives a Docker secret or reads the environment for one.** The shell takes its own
+out of the environment before any plugin loads ([P9](bot-os.md), [D189](bot-os.md),
+[D192](bot-os.md), §4.9).
+
+**5.2 A connector keeps its credentials in its sealed store.** It logs in from its node and keeps
+what it gets in `ctx.secrets.store`, sealed at rest under `bot_os_key`, and marks each with
+`ctx.secrets.remember` so the logs redact it ([D116](bot-os.md), [D123](bot-os.md),
+[D189](bot-os.md), §4.9).
+
+## 6. The shell and its modules
+
+**6.1 The shell knows no game: a game is a module on top of it.** Nothing in the shell names,
+imports or depends on a game's code ([D49](bot-os.md), CLAUDE.md).
+
+**6.2 A module imports only the shell (`@megabottron1999/*`), `zod`, its own files, the modules it
+declares, and Node's built-ins.** It has no npm dependencies; what it needs that the shell lacks
+belongs in the shell (§7.1).
+
+**6.3 A plugin has no version of its own: its module's is.** ([D166](bot-os.md), §7).
+
+**6.4 Test with the dev kit, on a virtual clock and a log in memory.** Tests stay deterministic and
+need no network (§4.10).
