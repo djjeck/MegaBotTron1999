@@ -46,7 +46,14 @@ import {
 } from '@megabottron1999/core';
 import { z } from 'zod';
 import { PARALLEL, PRIORITY } from './anthropic-flow.ts';
-import { flowView, JOB_STATES, Jobs, jobView, type RunResult } from './anthropic-jobs.ts';
+import {
+  flowView,
+  JOB_STATES,
+  Jobs,
+  jobView,
+  RESTARTING,
+  type RunResult,
+} from './anthropic-jobs.ts';
 import { keyAtStart, KeyLogin } from './anthropic-login.ts';
 import { ServiceConnector } from './service.ts';
 import {
@@ -61,6 +68,13 @@ import {
   spendStatus,
   spendTabs,
 } from './spend.ts';
+
+/**
+ * What a module bound to the connector uses of its internal files, re-exported so that it imports
+ * this module alone: the priorities by convention (D211), and why a `wait` rejects as the connector
+ * stops (D209).
+ */
+export { PRIORITY, RESTARTING };
 
 export const ANTHROPIC = 'anthropic';
 /** Its view (bot-os.md D177, D211): its queue and what it spent, at `/v/<path>/`. */

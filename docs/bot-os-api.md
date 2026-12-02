@@ -3032,15 +3032,21 @@ ctx.bus.subscribe('anthropic', (e) => {
   - **a parallel limit**, `parallel` in its config (4 by default): at most so many running at once.
 
   `capUsd` and `parallel` are live (`configLive`, D205): read where they are used, a change from the
-  editor or a view holds at once, with no restart. **Priorities**, by convention (`PRIORITY` in
-  `anthropic-flow.ts`): `300` a command a person waits for in the chat (`interactive`), `200` the
-  owner's own job (the panel's `submit` without a priority), `100` work done on someone's demand,
-  `0` background work, a job's default. **`flow`** reads the rules as they stand:
+  editor or a view holds at once, with no restart. **Priorities**, by convention (`PRIORITY`): `300`
+  a command a person waits for in the chat (`interactive`), `200` the owner's own job (the panel's
+  `submit` without a priority), `100` work done on someone's demand, `0` background work, a job's
+  default. **`flow`** reads the rules as they stand:
   `{ held, parallel, running, pending, cap, capText, spent, spentText, unknown, waits?, next? }`
   (`spent` the last 24 hours' USD, an unknown cost at the estimate; `waits` why the queue waits:
   `held by the owner`, `cap reached ($0.42 of $0.40 spent in 24 h): next at 14:05 UTC`,
   `parallel limit: 4 of 4 running`; `next`, when the cap lets the next start, ISO), and each pending
   job in `jobs` carries its `waits`.
+
+- **What a module imports:** `@megabottron1999/connectors/plugins/anthropic.ts` alone, its internal
+  files (`anthropic-flow.ts`, `anthropic-jobs.ts`) not: it exports the types of the job API
+  (`SubmitRequest`, `Submit`, `Submitted`, `JobAnswer`, `Wait`, `AskResult`), the events' types
+  (`JOB_DONE`, `JOB_FAILED`), and re-exports `PRIORITY` (the priorities above) and `RESTARTING` (why
+  a `wait` rejects as the connector stops, below).
 
 - **`wait({ id })`** (bot-os.md D209), an action: a promise of the job's end, resolved with what
   `job` reads once it ended (the job, its answer as `result`), at once for one ended already; it

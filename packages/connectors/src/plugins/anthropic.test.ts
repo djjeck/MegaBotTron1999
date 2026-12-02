@@ -27,10 +27,14 @@ import {
   IMAGES_MAX,
   imagesRefusal,
   NEEDS_KEY,
+  PRIORITY,
   REQUEST_MAX,
+  RESTARTING,
   type Submit,
   type Wait,
 } from './anthropic.ts';
+import * as flow from './anthropic-flow.ts';
+import * as jobsFile from './anthropic-jobs.ts';
 import { KEY_LOGIN_DOC, KEYRING_DOC } from './anthropic-login.ts';
 
 interface Reply {
@@ -343,6 +347,11 @@ describe('ask with images (D152)', () => {
 });
 
 describe('the anthropic plugin', () => {
+  it('re-exports what a module uses of its internal files: PRIORITY and RESTARTING', () => {
+    expect(PRIORITY).toBe(flow.PRIORITY);
+    expect(RESTARTING).toBe(jobsFile.RESTARTING);
+  });
+
   it('is a service connector: no chat in or out, its interface and its jobs’ events (D148, D207)', () => {
     const manifest = parseManifest(anthropicPlugin().manifest);
     expect(manifest.chat).toBe(false);

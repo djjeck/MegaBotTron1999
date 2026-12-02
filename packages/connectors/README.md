@@ -101,8 +101,10 @@ by their `file_id` in its store.
   queue. When a job starts is the connector's (`anthropic-flow.ts`, docs/bot-os.md D211): the
   owner's hold (`hold`, kept), a cost cap over a rolling 24 hours (`capUsd`, off by default) and a
   parallel limit (`parallel`, 4), the highest priority first, then the oldest; `flow` reads them,
-  and its view shows the queue. `ask`, which held its caller for as long as the model took, is gone
-  (docs/bot-os.md D210): a module still bound to it is refused at load, told what replaces it.
+  and its view shows the queue. A module imports `anthropic.ts` alone, which re-exports `PRIORITY`
+  (`anthropic-flow.ts`) and `RESTARTING` (`anthropic-jobs.ts`). `ask`, which held its caller for as
+  long as the model took, is gone (docs/bot-os.md D210): a module still bound to it is refused at
+  load, told what replaces it.
 
 None takes a Docker secret (docs/bot-os.md D189): each logs in from its node's panel. The `irc`
 connector takes its ZNC user's password there (`irc-login.ts`): checked by logging in to ZNC
