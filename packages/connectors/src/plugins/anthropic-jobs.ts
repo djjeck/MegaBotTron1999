@@ -14,12 +14,22 @@
  *   retry is a new key.
  * - **Waited for** (D209): `wait` resolves with a job's end, and rejects as the connector stops, for
  *   its caller to wait again by its id after the restart; no stop waits on a model.
- * - **When a pending job may start** is the policy's (`MayStart`): in phase 1 every job starts at
- *   once, as `ask` did; a spending cap, a hold or priorities decide it there later.
+ * - **When a pending job may start** is the flow rules' (D211, `anthropic-flow.ts`): the owner's
+ *   hold, a cost cap over a rolling 24 hours, a parallel limit; the pending jobs start in their
+ *   order, the highest priority first, then the oldest. The hold and the costs counted against the
+ *   cap are kept with the index, so that a restart keeps both.
  */
-import { type Clock, type Media, mediaOfFile, type Store } from '@megabottron1999/core';
+import {
+  type Clock,
+  type Media,
+  mediaOfFile,
+  type Store,
+  type TimerHandle,
+} from '@megabottron1999/core';
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { type Rules, type Spent, type Waits, waits, windowOf } from './anthropic-flow.ts';
+import { dollars } from './spend.ts';
 
 /** The index document. */
 export const JOBS_DOC = 'jobs';
@@ -82,13 +92,6 @@ export interface RunResult {
   usd?: number | null;
 }
 
-/**
- * Whether a pending job may start now (D207's seam for the flow rules): given the job and those
- * running. Phase 1's starts every job at once.
- */
-export type MayStart = (job: Readonly<JobEntry>, running: readonly Readonly<JobEntry>[]) => boolean;
-export const startAtOnce: MayStart = () => true;
-
 /** A job's view in the reads: its entry, its times as ISO strings, and its answer once ended. */
 export const jobView = z.object({
   id: z.string(),
@@ -102,8 +105,28 @@ export const jobView = z.object({
   model: z.string(),
   usd: z.number().nullable().optional().describe('Its cost once ended; null when unknown'),
   error: z.string().optional(),
+  waits: z.string().optional().describe('Why it waits, while pending (D211)'),
 });
 export type JobView = z.infer<typeof jobView>;
+
+/**
+ * The flow rules as they stand (D211), its `flow` read: the hold, the parallel limit, the cap and
+ * what the window holds, and why the queue waits, if it does.
+ */
+export const flowView = z.object({
+  held: z.boolean().describe('Held by the owner: nothing new starts'),
+  parallel: z.number().describe('Running at once, at most'),
+  running: z.number().describe('Running'),
+  pending: z.number().describe('Pending'),
+  cap: z.number().nullable().describe('Cap over 24 h, in USD; null: none'),
+  capText: z.string().describe('Cap over 24 h'),
+  spent: z.number().describe('Spent in the last 24 h, in USD, an unknown cost at the estimate'),
+  spentText: z.string().describe('Spent in 24 h'),
+  unknown: z.number().describe('Costs unknown in 24 h'),
+  waits: z.string().optional().describe('Why the queue waits'),
+  next: z.string().optional().describe('The cap lets the next start at'),
+});
+export type FlowView = z.infer<typeof flowView>;
 
 const iso = (t: number): string => new Date(t).toISOString();
 export const viewOf = (j: JobEntry): JobView => ({
@@ -144,7 +167,15 @@ export interface JobsOptions {
   ended: (job: Readonly<JobEntry>) => void;
   /** A job its restart failed `interrupted`: its cost unknown, logged as a call (D117). */
   interrupted: (job: Readonly<JobEntry>) => void;
-  mayStart?: MayStart;
+  /** The configuration's rules (D211), read at each use, so that a live change holds at once. */
+  rules: () => Omit<Rules, 'held'>;
+}
+
+/** The index document: the jobs, the owner's hold, the costs of the last 24 hours (D211). */
+interface JobsDoc {
+  jobs: JobEntry[];
+  held?: boolean;
+  spent?: Spent[];
 }
 
 export interface Submission {
@@ -164,25 +195,36 @@ export class Jobs {
   /** The jobs interrupted by the last stop, told at `start`. */
   #interrupted: JobEntry[] = [];
   /** The callers waiting for a job's end (D209), by its id; in this process only. */
-  readonly #waits = new Map<
+  readonly #waiting = new Map<
     string,
     { resolve: (j: Ended) => void; reject: (e: Error) => void }[]
   >();
   #started = false;
   #stopped = false;
+  /** The owner's hold (D211), kept. */
+  #held: boolean;
+  /** The costs counted against the cap, the last 24 hours', kept. */
+  #spent: Spent[];
+  /** When the cap lets the queue go on: its timer. */
+  #timer: TimerHandle | undefined;
 
   constructor(o: JobsOptions) {
     this.#o = o;
-    this.#jobs = o.store.read<{ jobs: JobEntry[] }>(JOBS_DOC)?.jobs ?? [];
-    // A request out when the process stopped is not sent again (D207): it may have been billed.
+    const doc = o.store.read<JobsDoc>(JOBS_DOC);
+    this.#jobs = doc?.jobs ?? [];
+    this.#held = doc?.held === true;
+    this.#spent = doc?.spent ?? [];
+    // A request out when the process stopped is not sent again (D207): it may have been billed,
+    // so it counts against the cap, its cost unknown, from when it started (D211).
     for (const j of this.#jobs.filter((x) => x.state === 'running')) {
+      this.#spent.push({ t: j.since, usd: null });
       this.#end(j, { ok: false, error: INTERRUPTED }, null);
       this.#interrupted.push(j);
     }
     if (this.#interrupted.length > 0) this.#save();
   }
 
-  /** Running (every node started): the interrupted jobs told, the pending ones started as the policy lets them. */
+  /** Running (every node started): the interrupted jobs told, the pending ones started as the rules let them. */
   start(): void {
     this.#started = true;
     for (const j of this.#interrupted) {
@@ -199,9 +241,10 @@ export class Jobs {
    */
   stop(): void {
     this.#stopped = true;
-    const waits = [...this.#waits.values()].flat();
-    this.#waits.clear();
-    for (const w of waits) w.reject(new Error(RESTARTING));
+    this.#o.clock.clearTimeout(this.#timer);
+    const all = [...this.#waiting.values()].flat();
+    this.#waiting.clear();
+    for (const w of all) w.reject(new Error(RESTARTING));
   }
 
   /**
@@ -215,16 +258,53 @@ export class Jobs {
     if (ended(j)) return Promise.resolve(this.job(id) as Ended);
     if (this.#stopped) return Promise.reject(new Error(RESTARTING));
     return new Promise((resolve, reject) => {
-      this.#waits.set(id, [...(this.#waits.get(id) ?? []), { resolve, reject }]);
+      this.#waiting.set(id, [...(this.#waiting.get(id) ?? []), { resolve, reject }]);
     });
+  }
+
+  /**
+   * The owner's hold (D211), kept across a restart: held, nothing new starts and the running jobs
+   * finish; released, the queue goes on at once.
+   */
+  hold(held: boolean): FlowView {
+    this.#held = held;
+    this.#save();
+    this.#pump();
+    return this.flow();
+  }
+
+  /** The rules changed (a live config, D205): the queue looked at again. */
+  reconsider(): void {
+    this.#pump();
+  }
+
+  /** The flow rules as they stand: its `flow` read. */
+  flow(): FlowView {
+    const rules = this.#rules();
+    const w = windowOf(this.#spent, this.#o.clock.now());
+    const pending = this.#count('pending');
+    const why = pending === 0 ? undefined : this.#waits();
+    return {
+      held: rules.held,
+      parallel: rules.parallel,
+      running: this.#count('running'),
+      pending,
+      cap: rules.capUsd ?? null,
+      capText: rules.capUsd === undefined ? 'none' : dollars(rules.capUsd),
+      spent: w.usd,
+      spentText: w.unknown === 0 ? dollars(w.usd) : `${dollars(w.usd)} (${w.unknown} estimated)`,
+      unknown: w.unknown,
+      ...(why === undefined ? {} : { waits: why.why }),
+      ...(why?.next === undefined ? {} : { next: iso(why.next) }),
+    };
   }
 
   /** A job ended: its event, and its waits resolved. */
   #told(j: JobEntry): void {
     this.#o.ended(j);
-    const waits = this.#waits.get(j.id) ?? [];
-    this.#waits.delete(j.id);
-    for (const w of waits) w.resolve(this.job(j.id) as Ended);
+    const theirs = this.#waiting.get(j.id) ?? [];
+    this.#waiting.delete(j.id);
+    for (const w of theirs) w.resolve(this.job(j.id) as Ended);
   }
 
   /**
@@ -285,8 +365,12 @@ export class Jobs {
   queue(): Record<JobState, JobView[]> {
     const newest = (a: JobEntry, b: JobEntry): number => b.since - a.since;
     const of = (state: JobState): JobEntry[] => this.#jobs.filter((j) => j.state === state);
+    const why = this.#waits();
     return {
-      pending: this.#pending().map(viewOf),
+      pending: this.#pending().map((j) => ({
+        ...viewOf(j),
+        ...(why === undefined ? {} : { waits: why.why }),
+      })),
       running: of('running').sort(newest).map(viewOf),
       done: of('done').sort(newest).map(viewOf),
       failed: of('failed').sort(newest).map(viewOf),
@@ -300,13 +384,39 @@ export class Jobs {
       .sort((a, b) => b.priority - a.priority || a.submitted - b.submitted);
   }
 
-  /** Starts each pending job the policy lets start. */
+  #count(state: JobState): number {
+    return this.#jobs.filter((j) => j.state === state).length;
+  }
+
+  #rules(): Rules {
+    return { ...this.#o.rules(), held: this.#held };
+  }
+
+  /** Why no pending job may start now, or undefined (D211). */
+  #waits(): Waits | undefined {
+    return waits(this.#rules(), this.#spent, this.#count('running'), this.#o.clock.now());
+  }
+
+  /**
+   * Starts the pending jobs in their order while the rules let one start; the first that may not
+   * holds the rest. Held by the cap, it looks again when enough has left the window.
+   */
   #pump(): void {
-    if (this.#stopped) return;
-    const mayStart = this.#o.mayStart ?? startAtOnce;
+    if (this.#stopped || !this.#started) return;
+    this.#o.clock.clearTimeout(this.#timer);
+    this.#timer = undefined;
     for (const j of this.#pending()) {
-      const running = this.#jobs.filter((x) => x.state === 'running');
-      if (mayStart(j, running)) void this.#run(j);
+      const why = this.#waits();
+      if (why === undefined) {
+        void this.#run(j);
+        continue;
+      }
+      if (why.next !== undefined)
+        this.#timer = this.#o.clock.setTimeout(
+          () => this.#pump(),
+          Math.max(0, why.next - this.#o.clock.now())
+        );
+      return;
     }
   }
 
@@ -328,6 +438,8 @@ export class Jobs {
       ran = { result: { ok: false, error: e instanceof Error ? e.message : String(e) } };
     }
     if (this.#stopped) return;
+    // What it cost counts against the cap (D211); nothing when nothing was called.
+    if (ran.usd !== undefined) this.#spent.push({ t: this.#o.clock.now(), usd: ran.usd });
     this.#end(j, ran.result, ran.usd);
     this.#save();
     this.#told(j);
@@ -371,13 +483,21 @@ export class Jobs {
     this.#schemas.delete(j.id);
   }
 
-  /** Keeps the index, the oldest ended jobs beyond `ENDED_KEPT` forgotten with their documents. */
+  /**
+   * Keeps the index, the oldest ended jobs beyond `ENDED_KEPT` forgotten with their documents, the
+   * hold, and the costs still in the cap's window.
+   */
   #save(): void {
+    this.#spent = windowOf(this.#spent, this.#o.clock.now()).entries;
     const old = this.#jobs.filter(ended).sort((a, b) => a.since - b.since);
     for (const j of old.slice(0, Math.max(0, old.length - ENDED_KEPT))) {
       this.#jobs.splice(this.#jobs.indexOf(j), 1);
       this.#o.store.remove(docOf(j.id));
     }
-    this.#o.store.write(JOBS_DOC, { jobs: this.#jobs });
+    this.#o.store.write(JOBS_DOC, {
+      jobs: this.#jobs,
+      ...(this.#held ? { held: true } : {}),
+      ...(this.#spent.length === 0 ? {} : { spent: this.#spent }),
+    } satisfies JobsDoc);
   }
 }

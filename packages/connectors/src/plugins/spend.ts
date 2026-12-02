@@ -204,28 +204,32 @@ function windowSections(title: string, prefix: string) {
  */
 export const SPEND_VIEW: NonNullable<ManifestInput['view']> = {
   title: 'Spend',
-  sections: [
-    {
-      show: 'keyValue',
-      from: 'connector',
-      read: 'status',
-      label: 'Cost',
-      fields: [
-        { path: 'cost', label: 'Last 24 h' },
-        { path: 'week.cost', label: 'Last 7 days' },
-        { path: 'month.cost', label: 'Last 30 days' },
-      ],
-    },
-    {
-      show: 'tabs',
-      tabs: [
-        windowSections('Last 24 h', ''),
-        windowSections('Last 7 days', 'week.'),
-        windowSections('Last 30 days', 'month.'),
-      ],
-    },
-  ],
+  sections: [spendCost(), { show: 'tabs', tabs: spendTabs() }],
 };
+
+/** The spend's cost over the three windows, its view's first section. */
+export function spendCost() {
+  return {
+    show: 'keyValue' as const,
+    from: 'connector',
+    read: 'status',
+    label: 'Cost',
+    fields: [
+      { path: 'cost', label: 'Last 24 h' },
+      { path: 'week.cost', label: 'Last 7 days' },
+      { path: 'month.cost', label: 'Last 30 days' },
+    ],
+  };
+}
+
+/** The spend's tabs, a window each, for a view that has tabs of its own beside them (D211). */
+export function spendTabs() {
+  return [
+    windowSections('Last 24 h', ''),
+    windowSections('Last 7 days', 'week.'),
+    windowSections('Last 30 days', 'month.'),
+  ];
+}
 
 type Row = Omit<z.infer<(typeof spendStatus.shape.byNode)['element']>, 'node'>;
 

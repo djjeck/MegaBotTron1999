@@ -26,9 +26,11 @@
  * `priority`, a `for`) and answers a job id at once; the connector runs it, keeps it in
  * its store across a restart, and publishes its end (`anthropic.done`, `anthropic.failed`), whose
  * answer the `job` read gives, or `wait` (D209) resolves with, rejecting as the connector stops;
- * `jobs` reads its queue. `ask`, the call that held its caller for as long as the model took, was
- * removed once its callers had moved (D210): a module still bound to it is refused at load, told
- * what replaces it (its manifest's `interface.removed`).
+ * `jobs` reads its queue. When a job starts is its flow rules' (D211, `anthropic-flow.ts`): the
+ * owner's hold, a cost cap over a rolling 24 hours, a parallel limit, by priority; `flow` reads
+ * them, and its view shows the queue. `ask`, the call that held its caller for as long as the
+ * model took, was removed once its callers had moved (D210): a module still bound to it is refused
+ * at load, told what replaces it (its manifest's `interface.removed`).
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
@@ -36,13 +38,15 @@ import {
   type ActionCall,
   definePlugin,
   LoginNeeded,
+  type ManifestInput,
   type Media,
   mediaRefusal,
   mediaSchema,
   type Plugin,
 } from '@megabottron1999/core';
 import { z } from 'zod';
-import { JOB_STATES, Jobs, jobView, type MayStart, type RunResult } from './anthropic-jobs.ts';
+import { PARALLEL, PRIORITY } from './anthropic-flow.ts';
+import { flowView, JOB_STATES, Jobs, jobView, type RunResult } from './anthropic-jobs.ts';
 import { keyAtStart, KeyLogin } from './anthropic-login.ts';
 import { ServiceConnector } from './service.ts';
 import {
@@ -51,19 +55,94 @@ import {
   OWNER_CALLER,
   priceOf,
   type Prices,
-  SPEND_VIEW,
   SPEND_WIDGET,
+  spendCost,
   SpendLedger,
   spendStatus,
+  spendTabs,
 } from './spend.ts';
 
 export const ANTHROPIC = 'anthropic';
-/** Its spend's view (bot-os.md D177): what its page showed, at `/v/<path>/`. */
+/** Its view (bot-os.md D177, D211): its queue and what it spent, at `/v/<path>/`. */
 export const ANTHROPIC_VIEW = 'anthropic-view';
 
+/** A table of jobs in the view: the read `jobs`' list at `path`. */
+const jobsTable = (label: string, path: string, columns: string[]) => ({
+  show: 'table' as const,
+  from: 'connector',
+  read: 'jobs',
+  path,
+  label,
+  columns: columns.map((c) =>
+    c === 'submitted' || c === 'since' ? { path: c, format: 'datetime' as const } : c
+  ),
+  max: 20,
+  empty: 'None',
+});
+
 /**
- * The anthropic connector's spend as a view (D170, D177, D184): the last 24 hours, 7 days and 30
- * days by calling node and by model, of the connector node wired to its `connector` input.
+ * The anthropic connector's queue and spend as a view (D170, D177, D184, D211) of the connector
+ * node wired to its `connector` input: the flow rules as they stand (held, the cap, spent, why the
+ * queue waits), the hold and the rules to set, the jobs pending (in the order they start, with why
+ * they wait), running and ended; then what it spent over the last 24 hours, 7 days and 30 days, by
+ * calling node and by model.
+ */
+export const ANTHROPIC_VIEW_PAGE: NonNullable<ManifestInput['view']> = {
+  title: 'Claude API',
+  sections: [
+    {
+      show: 'keyValue',
+      from: 'connector',
+      read: 'flow',
+      label: 'Queue',
+      fields: [
+        { path: 'held', label: 'Held' },
+        { path: 'waits', label: 'Waits' },
+        { path: 'pending', label: 'Pending' },
+        { path: 'running', label: 'Running' },
+        { path: 'parallel', label: 'At most' },
+        { path: 'spentText', label: 'Spent in 24 h' },
+        { path: 'capText', label: 'Cap' },
+        { path: 'next', label: 'Next at', format: 'datetime' },
+      ],
+    },
+    // What it spent (D184), as its spend's view showed it.
+    spendCost(),
+    {
+      show: 'tabs',
+      tabs: [
+        {
+          title: 'Queue',
+          sections: [
+            {
+              show: 'form',
+              from: 'connector',
+              label: 'Hold',
+              action: 'hold',
+              current: { read: 'flow' },
+              submit: 'Set',
+            },
+            {
+              show: 'form',
+              from: 'connector',
+              label: 'Flow rules',
+              config: ['capUsd', 'parallel'],
+            },
+            jobsTable('Pending', 'pending', ['node', 'for', 'priority', 'submitted', 'waits']),
+            jobsTable('Running', 'running', ['node', 'for', 'priority', 'model', 'since']),
+            jobsTable('Done', 'done', ['node', 'for', 'model', 'usd', 'since']),
+            jobsTable('Failed', 'failed', ['node', 'for', 'error', 'usd', 'since']),
+          ],
+        },
+        ...spendTabs(),
+      ],
+    },
+  ],
+};
+
+/**
+ * The anthropic connector's queue and spend as a view (`ANTHROPIC_VIEW_PAGE`), of the connector node
+ * wired to its `connector` input.
  */
 export function anthropicViewPlugin(): Plugin {
   return definePlugin({
@@ -71,7 +150,7 @@ export function anthropicViewPlugin(): Plugin {
       id: ANTHROPIC_VIEW,
       kinds: ['view'],
       description:
-        'What a Claude API connector spent over the last 24 hours, 7 days and 30 days, by node and by model',
+        'A Claude API connector’s queue, its hold and its flow rules, and what it spent over the last 24 hours, 7 days and 30 days, by node and by model',
       inputs: {
         connector: {
           type: 'interface',
@@ -80,7 +159,7 @@ export function anthropicViewPlugin(): Plugin {
           help: 'The anthropic connector it shows',
         },
       },
-      view: SPEND_VIEW,
+      view: ANTHROPIC_VIEW_PAGE,
     },
     create: () => ({}),
   });
@@ -152,6 +231,19 @@ export const anthropicConfig = z.object({
     .default('5m')
     .describe(
       'How long the system prompt stays cached: 5m (the API’s default), or 1h for calls further apart (a dearer write)'
+    ),
+  parallel: z
+    .number()
+    .int()
+    .positive()
+    .default(PARALLEL)
+    .describe('How many jobs run at once, at most (D211)'),
+  capUsd: z
+    .number()
+    .positive()
+    .optional()
+    .describe(
+      'The most it may spend over a rolling 24 hours, in USD, the same for every caller; none: no cap (D211)'
     ),
   // No `prices`: the price table is the code's (`PRICES`, D117). A config saved when it had one
   // still loads: this schema, not a strict one, drops a key it does not know.
@@ -419,8 +511,6 @@ export interface AnthropicPluginOptions {
    * spends nothing; rejects with the API's reason for a key it refuses.
    */
   check?: (apiKey: string) => Promise<unknown>;
-  /** When a pending job may start (D207): at once by default; the flow rules' seam. */
-  mayStart?: MayStart;
 }
 
 /** What a module still bound to `actions.ask` is told at load (D210): what replaces it. */
@@ -460,6 +550,8 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       // Its key from its node's panel (D185).
       login: true,
       config: anthropicConfig,
+      // Read where they are used (D205, D211): a change holds at once, with no restart.
+      configLive: ['parallel', 'capUsd'],
       widget: SPEND_WIDGET,
       interface: {
         state: {
@@ -472,8 +564,12 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             input: z.object({ id: z.string() }),
             output: jobView.extend({ result: askOutput.optional() }).nullable(),
           },
+          flow: {
+            help: 'Its flow rules as they stand: held or not, the parallel limit, the cap and what the last 24 hours spent, why the queue waits and when the cap lets it go on',
+            output: flowView,
+          },
           jobs: {
-            help: 'Its queue: the jobs pending (in the order they start), running, and the latest done and failed',
+            help: 'Its queue: the jobs pending (in the order they start, with why they wait), running, and the latest done and failed',
             output: z.object({
               pending: z.array(jobView),
               running: z.array(jobView),
@@ -496,6 +592,11 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             help: 'Waits for a job’s end: the job as its read gives it once ended, its answer as result; rejects as the connector stops (restarting: wait again by its id)',
             input: z.object({ id: z.string() }),
             output: jobView.extend({ result: askOutput.optional() }),
+          },
+          hold: {
+            help: 'The owner holds the queue (nothing new starts, the running jobs finish) or lets it go on; kept across a restart',
+            input: z.object({ held: z.boolean().describe('Held') }),
+            output: flowView,
           },
         },
         // `ask` held its caller for as long as the model took; its callers moved to jobs (D210).
@@ -603,7 +704,11 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
           ctx.record(`${ANTHROPIC}.call`, { ...record });
           ledger.add(record);
         },
-        ...(o.mayStart === undefined ? {} : { mayStart: o.mayStart }),
+        // The configuration in force at each use (D205), so that a live change holds at once.
+        rules: () => {
+          const now = ctx.config as z.infer<typeof anthropicConfig>;
+          return { parallel: now.parallel, capUsd: now.capUsd };
+        },
       });
       const submit: Submit = (r, call) => {
         const { key, priority, for: whom, ...request } = r;
@@ -614,7 +719,12 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
           request: request as AskRequest,
           node: call?.node ?? OWNER_CALLER,
           ...(key === undefined ? {} : { key }),
-          ...(priority === undefined ? {} : { priority }),
+          // The owner's job from the panel goes before the nodes' but a person's waiting (D211).
+          ...(priority === undefined
+            ? call?.node === undefined
+              ? { priority: PRIORITY.owner }
+              : {}
+            : { priority }),
           ...(whom === undefined ? {} : { for: whom }),
         });
       };
@@ -630,16 +740,25 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             job: (input: { id: string }): JobAnswer | null =>
               jobs.job(input.id) as JobAnswer | null,
             jobs: () => jobs.queue(),
+            flow: () => jobs.flow(),
           },
           actions: {
             submit,
             wait: (input: { id: string }) => jobs.wait(input.id) as Promise<JobAnswer>,
+            // The owner's alone (D211): a node bound to it does not hold everyone's queue.
+            hold: (input: { held: boolean }, call?: ActionCall) => {
+              if (call?.node !== undefined)
+                throw new Error('only the owner holds the queue, from its node or a view');
+              return jobs.hold(input.held);
+            },
           },
         },
         cost: () => ({ spend: ledger.spend() }),
         // Once every node has started, so that its callers hear them: a job pending when the process
         // stopped runs now, and one that was running is told failed (D207).
         ready: () => jobs.start(),
+        // Its cap or its parallel limit changed (D205): the queue looked at again at once.
+        configChanged: () => jobs.reconsider(),
         stop: () => {
           jobs.stop();
           using.delete(ctx.id);

@@ -2908,7 +2908,8 @@ ctx.outbox('chat').send(chat, { photo: { data: png, mime: 'image/png' }, caption
 **Asking an LLM** (the `anthropic` connector, §5), through a connector, as a **job** (bot-os.md
 D207): a call to a model takes long, and one made twice is paid twice, so a plugin submits its
 request, goes on, and has the end when it comes; the connector, which pays, decides when each job
-runs. A plugin declares an interface input bound to it, and submits through it:
+runs (its flow rules, D211: the owner's hold, a cost cap, a parallel limit, priorities). A plugin
+declares an interface input bound to it, and submits through it:
 
 ```ts
 inputs: { llm: { type: 'interface', plugin: 'anthropic', members: ['actions.submit', 'actions.wait'] } },
@@ -3002,6 +3003,32 @@ ctx.bus.subscribe('anthropic', (e) => {
   fails `interrupted: …`, and its caller decides. The ends are told once every node has started. The
   event is a nudge and the read the truth: a caller down when its job ended reads its job again at
   its start (submitting its key again gives back the id).
+- **When a job starts** is the connector's (bot-os.md D211): its **flow rules**, each holding the
+  whole queue, so that the pending jobs start in their order, the **highest `priority` first, then
+  the oldest**, and the first that may not start holds the rest behind it:
+  - **the owner's hold**, the action `hold({ held })`, the owner's alone (a node calling it is
+    refused): nothing new starts, the running jobs finish; kept across a restart;
+  - **a cost cap**, `capUsd` in its config, dollars over a rolling 24 hours, **off unless set**, the
+    same for every caller (no exemption, no reserve, no cap per caller: separate budgets are two
+    nodes). A job starts while what the last 24 hours spent, with an estimate reserved for each job
+    running, is under the cap; reached, the queue waits until enough has left the window, and starts
+    on its own then, in its order. A cost not known (a model of no price, a job `interrupted` while
+    its request was out, counted from when it started) counts as the estimate: the mean of the known
+    costs in the window (nothing when none is known). A job may take the spend over the cap: the cap
+    stops the next one, not a call under way;
+  - **a parallel limit**, `parallel` in its config (4 by default): at most so many running at once.
+
+  `capUsd` and `parallel` are live (`configLive`, D205): read where they are used, a change from the
+  editor or a view holds at once, with no restart. **Priorities**, by convention (`PRIORITY` in
+  `anthropic-flow.ts`): `300` a command a person waits for in the chat (`interactive`), `200` the
+  owner's own job (the panel's `submit` without a priority), `100` work done on someone's demand,
+  `0` background work, a job's default. **`flow`** reads the rules as they stand:
+  `{ held, parallel, running, pending, cap, capText, spent, spentText, unknown, waits?, next? }`
+  (`spent` the last 24 hours' USD, an unknown cost at the estimate; `waits` why the queue waits:
+  `held by the owner`, `cap reached ($0.42 of $0.40 spent in 24 h): next at 14:05 UTC`,
+  `parallel limit: 4 of 4 running`; `next`, when the cap lets the next start, ISO), and each pending
+  job in `jobs` carries its `waits`.
+
 - **`wait({ id })`** (bot-os.md D209), an action: a promise of the job's end, resolved with what
   `job` reads once it ended (the job, its answer as `result`), at once for one ended already; it
   rejects for a job not kept, and **as the connector stops**, at once, with
@@ -3331,7 +3358,7 @@ its bytes is for later.
 | `attention`      | actor        | `@megabottron1999/turns`      | A simulated person: when they sit down to play and how fast they act, one node per person, for the players bound to it                                                     |
 | `player`         | actor        | `@megabottron1999/turns`      | One game bot's commands, each when ready, in its person's sittings, run as one node per bot                                                                                |
 | `player-view`    | view         | `@megabottron1999/turns`      | A player's plays at `/v/<path>/`: its chat and commands, its last and next play, of the player on its input (D177)                                                         |
-| `anthropic-view` | view         | `@megabottron1999/connectors` | A Claude API connector's spend at `/v/<path>/`: its last 24 hours, 7 days and 30 days, by calling node and by model (D177, D184)                                           |
+| `anthropic-view` | view         | `@megabottron1999/connectors` | A Claude API connector's queue and spend at `/v/<path>/`: its hold, flow rules and jobs, its last 24 hours, 7 days and 30 days (D177, D184, D211)                          |
 | `attention-view` | view         | `@megabottron1999/turns`      | A person's sittings at `/v/<path>/`: their mode, players, and last and next sitting, of the attention on its input (D177)                                                  |
 | `reactor`        | actor        | `@megabottron1999/turns`      | One reaction (§4.15) from its config: a command sent when an event is heard or a message matches                                                                           |
 | `script`         | actor, state | `@megabottron1999/turns`      | TypeScript typed in the editor, on the ports its config declares, in a worker thread of its own                                                                            |
@@ -3448,14 +3475,16 @@ its bytes is for later.
   `{ ok: false, error: 'it needs an API key: log in from its node' }` with no call; a node whose
   saved key was deleted says so. Its configuration holds the defaults of a job's request (§4.13):
   `model` (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset: the model's own) and
-  `cacheTtl`. It offers its jobs through its interface, for the plugins an edge binds to it
-  (`submit`, `wait` for a job's end (D209), its reads `job` and `jobs`, its events output telling
-  `anthropic.done` and `anthropic.failed`, kept in its store across a restart, §4.13, bot-os.md
-  D207). A system prompt is sent with a cache breakpoint, so calls that share one pay for it once;
-  `cacheTtl` says how long it stays cached: `5m` (the API's default) or `1h`, for calls more than
-  five minutes apart (writing it costs more, reading it the same), and a request may ask its own.
-  **A model connector** (`model: true`, §4.5, bot-os.md D117): it logs each call, whoever asked, as
-  an `anthropic.call` record,
+  `cacheTtl`; and its flow rules (D211), `parallel` (4) and `capUsd` (unset: no cap), both live
+  (D205), beside the owner's hold (`hold`, kept in its store). It offers its jobs through its
+  interface, for the plugins an edge binds to it (`submit`, `hold`, its read `flow`, `wait` for a
+  job's end (D209), its reads `job` and `jobs`, its events output telling `anthropic.done` and
+  `anthropic.failed`, kept in its store across a restart, §4.13, bot-os.md D207). A system prompt is
+  sent with a cache breakpoint, so calls that share one pay for it once; `cacheTtl` says how long it
+  stays cached: `5m` (the API's default) or `1h`, for calls more than five minutes apart (writing it
+  costs more, reading it the same), and a request may ask its own. **A model connector**
+  (`model: true`, §4.5, bot-os.md D117): it logs each call, whoever asked, as an `anthropic.call`
+  record,
   `{ node, model, ok, error?, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens, usd, images?, imageBytes? }`
   (`node` the calling node, `(owner)` for the panel; `images` and `imageBytes`, the count and the
   bytes of the images it showed, D152; never the prompt, the images or the answer), its cost from
@@ -3480,9 +3509,12 @@ its bytes is for later.
   24), and the same of the last 7 days in `week` and of the last 30 in `month` (the days that
   overlap them); its widget shows `Last 24 h: $0.42` on its card, `7 days $2.10 · 30 days $8.75`
   under it, its panel's Status breaks them down by calling node, a view of its own
-  (`anthropic-view`, **Spend**, its input `connector` bound to it; its page until 0.1.80, D177) has
-  the three costs, then a tab for each window with its totals, a table by node and one by model, and
-  its `Instance.cost` gives the costs the last 24 hours' `spend` (§4.11).
+  (`anthropic-view`, **Claude API**, its input `connector` bound to it; its page until 0.1.80, D177)
+  has its queue (D211: held or not, why it waits, pending, running, the parallel limit, spent in 24
+  h, the cap, when the next may start), the three costs, then a tab **Queue** (the hold to set, the
+  flow rules `capUsd` and `parallel` to edit, the jobs pending in the order they start with why they
+  wait, running, done and failed) and a tab for each window with its totals, a table by node and one
+  by model, and its `Instance.cost` gives the costs the last 24 hours' `spend` (§4.11).
 - **`turnParserPlugin`** (`packages/turns/src/turn-parser.ts`): one parser plugin per game bot, each
   made from its bot's grammar (`read`), which knows the game. **It turns its bot's messages into
   events, and nothing else** (bot-os.md D141): when a command may be played again is a state's

@@ -1,4 +1,12 @@
-import { Core, definePlugin, sharedStoreId, Stores, VirtualClock } from '@megabottron1999/core';
+import {
+  Core,
+  definePlugin,
+  GraphFile,
+  graphFileControls,
+  sharedStoreId,
+  Stores,
+  VirtualClock,
+} from '@megabottron1999/core';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,8 +23,10 @@ import {
   type Submit,
   type Wait,
 } from './anthropic.ts';
+import { PRIORITY } from './anthropic-flow.ts';
 import {
   ENDED_KEPT,
+  type FlowView,
   INTERRUPTED,
   type JobEntry,
   Jobs,
@@ -94,6 +104,7 @@ function writerPlugin(heard: Heard[]) {
   let submit: Submit | undefined;
   let read: ((input: { id: string }) => JobAnswer | null) | undefined;
   let wait: Wait | undefined;
+  let hold: ((i: { held: boolean }) => unknown) | undefined;
   const plugin = definePlugin({
     manifest: {
       id: 'writer',
@@ -103,7 +114,7 @@ function writerPlugin(heard: Heard[]) {
         llm: {
           type: 'interface',
           plugin: 'anthropic',
-          members: ['actions.submit', 'actions.wait', 'state.job'],
+          members: ['actions.submit', 'actions.wait', 'actions.hold', 'state.job'],
         },
         'llm-events': { type: 'events', namespace: 'anthropic' },
       },
@@ -111,12 +122,13 @@ function writerPlugin(heard: Heard[]) {
     create: (ctx) => ({
       start() {
         const llm = ctx.use<{
-          actions: { submit: Submit; wait: Wait };
+          actions: { submit: Submit; wait: Wait; hold: (i: { held: boolean }) => unknown };
           state: { job: (input: { id: string }) => JobAnswer | null };
         }>('llm');
         submit = llm.actions.submit;
         read = llm.state.job;
         wait = llm.actions.wait;
+        hold = llm.actions.hold;
         ctx.bus.subscribe('anthropic', (e) => {
           heard.push(e as unknown as Heard);
         });
@@ -128,6 +140,7 @@ function writerPlugin(heard: Heard[]) {
     submit: (...a: Parameters<Submit>) => (submit as Submit)(...a),
     job: (id: string) => (read as (input: { id: string }) => JobAnswer | null)({ id }),
     wait: (id: string) => (wait as Wait)({ id }),
+    holdAsNode: (held: boolean) => (hold as (i: { held: boolean }) => unknown)({ held }),
   };
 }
 
@@ -135,12 +148,15 @@ async function started(
   dir: string,
   options: AnthropicPluginOptions,
   heard: Heard[],
-  records: Record<string, unknown>[] = []
+  records: Record<string, unknown>[] = [],
+  config: Record<string, unknown> = {},
+  clock = new VirtualClock()
 ): Promise<{ core: Core; writer: ReturnType<typeof writerPlugin> }> {
   const writer = writerPlugin(heard);
   const core = new Core({
-    clock: new VirtualClock(),
+    clock,
     dataDir: dir,
+    config: { anthropic: config },
     record: (r) => {
       if (r.type === 'anthropic.call') records.push(r as unknown as Record<string, unknown>);
     },
@@ -151,6 +167,15 @@ async function started(
 }
 
 const Count = z.object({ n: z.number() });
+
+/** A model's answer to a held call. */
+const REPLY = {
+  model: 'claude-opus-5-5',
+  stop_reason: 'end_turn',
+  content: [{ type: 'text', text: 'ok' }],
+  parsed_output: null,
+  usage: { input_tokens: 1, output_tokens: 1 },
+};
 
 describe('the anthropic connector’s jobs (D207)', () => {
   it('answers an id at once, runs the job, tells its end, and its read gives the answer', async () => {
@@ -283,12 +308,13 @@ describe('the anthropic connector’s jobs (D207)', () => {
     const held: Pending[] = [];
     const requests: Record<string, unknown>[] = [];
     const heard: Heard[] = [];
-    // The first run holds every call, and starts one job only: the other stays pending.
-    let starts = 0;
+    // The first run holds every call, and runs one job at once: the other stays pending.
     const first = await started(
       dir,
-      { client: () => fakeClient({ hold: held }, requests), mayStart: () => starts++ === 0 },
-      heard
+      { client: () => fakeClient({ hold: held }, requests) },
+      heard,
+      [],
+      { parallel: 1 }
     );
     const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
     const out = first.writer.submit({ prompt: 'first', key: 'one' });
@@ -410,27 +436,178 @@ describe('the anthropic connector’s jobs (D207)', () => {
     await second.core.stop();
   });
 
-  it('reads its queue: pending by priority then age, the rest newest first', async () => {
-    const heard: Heard[] = [];
+  it('starts the highest priority first, then the oldest, within its parallel limit (D211)', async () => {
+    const held: Pending[] = [];
+    const requests: Record<string, unknown>[] = [];
     const { core, writer } = await started(
       keyedDir(),
-      { client: () => fakeClient(), mayStart: (j) => j.priority < 0 },
-      heard
+      { client: () => fakeClient({ hold: held }, requests) },
+      [],
+      [],
+      { parallel: 2 }
     );
-    const low = writer.submit({ prompt: 'a' });
-    const high = writer.submit({ prompt: 'b', priority: 5 });
-    const later = writer.submit({ prompt: 'c' });
-    const runs = writer.submit({ prompt: 'd', priority: -1 });
+    const queue = () =>
+      (core.controls.read('anthropic', 'jobs') as { value: Record<string, JobView[]> }).value;
+    // Held by the owner first, so that all four wait together.
+    expect(await core.controls.act('anthropic', 'hold', { held: true })).toMatchObject({
+      output: { held: true },
+    });
+    const low = writer.submit({ prompt: 'low' });
+    const high = writer.submit({ prompt: 'high', priority: PRIORITY.interactive });
+    const later = writer.submit({ prompt: 'later' });
+    const mid = writer.submit({ prompt: 'mid', priority: PRIORITY.demand });
     await settle();
-    const queue = (core.controls.read('anthropic', 'jobs') as { value: Record<string, JobView[]> })
-      .value;
-    expect(queue['pending']?.map((j) => j.id)).toEqual([high.id, low.id, later.id]);
-    expect(queue['running']).toEqual([]);
-    expect(queue['done']?.map((j) => j.id)).toEqual([runs.id]);
-    expect(queue['failed']).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(queue()['pending']?.map((j) => [j.id, j.waits])).toEqual([
+      [high.id, 'held by the owner'],
+      [mid.id, 'held by the owner'],
+      [low.id, 'held by the owner'],
+      [later.id, 'held by the owner'],
+    ]);
+    // Let go: two run, the highest first; the rest wait for the parallel limit.
+    await core.controls.act('anthropic', 'hold', { held: false });
+    await settle();
+    expect(requests.map((r) => (r['messages'] as { content: string }[])[0]?.content)).toEqual([
+      'high',
+      'mid',
+    ]);
+    expect(queue()['pending']?.map((j) => [j.id, j.waits])).toEqual([
+      [low.id, 'parallel limit: 2 of 2 running'],
+      [later.id, 'parallel limit: 2 of 2 running'],
+    ]);
+    expect((core.controls.read('anthropic', 'flow') as { value: FlowView }).value).toMatchObject({
+      held: false,
+      parallel: 2,
+      running: 2,
+      pending: 2,
+      cap: null,
+      waits: 'parallel limit: 2 of 2 running',
+    });
+    // One ends: the oldest of the rest starts.
+    held[0]?.resolve(REPLY);
+    await settle();
+    expect(requests).toHaveLength(3);
+    expect((requests[2]?.['messages'] as { content: string }[])[0]?.content).toBe('low');
+    const running = queue()['running'] ?? [];
+    expect(running.map((j) => j.id).sort()).toEqual([mid.id, low.id].sort());
+    expect(queue()['done']?.map((j) => j.id)).toEqual([high.id]);
+    expect(queue()['failed']).toEqual([]);
     expect(
-      (core.controls.read('anthropic', 'job', { id: low.id }) as { value: JobView }).value
+      (core.controls.read('anthropic', 'job', { id: later.id }) as { value: JobView }).value
     ).toMatchObject({ state: 'pending', priority: 0 });
+    await core.stop();
+  });
+
+  it('keeps the owner’s hold across a restart, and lets only the owner hold it (D211)', async () => {
+    const dir = keyedDir();
+    const requests: Record<string, unknown>[] = [];
+    const first = await started(dir, { client: () => fakeClient({}, requests) }, []);
+    await first.core.controls.act('anthropic', 'hold', { held: true });
+    const job = first.writer.submit({ prompt: 'later', key: 'later' });
+    await settle();
+    expect(requests).toEqual([]);
+    await first.core.stop();
+    const second = await started(dir, { client: () => fakeClient({}, requests) }, []);
+    await settle();
+    // Still held after the restart: the job pending, not sent.
+    expect(requests).toEqual([]);
+    expect(
+      (second.core.controls.read('anthropic', 'flow') as { value: FlowView }).value
+    ).toMatchObject({ held: true, pending: 1, waits: 'held by the owner' });
+    // A node bound to it may not hold everyone's queue.
+    expect(() => second.writer.holdAsNode(false)).toThrow(/only the owner holds the queue/u);
+    await second.core.controls.act('anthropic', 'hold', { held: false });
+    await settle();
+    expect(requests).toHaveLength(1);
+    expect(second.writer.job(job.id)?.state).toBe('done');
+    await second.core.stop();
+  });
+
+  it('waits once its cost cap is reached, until the rolling 24 hours let it go on (D211)', async () => {
+    // 10 input and 5 output tokens at Claude Opus 5.5's prices: $0.00014 a job.
+    const cost = (10 * 4 + 5 * 20) / 1_000_000;
+    const clock = new VirtualClock(Date.UTC(2026, 11, 1, 12, 0));
+    const requests: Record<string, unknown>[] = [];
+    const { core, writer } = await started(
+      keyedDir(),
+      { client: () => fakeClient({}, requests) },
+      [],
+      [],
+      { parallel: 1, capUsd: 0.0002 },
+      clock
+    );
+    const flow = () => (core.controls.read('anthropic', 'flow') as { value: FlowView }).value;
+    const a = writer.submit({ prompt: 'a' });
+    await settle();
+    clock.advance(60_000);
+    const b = writer.submit({ prompt: 'b' });
+    await settle();
+    clock.advance(60_000);
+    const c = writer.submit({ prompt: 'c', priority: PRIORITY.interactive });
+    await settle();
+    // Two ran, under the cap each time; the third waits, interactive or not, until the first
+    // job's cost leaves the window, 24 hours after it.
+    expect(requests).toHaveLength(2);
+    expect(writer.job(a.id)?.state).toBe('done');
+    expect(writer.job(b.id)?.state).toBe('done');
+    expect(flow()).toMatchObject({
+      cap: 0.0002,
+      capText: '$0.0002',
+      pending: 1,
+      waits: 'cap reached ($0.0003 of $0.0002 spent in 24 h): next at 12:00 UTC',
+      next: '2026-12-02T12:00:00.000Z',
+    });
+    expect(flow().spent).toBeCloseTo(2 * cost);
+    clock.advance(24 * 3_600_000 - 120_001);
+    await settle();
+    expect(requests).toHaveLength(2);
+    clock.advance(1);
+    await settle();
+    expect(requests).toHaveLength(3);
+    expect(writer.job(c.id)?.state).toBe('done');
+    expect(flow()).not.toHaveProperty('waits');
+    await core.stop();
+  });
+
+  it('takes its cap and parallel limit live, with no restart (D205, D211)', async () => {
+    const dir = keyedDir();
+    const held: Pending[] = [];
+    const requests: Record<string, unknown>[] = [];
+    const clock = new VirtualClock();
+    const graph = (config: Record<string, unknown>) => ({
+      version: 2 as const,
+      nodes: [
+        { id: 'anthropic', plugin: 'anthropic', config },
+        { id: 'writer', plugin: 'writer' },
+      ],
+      edges: [
+        { from: 'anthropic.interface', to: 'writer.llm' },
+        { from: 'anthropic.events', to: 'writer.llm-events' },
+      ],
+    });
+    const file = new GraphFile(dir, () => clock.now());
+    fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify(graph({ parallel: 1 })));
+    const writer = writerPlugin([]);
+    const core = new Core({ clock, dataDir: dir, graphFile: file });
+    core.register(
+      anthropicPlugin({ client: () => fakeClient({ hold: held }, requests) }),
+      writer.plugin
+    );
+    await core.start();
+    writer.submit({ prompt: 'a' });
+    writer.submit({ prompt: 'b' });
+    writer.submit({ prompt: 'c' });
+    await settle();
+    expect(requests).toHaveLength(1);
+    const controls = graphFileControls(file, core);
+    expect(controls.save(graph({ parallel: 3 }))).toMatchObject({ saved: true, restart: false });
+    await settle();
+    expect(requests).toHaveLength(3);
+    expect(controls.save(graph({ parallel: 3, capUsd: 1 }))).toMatchObject({ restart: false });
+    expect((core.controls.read('anthropic', 'flow') as { value: FlowView }).value).toMatchObject({
+      cap: 1,
+      parallel: 3,
+    });
     await core.stop();
   });
 });
@@ -451,6 +628,7 @@ describe('Jobs, on their own', () => {
       run: () => Promise.resolve({ result: { ok: true, model: 'm2' }, usd: 0 }),
       ended: (j) => ended.push(j),
       interrupted: () => {},
+      rules: () => ({ parallel: 1000 }),
     });
     jobs.start();
     const first = jobs.submit({ request: { prompt: 'x' }, node: 'n' });
@@ -487,6 +665,7 @@ describe('Jobs, on their own', () => {
       run: () => Promise.reject(new Error('boom')),
       ended: (j) => ended.push({ ...j }),
       interrupted: () => {},
+      rules: () => ({ parallel: 1000 }),
     });
     jobs.start();
     const thrown = jobs.submit({ request: { prompt: 'x' }, node: 'n' });
@@ -500,6 +679,7 @@ describe('Jobs, on their own', () => {
       run: () => Promise.reject('odd'),
       ended: (j) => odd.push({ ...j }),
       interrupted: () => {},
+      rules: () => ({ parallel: 1000 }),
     });
     other.start();
     other.submit({ request: { prompt: 'x' }, node: 'n' });
@@ -525,6 +705,7 @@ describe('Jobs, on their own', () => {
         }),
       ended: (j) => ended.push(j),
       interrupted: () => {},
+      rules: () => ({ parallel: 1000 }),
     });
     jobs.start();
     const j = jobs.submit({ request: { prompt: 'x' }, node: 'n' });

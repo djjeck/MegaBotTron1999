@@ -492,7 +492,7 @@ describe('the anthropic plugin', () => {
 
   it('offers no ask: a module still bound to it is refused at load, told what replaces it (D210)', async () => {
     const m = parseManifest(anthropicPlugin().manifest);
-    expect(Object.keys(m.interface.actions ?? {})).toEqual(['submit', 'wait']);
+    expect(Object.keys(m.interface.actions ?? {})).toEqual(['submit', 'wait', 'hold']);
     const old = definePlugin({
       manifest: {
         id: 'old-asker',
@@ -596,21 +596,44 @@ describe('its login from its node (D185)', () => {
   });
 });
 
-describe('its spend’s view (D177)', () => {
-  it('shows what its page did, each leaf read from the connector bound to its input', () => {
+describe('its view: its queue and its spend (D177, D211)', () => {
+  it('shows each leaf read from the connector bound to its input, and the graph’s check takes it', async () => {
     const m = parseManifest(anthropicPlugin().manifest);
     expect(m.page).toBeUndefined();
     const v = parseManifest(anthropicViewPlugin().manifest);
     expect(v.inputs['connector']).toMatchObject({ type: 'interface', plugin: 'anthropic' });
     const leaves = viewLeaves(v.view ?? { sections: [] });
-    // The costs of the three windows, then a tab for each, its totals, by node and by model (D184).
+    // The queue's rules and the cost, then a tab for the queue (its hold, its rules, its jobs) and
+    // one for each window, its totals, by node and by model (D184).
     expect(leaves.map((l) => l.leaf.show)).toEqual([
       'keyValue',
+      'keyValue',
+      ...['form', 'form', 'table', 'table', 'table', 'table'],
       ...['keyValue', 'table', 'table'],
       ...['keyValue', 'table', 'table'],
       ...['keyValue', 'table', 'table'],
     ]);
-    for (const { leaf } of leaves)
+    for (const { leaf } of leaves.filter((l) => l.leaf.show !== 'form'))
       expect(widgetIssues(leaf as never, m.interface.state ?? {})).toEqual([]);
+    // Bound in a graph: its forms' action and config paths are the connector's, and live (D205).
+    const core = new Core({
+      clock: new VirtualClock(),
+      dataDir: keyedDir(),
+      graph: {
+        version: 2,
+        nodes: [
+          { id: 'anthropic', plugin: 'anthropic' },
+          { id: 'llm-view', plugin: 'anthropic-view' },
+        ],
+        edges: [{ from: 'anthropic.interface', to: 'llm-view.connector' }],
+      },
+    });
+    core.register(
+      anthropicPlugin({ client: () => fakeClient({ text: 'hi' }) }),
+      anthropicViewPlugin()
+    );
+    await core.start();
+    expect(core.state('llm-view')?.state).toBe('running');
+    await core.stop();
   });
 });
