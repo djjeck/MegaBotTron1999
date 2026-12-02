@@ -2293,6 +2293,21 @@ fieldset.schema .field {
   margin: 0.3rem 0;
 }
 
+/* A config key that applies with no restart (D217): a pill in the accent, its word saying it. */
+.live-key {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
 fieldset.schema textarea {
   font: inherit;
   font-size: 0.8rem;

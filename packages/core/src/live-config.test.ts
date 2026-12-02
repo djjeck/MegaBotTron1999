@@ -365,13 +365,13 @@ describe('a live save (D205)', () => {
     // A live path alone: in force at once, the context reading it, the plugin told.
     expect(
       controls.save(graph({ ...HATS, ads: { hats: { weight: 4, perDay: 2 } } }))
-    ).toMatchObject({ saved: true, restart: false });
+    ).toMatchObject({ saved: true, restart: false, live: { drops: ['config.ads.hats.weight'] } });
     expect(config().ads['hats']?.weight).toBe(4);
     expect(told).toEqual([['ads.hats.weight']]);
-    // A path not live: a restart, the running config as it was.
-    expect(
-      controls.save(graph({ ...HATS, ads: { hats: { weight: 4, perDay: 9 } } }))
-    ).toMatchObject({ restart: true });
+    // A path not live: a restart, the running config as it was, nothing in force.
+    const notLive = controls.save(graph({ ...HATS, ads: { hats: { weight: 4, perDay: 9 } } }));
+    expect(notLive).toMatchObject({ restart: true });
+    expect(notLive).not.toHaveProperty('live');
     expect(config().ads['hats']?.perDay).toBe(2);
     // Both: the live one in force already, a restart for the other.
     expect(
@@ -390,7 +390,7 @@ describe('a live save (D205)', () => {
     const { core } = await instance(HATS, SECTIONS);
     const running = core.graph();
     // A save the check would refuse never reaches it; the core holds to its schema all the same.
-    core.applyLive({
+    const applied = core.applyLive({
       version: 2,
       nodes: [
         { id: 'drops', plugin: 'drops', config: { ads: { hats: { weight: -1 } } } },
@@ -399,6 +399,16 @@ describe('a live save (D205)', () => {
       edges: [],
     });
     expect(core.graph()).toEqual(running);
+    expect(applied).toEqual({});
+    // A node's file space and level, in force too, say so (D217).
+    expect(
+      core.applyLive({
+        ...(running as NonNullable<typeof running>),
+        nodes: (running?.nodes ?? []).map((n) =>
+          n.id === 'drops' ? { ...n, filesMaxMb: 3 } : { ...n, logLevel: 'debug' as const }
+        ),
+      })
+    ).toEqual({ drops: ['filesMaxMb'], page: ['logLevel'] });
     await core.stop();
   });
 });
@@ -440,7 +450,16 @@ describe('a view’s write (D205)', () => {
         { path: ['pauseOnGameHealth'], value: true },
       ],
     });
-    expect([status, out]).toEqual([200, { saved: true, restart: false, warnings: [] }]);
+    expect([status, out]).toEqual([
+      200,
+      {
+        saved: true,
+        restart: false,
+        // What it put in force, said (D217).
+        live: { drops: ['config.pauseOnGameHealth', 'config.ads.boots.weight'] },
+        warnings: [],
+      },
+    ]);
     expect((ctxOf?.config as { ads: object }).ads).toEqual({
       hats: { state: 'auto', weight: 1, perDay: 2, notes: [] },
       boots: { state: 'auto', weight: 2, perDay: 3, notes: [] },

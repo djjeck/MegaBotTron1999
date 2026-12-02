@@ -1125,8 +1125,10 @@ key not set, a gated input off), and what the drop leaves unbound (a required in
   for such a node), which the editor draws rather than resolving them again (#6).
 - `PUT /graph/file`, a graph as the body: checked, then saved as the core holds it (each edge's ends
   and type written out), and kept as a version of the history; `saved` (false when nothing changed),
-  `restart` (whether it differs from what runs) and its `warnings` (saved all the same). A graph
-  refused is not saved: 400, with its `problems`.
+  `restart` (whether it differs from what runs), `live` (what it put in force with no restart, by
+  node: `{ "drops": ["config.ads.hats.weight", "filesMaxMb"] }`, each `filesMaxMb`, `logLevel` or
+  `config.<path>`, bot-os.md D217; none when nothing) and its `warnings` (saved all the same). A
+  graph refused is not saved: 400, with its `problems`.
 - `GET /plugins/<id>/config`: the config a node runs with, `{ config }`, its sensitive values shown
   as set (404 for no node); `POST /plugins/<id>/config`,
   `{ "view": "<view node>", "set": [{ "path": ["ads", "guru", "weight"], "value": 3 }] }`: a view's
@@ -1136,7 +1138,8 @@ key not set, a gated input off), and what the drop leaves unbound (a required in
   node; 404 for a node not in the saved graph, 409 with no saved graph, 400 for a body that is no
   such edit or a value the plugin's schema refuses (with its `problems`). Otherwise saved as
   `PUT /graph/file` saves (the same check, the history, the audit of D75), and put in force at once:
-  `{ saved, restart, warnings }`, `restart` true only for other changes the file holds unapplied.
+  `{ saved, restart, live?, warnings }`, `restart` true only for other changes the file holds
+  unapplied.
 - `GET /graph/layout`: the graph editor's layout (bot-os.md D196), `<data>/graph-layout.json`:
   `{ "version": 1, "views": { "map": { "chat": 0, "::deck:Quest": 2 }, "subgraph:Quest": { … } } }`,
   the column each drawn id (a card, a connector's `<id>::out` card, a subgraph's `::deck:<group>`)
@@ -2800,18 +2803,19 @@ file holds one node. Each edge has a rhombus at its midpoint in its port type's 
 Its review shows the diff and two actions: Apply, `PUT /graph/file`, then
 `POST /plugins/<id>/clear-stop` for each stop cleared, then `POST /restart` (none if the core
 refuses the graph, which the review says, nor if the saved graph is what runs already and no stop
-was cleared), and Revert, the draft back to the saved graph; a banner offers Apply (`POST /restart`)
-when the saved file differs from what runs (`differs`). After a restart the page waits on
-`GET /session` for the new process (another `boot` id), and comes back to the page, still logged in.
-One or several running nodes selected can be killed, each by `POST /plugins/<id>/kill`: stopped,
-until their stops are cleared. Its **Text** tab shows the draft printed (the check's `text`),
-read-only, with a copy button (`#/graph-text` opens it), and its **Costs** tab the nodes by cost.
-The rollback is not the editor's: it is the **History** page's (`#/admin`, once Admin;
-`#/graph-history` leads there too), the one thing that page keeps, having no node (bot-os.md D111),
-which lists the versions newest first (time, summary, start, the last that ran marked "last good"),
-shows one opened in two tabs, **Changes** (the review's diff from the saved graph to it) and **As
-text** (the line diff), and rolls back to it after a confirmation repeating the diff, then restarts
-as Apply does.
+was cleared: then it says what was put in force live, from `live`,
+`Saved and in force with no restart, live: drops (config.ads.hats.weight)`), and Revert, the draft
+back to the saved graph; a banner offers Apply (`POST /restart`) when the saved file differs from
+what runs (`differs`). After a restart the page waits on `GET /session` for the new process (another
+`boot` id), and comes back to the page, still logged in. One or several running nodes selected can
+be killed, each by `POST /plugins/<id>/kill`: stopped, until their stops are cleared. Its **Text**
+tab shows the draft printed (the check's `text`), read-only, with a copy button (`#/graph-text`
+opens it), and its **Costs** tab the nodes by cost. The rollback is not the editor's: it is the
+**History** page's (`#/admin`, once Admin; `#/graph-history` leads there too), the one thing that
+page keeps, having no node (bot-os.md D111), which lists the versions newest first (time, summary,
+start, the last that ran marked "last good"), shows one opened in two tabs, **Changes** (the
+review's diff from the saved graph to it) and **As text** (the line diff), and rolls back to it
+after a confirmation repeating the diff, then restarts as Apply does.
 
 **A script node** (bot-os.md D76, D78, §5) has its ports in a form in its panel (its events inputs,
 their namespace picked in a list of those offered or typed, a new one with none until picked, its

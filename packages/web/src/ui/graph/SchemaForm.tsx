@@ -27,6 +27,8 @@ import type { JsonSchema } from '#src/ui/api.ts';
 import { plain } from './defaults.ts';
 import type { Scalar } from './ListFields.tsx';
 import { ListField, listItems, RecordField, recordValues } from './ListFields.tsx';
+import type { LiveMark } from './live-keys.ts';
+import { liveMark, liveUnder } from './live-keys.ts';
 import { deref, MediaField, mediaLimits } from './MediaField.tsx';
 import { OptionsField, optionsSource } from './OptionsField.tsx';
 
@@ -277,6 +279,27 @@ function ObjectListField(props: {
   );
 }
 
+/**
+ * A field's mark when its key applies with no restart (D217): `live`, the whole of it; `partly
+ * live`, some key under it, named in its title.
+ */
+function LiveTag(props: { mark: LiveMark; under: readonly string[] | undefined }) {
+  if (props.mark === undefined) return null;
+  const all = props.mark === 'all';
+  return (
+    <span
+      className="live-key"
+      title={
+        all
+          ? 'Applies with no restart: Apply puts a change in force at once'
+          : `Partly applies with no restart: ${(props.under ?? []).join(', ')}`
+      }
+    >
+      {all ? 'live' : 'partly live'}
+    </span>
+  );
+}
+
 /** The address of a kept media's picture (a record's, D155), for its preview. */
 export type MediaSrc = (value: unknown) => string | undefined;
 
@@ -290,8 +313,12 @@ function Field(props: {
   mediaSrc: MediaSrc | undefined;
   root: JsonSchema | undefined;
   node: string | undefined;
+  /** The live config paths relative to its form (D205, D217): marked, and passed to its own form. */
+  live?: readonly string[] | undefined;
 }) {
   const { name, set, editing, root, node } = props;
+  const mark = props.live === undefined ? undefined : liveMark(props.live, name);
+  const under = props.live === undefined ? undefined : liveUnder(props.live, name);
   // Its schema as drawn: behind a `$ref` into the root's definitions, a null branch aside.
   const schema = deref(plain(deref(props.schema, root)), root);
   const type = schema['type'];
@@ -311,6 +338,8 @@ function Field(props: {
           node={node}
           value={props.value as Record<string, unknown> | undefined}
           mediaSrc={props.mediaSrc}
+          // All of it live: each key under it is; else the paths under it.
+          {...(mark === 'all' ? { live: ['*'] } : under === undefined ? {} : { live: under })}
           {...(set === undefined ? {} : { onChange: (v) => set(v) })}
         />
         {description === undefined ? null : <small className="muted">{description}</small>}
@@ -417,12 +446,14 @@ function Field(props: {
         <div className="custom-field">
           <code>{name}</code>
           {props.required ? null : <span className="muted"> (optional)</span>}
+          <LiveTag mark={mark} under={under} />
           {control}
         </div>
       ) : (
         <label>
           <code>{name}</code>
           {props.required ? null : <span className="muted"> (optional)</span>}
+          <LiveTag mark={mark} under={under} />
           {control}
         </label>
       )}
@@ -458,6 +489,11 @@ export function SchemaForm(props: {
    * them; without it, such a field is a text.
    */
   node?: string | undefined;
+  /**
+   * The paths of the config the form edits that apply with no restart (D205, D217), relative to
+   * it, dotted, `*` any key: each field they cover is marked `live` (or `partly live`).
+   */
+  live?: readonly string[] | undefined;
 }) {
   const root = props.root ?? props.schema;
   const properties = (props.schema['properties'] ?? {}) as Record<string, JsonSchema>;
@@ -504,6 +540,7 @@ export function SchemaForm(props: {
           mediaSrc={props.mediaSrc}
           root={root}
           node={props.node}
+          live={props.live}
         />
       ))}
       {folded.length === 0 ? null : (
@@ -521,6 +558,7 @@ export function SchemaForm(props: {
               mediaSrc={props.mediaSrc}
               root={root}
               node={props.node}
+              live={props.live}
             />
           ))}
         </details>

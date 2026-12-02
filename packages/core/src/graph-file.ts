@@ -80,9 +80,9 @@ export interface GraphChecker {
   graph(): Graph | undefined;
   /**
    * Puts in force what of a graph written needs no restart (bot-os.md D201: each node's file
-   * limit), in the graph it runs too.
+   * limit), in the graph it runs too; answers what it put in force, by node (D217).
    */
-  applyLive?(graph: Graph): void;
+  applyLive?(graph: Graph): Record<string, string[]> | void;
   /** Why the saved graph was not run at start; none when it was. */
   graphProblems(): GraphProblem[];
   /**
@@ -559,10 +559,12 @@ export function graphFileControls(
     if (changed) written(before, checked.graph, view === undefined ? 'save' : 'view', by);
     // A node's file limit, level and live config hold at once (D201, D204, D205): a save that
     // changes nothing else needs no restart.
-    core.applyLive?.(checked.graph);
+    const live = core.applyLive?.(checked.graph) ?? {};
     return {
       saved: changed,
       restart: !sameGraph(checked.graph, core.graph()),
+      // What it put in force with no restart, by node (D217): none, when nothing.
+      ...(Object.keys(live).length === 0 ? {} : { live }),
       // Saved all the same (D89): a warning refuses nothing.
       warnings: checked.warnings ?? [],
     };

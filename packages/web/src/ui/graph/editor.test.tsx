@@ -561,7 +561,8 @@ describe('the graph editor', () => {
     expect(within(within(review).getByLabelText('warnings')).getByText(text)).toBeDefined();
     core.api.routes['PUT /graph/file'] = [
       200,
-      { saved: true, restart: false, warnings: [{ text }] },
+      // Put in force with no restart, as the core says (D217).
+      { saved: true, restart: false, live: { parser: ['config.weight'] }, warnings: [{ text }] },
     ];
     await waitFor(() =>
       expect(
@@ -570,7 +571,7 @@ describe('the graph editor', () => {
     );
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
     expect(
-      await screen.findByText('Saved: it is what runs already, so no restart is needed.')
+      await screen.findByText('Saved and in force with no restart, live: parser (config.weight).')
     ).toBeDefined();
   }, 20_000);
 

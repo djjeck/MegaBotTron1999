@@ -1419,53 +1419,62 @@ export class Core {
    * What of a graph saved the instance puts in force without a restart (bot-os.md D201, D204,
    * D205): each node's file limit and level, and the paths of its config its plugin marks live, for
    * a node that runs on the same instance of the same plugin in both. The graph it runs takes the
-   * change too, so that a save that changes nothing else needs no restart.
+   * change too, so that a save that changes nothing else needs no restart. Answers what it put in
+   * force, by node (D217): `filesMaxMb`, `logLevel`, and `config.<path>` for each live path.
    */
-  applyLive(graph: Graph): void {
+  applyLive(graph: Graph): Record<string, string[]> {
+    const applied: Record<string, string[]> = {};
     const running = this.loadedGraph;
-    if (running === undefined) return;
+    if (running === undefined) return applied;
     const next = new Map(graph.nodes.map((n) => [n.id, n]));
     for (const n of running.nodes) {
       const m = next.get(n.id);
       if (m === undefined || m.plugin !== n.plugin || (m.instance ?? m.id) !== (n.instance ?? n.id))
         continue;
+      const done: string[] = [];
+      if (m.filesMaxMb !== n.filesMaxMb) done.push('filesMaxMb');
       if (m.filesMaxMb === undefined) delete n.filesMaxMb;
       else n.filesMaxMb = m.filesMaxMb;
       this.limitFiles(n);
+      if (m.logLevel !== n.logLevel) done.push('logLevel');
       if (m.logLevel === undefined) delete n.logLevel;
       else n.logLevel = m.logLevel;
       this.levelNode(n);
-      this.liveConfig(n, m);
+      done.push(...this.liveConfig(n, m).map((path) => `config.${path}`));
+      if (done.length > 0) applied[n.id] = done;
     }
+    return applied;
   }
 
   /**
    * The live paths of a node's saved config (D205) put in force: copied onto the config it runs
    * with, parsed by its plugin's schema, its context reading them at once, its `configChanged`
    * told, and the views that show it told it changed. Nothing when the result does not parse.
+   * Answers the paths it put in force.
    */
-  private liveConfig(n: GraphNode, m: GraphNode): void {
+  private liveConfig(n: GraphNode, m: GraphNode): string[] {
     const live = this.liveKeys(n.plugin);
-    if (live.length === 0) return;
+    if (live.length === 0) return [];
     const next = graftLive(n.config, m.config, live);
     const changed = liveChanges(n.config, next, live);
-    if (changed.length === 0) return;
+    if (changed.length === 0) return [];
     const entry = this.entries.get(n.id);
     const schema = entry?.manifest.config;
     if (entry !== undefined && schema !== undefined) {
       const parsed = schema.safeParse(next ?? {});
-      if (!parsed.success) return;
+      if (!parsed.success) return [];
       entry.config = parsed.data as Record<string, unknown>;
     }
     if (next === undefined) delete n.config;
     else n.config = next;
-    if (entry === undefined) return;
+    if (entry === undefined) return changed;
     try {
       entry.instance?.configChanged?.(changed);
     } catch (e) {
       this.logger(n.id).error(`configChanged: ${message(e)}`);
     }
     this.changes.touch(n.id);
+    return changed;
   }
 
   /**

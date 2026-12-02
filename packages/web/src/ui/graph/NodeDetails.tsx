@@ -54,6 +54,7 @@ import type { PortChange } from './draft.ts';
 import { edgeKey, endOf, instanceOf } from './draft.ts';
 import { FilesLimitField, NodeFiles } from './Files.tsx';
 import { Icon } from './Icon.tsx';
+import { configChangeKinds } from './live-keys.ts';
 import { MemberCall, NodeStatus, SettingsInForce } from './NodeControls.tsx';
 import { heardTypes, Payloads } from './Payloads.tsx';
 import type { PlayPlace } from './plays.ts';
@@ -582,6 +583,33 @@ function ScriptSection(props: {
  * A node's links to views (D170): a view's to its own page, `/v/<path>/`; any node's to the views
  * that show it.
  */
+/**
+ * What Apply does with the node's config changed in the draft (D217): put in force with no restart
+ * when every change is under a key its plugin takes live (D205); else, for a plugin that has live
+ * keys, which changes restart it. Nothing while its config is the saved one.
+ */
+export function LiveNote(props: {
+  live: readonly string[];
+  saved: Record<string, unknown> | undefined;
+  draft: Record<string, unknown> | undefined;
+}) {
+  const { live, restart } = configChangeKinds(props.saved, props.draft, props.live);
+  if (live.length === 0 && restart.length === 0) return null;
+  if (restart.length === 0)
+    return (
+      <p className="note small live-note" role="note">
+        Only live keys changed ({live.join(', ')}): Apply puts them in force with no restart.
+      </p>
+    );
+  if (props.live.length === 0) return null;
+  return (
+    <p className="muted small live-note" role="note">
+      Apply restarts the instance: {restart.join(', ')} {restart.length === 1 ? 'does' : 'do'} not
+      apply live.
+    </p>
+  );
+}
+
 export function ViewLinks(props: { view: Pick<NodeView, 'served' | 'shownIn'>; running: boolean }) {
   const { served, shownIn } = props.view;
   return (
@@ -1093,6 +1121,8 @@ export function NodeDetails(props: {
             value={withDefaults(view.configSchema, node.config)}
             onChange={(config) => props.change({ config })}
             errors={props.configErrors}
+            // The keys its plugin takes live (D205), marked (D217).
+            live={view.configLive}
             {...(connector ? { folded: CONNECTOR_TUNING } : {})}
             custom={{
               ...chatControls(
@@ -1125,6 +1155,9 @@ export function NodeDetails(props: {
               ),
             }}
           />
+        )}
+        {view.configSchema === undefined || props.saved === undefined ? null : (
+          <LiveNote live={view.configLive ?? []} saved={props.saved.config} draft={node.config} />
         )}
         {picked === undefined ? null : (
           <MonitoredChats

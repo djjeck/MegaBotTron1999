@@ -212,12 +212,16 @@ the server that guards them.
   print only its warnings and errors, put in force by Apply with no restart. So is a change of the
   paths of its config its plugin marks live (`configLive`, D205), which a view's config fields edit
   too (`view/ConfigField.tsx`: a table's column or a drawer's field, an input in its cell, and a
-  form; `POST /api/plugins/<id>/config`, a version of the history marked `from a view`). A chat-out
-  edge's panel sets each command's spacing (`minIntervalS`, empty for the connector's default).
-  Every change is checked by the core, and each refusal shown on its edge, port, node or field
-  (`draft.ts`, the draft's pure changes); each warning (docs/bot-os.md D89: a chat-in edge reading a
-  chat its connector does not monitor), which refuses nothing, in amber and dashed on its edge, its
-  port and its node, listed in their panels and the review, and counted in the map's bar
+  form; `POST /api/plugins/<id>/config`, a version of the history marked `from a view`). In the
+  node's config form each field a live path covers is marked **live** (or **partly live**, the paths
+  under it in its title; `live-keys.ts`, D217), and under the form a note says when every change of
+  its config is live (`Only live keys changed (paused): Apply puts them in force with no restart.`)
+  or which changes restart it; after Apply, the page says what the core put in force live (`live`).
+  A chat-out edge's panel sets each command's spacing (`minIntervalS`, empty for the connector's
+  default). Every change is checked by the core, and each refusal shown on its edge, port, node or
+  field (`draft.ts`, the draft's pure changes); each warning (docs/bot-os.md D89: a chat-in edge
+  reading a chat its connector does not monitor), which refuses nothing, in amber and dashed on its
+  edge, its port and its node, listed in their panels and the review, and counted in the map's bar
   (`N warnings`), Apply offered all the same; typing in a panel keeps its field focused, and the
   cards and edges that draw as before are kept as drawn (`stable.ts`), so the map does not redraw at
   each keystroke. **Apply n** opens a dialog with the diff and two actions (`Review.tsx`): **Apply**

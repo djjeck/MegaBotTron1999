@@ -1489,7 +1489,11 @@ export function GraphPage({
     setBusy(true);
     setRefusedApply(undefined);
     const cleared = [...clears];
-    api<{ saved: boolean; restart: boolean }>('/graph/file', draft, 'PUT')
+    api<{ saved: boolean; restart: boolean; live?: Record<string, string[]> }>(
+      '/graph/file',
+      draft,
+      'PUT'
+    )
       .then(async (r) => {
         for (const id of cleared) await api(`/plugins/${seg(id)}/clear-stop`, {});
         return r;
@@ -1503,7 +1507,15 @@ export function GraphPage({
           setPanel(undefined);
           if (r.restart || cleared.length > 0) setRestarting(true);
           else {
-            setSaid('Saved: it is what runs already, so no restart is needed.');
+            // What was put in force with no restart, by node (D201, D204, D205, D217).
+            const live = Object.entries(r.live ?? {}).map(
+              ([node, paths]) => `${node} (${paths.join(', ')})`
+            );
+            setSaid(
+              live.length > 0
+                ? `Saved and in force with no restart, live: ${live.join('; ')}.`
+                : 'Saved: it is what runs already, so no restart is needed.'
+            );
             file.reload();
           }
           instances.reload();

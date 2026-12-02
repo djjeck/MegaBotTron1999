@@ -276,6 +276,11 @@ D60).
   it.
 - **No minimap** (the owner's call): Fit the map and the subgraphs' labels take you anywhere.
 - Zoom controls bottom left, with the zoom in percent; Add a node bottom right, in the primary blue.
+- **Live config keys** (D217): in the node's panel, each config field its plugin takes live
+  (`configLive`, D205) carries a pill after its name, `live` (or `partly live`), in `accent` on
+  `accent-soft` with an `accent` border, its word saying it (no colour alone); under the form, a
+  `note` when only live keys changed (Apply needs no restart), a `muted` line naming the keys that
+  restart it otherwise.
 - **Add a node** opens the list of plugins, in the panel beside the map (#97): a filter field first
   (by id, kind or description; Enter adds the one left, Escape closes), then the plugins by the
   image and each module, connectors first. Each is drawn as its cards are: a 40 px tile in its card
