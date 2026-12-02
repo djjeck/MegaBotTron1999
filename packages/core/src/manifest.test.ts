@@ -411,6 +411,31 @@ describe('parseManifest', () => {
     );
   });
 
+  it('names the members it removed, each with what replaces it, on its interface output (D210)', () => {
+    const removed = { 'actions.ask': 'submit a job (actions.submit)' };
+    const m = parseManifest({
+      ...base,
+      interface: {
+        actions: { submit: { help: 'submits', input: z.object({}) } },
+        removed,
+      },
+    });
+    expect(m.outputs['interface']).toMatchObject({ members: ['actions.submit'], removed });
+    expect(parseManifest(base).outputs['interface']).not.toHaveProperty('removed');
+    expect(() =>
+      parseManifest({
+        ...base,
+        interface: {
+          actions: { ask: { help: 'asks', input: z.object({}) } },
+          removed: { 'actions.ask': 'gone', 'state.old': 'read new' },
+        },
+      })
+    ).toThrow(/actions\.ask is offered: a member removed is not declared too/u);
+    expect(() => parseManifest({ ...base, interface: { removed: { ask: 'gone' } } })).toThrow(
+      /interface.removed/u
+    );
+  });
+
   it('marks a model connector (D117), and only a connector', () => {
     expect(() => parseManifest({ ...base, model: true })).toThrow(
       /model: only a connector reaches a model/u

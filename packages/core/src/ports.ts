@@ -433,6 +433,11 @@ export type OutputPort =
       kinds?: Kind[];
       /** Its members' schemas (D183), for a contract to compare; not drawn. */
       schemas?: Record<string, MemberSchemas>;
+      /**
+       * Members its plugin once offered and removed, each with what replaces it (bot-os.md D210),
+       * said where an input still needs one; not drawn.
+       */
+      removed?: Record<string, string>;
     };
 
 /**
@@ -496,7 +501,14 @@ export function mismatch(input: InputPort, output: OutputPort): string | undefin
     return `${output.plugin} is not ${/^[aeiou]/u.test(input.kind) ? 'an' : 'a'} ${input.kind}: ${no}`;
   const members = [...new Set([...input.members, ...Object.keys(input.contract ?? {})])];
   const missing = members.filter((m) => !output.members.includes(m));
-  if (missing.length > 0) return `${output.plugin} does not declare ${missing.join(', ')}`;
+  if (missing.length > 0) {
+    // A member its plugin removed says what replaces it (D210).
+    const removed = missing.flatMap((m) => {
+      const instead = output.removed?.[m];
+      return instead === undefined ? [] : [`${m} was removed: ${instead}`];
+    });
+    return `${output.plugin} does not declare ${missing.join(', ')}${removed.length === 0 ? '' : ` (${removed.join('; ')})`}`;
+  }
   return contractUnfit(input, output);
 }
 

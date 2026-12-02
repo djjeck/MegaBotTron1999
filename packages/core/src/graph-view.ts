@@ -512,7 +512,8 @@ function outputView(p: OutputPort, events: Manifest['events']): PortView {
     };
   if (p.type === 'interface') {
     // Its members' schemas are the check's (D183), drawn in the node's interface, not here.
-    const { schemas: _, ...port } = p;
+    // What it removed (D210) is the check's too.
+    const { schemas: _, removed: _removed, ...port } = p;
     return { ...structuredClone(port), label: describePort(p), optional: false };
   }
   if (p.type !== 'chat-out')

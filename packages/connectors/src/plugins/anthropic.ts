@@ -2,12 +2,12 @@
  * The `anthropic` connector (docs/bot-os-api.md §5, bot-os.md D49): LLM access through the Claude
  * API, implemented once in the shell. It holds the API key, from a login in its node's panel
  * (`anthropic-login.ts`, bot-os.md D185: a key saved under a name in the keyring the `anthropic`
- * nodes share, or one saved already, picked by its name, P9), and
- * offers one higher-order call, `ask`: a prompt, an optional system prompt, and optionally a zod
- * schema that the answer must fit (structured output). A plugin reaches it through an interface
- * input bound to it (`ctx.use(port).actions.ask`), so that the edge is the permission (P6, P17).
- * Nobody gets the key. A request may show the model images (`images`, bot-os.md D152), sent before
- * the prompt's text, checked against the API's limits before the call.
+ * nodes share, or one saved already, picked by its name, P9), and runs requests to a model as jobs
+ * (below): a prompt, an optional system prompt, and optionally a zod schema that the answer must fit
+ * (structured output). A plugin reaches it through an interface input bound to it
+ * (`ctx.use(port).actions.submit`), so that the edge is the permission (P6, P17). Nobody gets the
+ * key. A request may show the model images (`images`, bot-os.md D152), sent before the prompt's
+ * text, checked against the API's limits before the call.
  *
  * A refusal, an answer cut short, an unreadable one or an error of the API is a failed answer
  * (`ok: false`, with why), never an exception, so that a plugin's loop survives the network.
@@ -22,11 +22,13 @@
  * its node has no chat-in output and no chat-out input, only its `interface`, and the events output
  * of its jobs.
  *
- * **Jobs** (bot-os.md D207, `anthropic-jobs.ts`), beside `ask`: `submit` takes `ask`'s request (and
- * a `key`, a `priority`, a `for`) and answers a job id at once; the connector runs it, keeps it in
+ * **Jobs** (bot-os.md D207, `anthropic-jobs.ts`): `submit` takes a request (and a `key`, a
+ * `priority`, a `for`) and answers a job id at once; the connector runs it, keeps it in
  * its store across a restart, and publishes its end (`anthropic.done`, `anthropic.failed`), whose
  * answer the `job` read gives, or `wait` (D209) resolves with, rejecting as the connector stops;
- * `jobs` reads its queue. `ask` stays as it was until its callers move.
+ * `jobs` reads its queue. `ask`, the call that held its caller for as long as the model took, was
+ * removed once its callers had moved (D210): a module still bound to it is refused at load, told
+ * what replaces it (its manifest's `interface.removed`).
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
@@ -176,7 +178,7 @@ export const IMAGES_MAX = 100;
 export const IMAGE_MAX_BASE64 = 10_000_000;
 export const REQUEST_MAX = 128_000_000 - 1_000_000;
 
-/** What `ask` asks. */
+/** What a job asks (`ask` asked it until D210). */
 export interface AskRequest<T = unknown> {
   /** The fixed instructions, cached by the API between calls that share them. */
   system?: string;
@@ -203,15 +205,15 @@ export interface AskUsage {
   cacheWriteTokens: number;
 }
 
-/** What `ask` answers: the text, and the parsed output when a schema was given; or why not. */
+/** What a job answers: the text, and the parsed output when a schema was given; or why not. */
 export type AskResult<T = unknown> =
   | { ok: true; text: string; output?: T; model: string; usage: AskUsage }
   | { ok: false; error: string; usage?: AskUsage };
 
-/** `ask`; the core tells it who calls (D117), which a caller does not pass. */
-export type Ask = <T = unknown>(request: AskRequest<T>, call?: ActionCall) => Promise<AskResult<T>>;
+/** The call a job makes (`askWith`). */
+export type Ask = <T = unknown>(request: AskRequest<T>) => Promise<AskResult<T>>;
 
-/** The part of the SDK's client that `ask` uses. */
+/** The part of the SDK's client that a job's call uses. */
 export type AnthropicClient = Pick<Anthropic, 'messages'>;
 
 const askInput = z.object({
@@ -243,7 +245,7 @@ const askOutput = z.union([
   z.object({ ok: z.literal(false), error: z.string(), usage: usage.optional() }),
 ]);
 
-/** What `submit` takes: `ask`'s request, and how the job is told apart and ordered (D207). */
+/** What `submit` takes: the request, and how the job is told apart and ordered (D207). */
 const submitInput = askInput.extend({
   key: z
     .string()
@@ -282,7 +284,7 @@ export interface Submitted {
 /** `submit`; the core tells it who calls (D117), which a caller does not pass. */
 export type Submit = <T = unknown>(request: SubmitRequest<T>, call?: ActionCall) => Submitted;
 
-/** A job as the `job` read gives it, with `ask`'s answer once it ended (D207). */
+/** A job as the `job` read gives it, with its answer once it ended (D207). */
 export type JobAnswer = z.infer<typeof jobView> & { result?: AskResult };
 
 /**
@@ -353,7 +355,7 @@ function contentOf(r: Pick<AskRequest, 'images' | 'prompt'>): Anthropic.MessageP
   ];
 }
 
-/** The `ask` of a client, with the configuration's defaults. */
+/** A job's call to a client, with the configuration's defaults. */
 export function askWith(client: AnthropicClient, defaults: z.infer<typeof anthropicConfig>): Ask {
   return async <T>(r: AskRequest<T>): Promise<AskResult<T>> => {
     const refused = imagesRefusal(r);
@@ -421,10 +423,14 @@ export interface AnthropicPluginOptions {
   mayStart?: MayStart;
 }
 
-/** What `ask` answers on a node with no key: it needs a login (D185). */
+/** What a module still bound to `actions.ask` is told at load (D210): what replaces it. */
+export const ASK_REMOVED =
+  'submit a job (actions.submit) and wait for its end (actions.wait), or hear it on the anthropic events; D207, D209, D210';
+
+/** What a job answers on a node with no key: it needs a login (D185). */
 export const NEEDS_KEY = 'it needs an API key: log in from its node';
 
-/** The plugin: the Claude API's account, and its `ask`. */
+/** The plugin: the Claude API's account, and its jobs. */
 export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
   const account = `anthropic:${o.name ?? 'api'}`;
   const makeClient = o.client ?? ((apiKey: string) => new Anthropic({ apiKey }));
@@ -436,7 +442,7 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
     manifest: {
       id: ANTHROPIC,
       kinds: ['connector'],
-      description: 'The Claude API: asks a model, with structured output',
+      description: 'The Claude API: runs jobs that ask a model, with structured output',
       account,
       // A service connector (bot-os.md D148): its interface is its only port to it, no chat; its
       // events output tells its jobs' ends (D207).
@@ -462,7 +468,7 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             output: spendStatus,
           },
           job: {
-            help: 'A job by its id: where it is, and once ended ask’s answer; none if not kept',
+            help: 'A job by its id: where it is, and once ended its answer; none if not kept',
             input: z.object({ id: z.string() }),
             output: jobView.extend({ result: askOutput.optional() }).nullable(),
           },
@@ -477,13 +483,8 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
           },
         },
         actions: {
-          ask: {
-            help: 'Asks a model: a prompt, optional images, an optional system prompt and a schema for the answer',
-            input: askInput,
-            output: askOutput,
-          },
           submit: {
-            help: 'Submits a job: ask’s request, and a key, a priority, whom it is for; answers its id at once, its end an event',
+            help: 'Submits a job: a prompt, optional images, an optional system prompt and a schema for the answer, and a key, a priority, whom it is for; answers its id at once, its end an event',
             input: submitInput,
             output: z.object({
               id: z.string(),
@@ -492,11 +493,13 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             }),
           },
           wait: {
-            help: 'Waits for a job’s end: the job as its read gives it once ended, ask’s answer as result; rejects as the connector stops (restarting: wait again by its id)',
+            help: 'Waits for a job’s end: the job as its read gives it once ended, its answer as result; rejects as the connector stops (restarting: wait again by its id)',
             input: z.object({ id: z.string() }),
             output: jobView.extend({ result: askOutput.optional() }),
           },
         },
+        // `ask` held its caller for as long as the model took; its callers moved to jobs (D210).
+        removed: { 'actions.ask': ASK_REMOVED },
       },
     },
     create: (ctx) => {
@@ -568,8 +571,6 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
         const result = await asked(r);
         return { result, usd: logged(r, result, node) };
       };
-      const ask: Ask = async <T>(r: AskRequest<T>, call?: ActionCall): Promise<AskResult<T>> =>
-        (await run(r as AskRequest, call?.node ?? OWNER_CALLER)).result as AskResult<T>;
       const jobs = new Jobs({
         store: ctx.store,
         clock: ctx.clock,
@@ -631,7 +632,6 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             jobs: () => jobs.queue(),
           },
           actions: {
-            ask,
             submit,
             wait: (input: { id: string }) => jobs.wait(input.id) as Promise<JobAnswer>,
           },

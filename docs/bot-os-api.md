@@ -147,7 +147,12 @@ other is running. An action is called with its input and, as its second argument
 A read may declare an `input`, a zod object whose fields are its arguments (bot-os.md D72): its
 function is called with it (`state.get({ path: 'inventory.items' })`), the owner's controls parse it
 against the schema, and the control API takes it from the query
-(`GET /plugins/<id>/state/get?path=inventory.items`); a read without one is called with none.
+(`GET /plugins/<id>/state/get?path=inventory.items`); a read without one is called with none. A
+member a plugin no longer offers may be named in `interface.removed`, with what replaces it
+(bot-os.md D210: `{ 'actions.ask': 'submit a job (actions.submit) and wait for its end …' }`): the
+load still refuses an input that needs it, and says the replacement
+(`anthropic does not declare actions.ask (actions.ask was removed: …)`); a member both offered and
+removed is refused.
 
 **Widgets** (bot-os.md P16, D11, D112; `packages/core/src/widgets.ts`). A plugin may declare what
 the web UI draws of each of its nodes on the map, made from its own reads (`interface.state`), with
@@ -1413,10 +1418,10 @@ interface StoreFiles {
   (bot-os.md D203). Deleting one is the plugin's (or an action it declares).
 - A connector's sealed view (`ctx.secrets.store`, §4.9) has the store's files, unsealed.
 - A file read back is a `Media` (`mediaOfFile(ctx.store.files, name)`, §4.18: its bytes and the type
-  kept with it), which an answer's photo (`Answer.photo`, §2), an outbox's (§4.6) and `ask`'s images
-  (§4.13) take as is. A `card-painter` plugin, for example, asks an image service for a card's
-  picture, writes `card-42.png` with the picture's provenance in a document beside it, and answers
-  `/card 42` with the photo read back, without asking the service again.
+  kept with it), which an answer's photo (`Answer.photo`, §2), an outbox's (§4.6) and a model job's
+  images (§4.13) take as is. A `card-painter` plugin, for example, asks an image service for a
+  card's picture, writes `card-42.png` with the picture's provenance in a document beside it, and
+  answers `/card 42` with the photo read back, without asking the service again.
 
 **Backups.** The whole data volume is the instance's state: the graph, the event log, the instances'
 stores, the core's own and the modules. Back up the volume as one, with the instance stopped for the
@@ -2900,15 +2905,18 @@ const png = await ctx.render.chart(
 ctx.outbox('chat').send(chat, { photo: { data: png, mime: 'image/png' }, caption: 'This week' }); // §4.6
 ```
 
-**Asking an LLM** (`ask`, the `anthropic` connector, §5), through a connector. A plugin declares an
-interface input bound to it, and asks through it:
+**Asking an LLM** (the `anthropic` connector, §5), through a connector, as a **job** (bot-os.md
+D207): a call to a model takes long, and one made twice is paid twice, so a plugin submits its
+request, goes on, and has the end when it comes; the connector, which pays, decides when each job
+runs. A plugin declares an interface input bound to it, and submits through it:
 
 ```ts
-inputs: { llm: { type: 'interface', plugin: 'anthropic', members: ['actions.ask'] } },
+inputs: { llm: { type: 'interface', plugin: 'anthropic', members: ['actions.submit', 'actions.wait'] } },
 // …
-const { actions } = ctx.use<{ actions: { ask: Ask } }>('llm');
-const r = await actions.ask({ system: 'You score dice rolls.', prompt, schema: Score });
-if (r.ok) use(r.output); // typed by the schema; else r.error says why
+const llm = ctx.use<{ actions: { submit: Submit; wait: Wait } }>('llm');
+const { id } = llm.actions.submit({ system: 'You score dice rolls.', prompt, schema: Score, key: `score-${roll.id}` });
+const job = await llm.actions.wait({ id }); // rejects as the connector stops: wait again after
+if (job.result?.ok === true) use(Score.parse(job.result.output)); // else job.result.error says why
 ```
 
 ```ts
@@ -2923,34 +2931,39 @@ interface AskRequest<T> {
   schema?: z.ZodType<T>; // structured output: the answer must fit it, and is returned parsed
 }
 type AskResult<T> =
+  // a job's answer, its `result`
   | { ok: true; text: string; output?: T; model: string; usage: AskUsage }
   | { ok: false; error: string; usage?: AskUsage };
 // AskUsage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }
 ```
 
-`ask` never throws: a refusal (`refused`), an answer cut short (`answer cut short`), an answer that
-does not fit the schema (`unreadable answer`) and an error of the API or the network
-(`API error 429 …`) are failed answers, so that a plugin's loop survives them. **Images** (bot-os.md
-D152): `images`, each a `Media` (§4.18, D153), go as base64 image blocks before the prompt's text,
-in the user's turn; `mime` is `image/jpeg`, `image/png`, `image/gif` or `image/webp`, and the bytes
-must be of that type (`mediaRefusal`). Checked before the call against the Messages API's limits, as
-Anthropic's vision guide states them (`IMAGES_MAX`, `IMAGE_MAX_BASE64`, `REQUEST_MAX` in the code,
-each the lowest that holds for every model): at most 100 images, each at most 10 MB base64-encoded
-(about 7.5 MB of bytes), the request at most 128 MB; a request that breaks one is a failed answer
-saying which (`image 2: image/bmp is not a type taken here (…)`,
-`101 images, more than the 100 a request may carry`), and no call is made. An image too large in
-pixels (over 8000 by 8000, or over a stricter limit, which its error states, in a request of more
-than 20) the API refuses, its error the answer. The model pays for an image by its pixels: a plugin
-resizes what it need not show whole. The owner may call it too, as the action `ask` of the control
-API (without a schema, which JSON cannot carry). Every call, failed ones included, is logged by the
-connector with its caller and its cost (§5, bot-os.md D117): a plugin need not count what it asks.
+A job fails with why, never by throwing: a refusal (`refused`), an answer cut short
+(`answer cut short`), an answer that does not fit the schema (`unreadable answer`) and an error of
+the API or the network (`API error 429 …`) are failed answers, so that a plugin's loop survives
+them. **Images** (bot-os.md D152): `images`, each a `Media` (§4.18, D153), go as base64 image blocks
+before the prompt's text, in the user's turn; `mime` is `image/jpeg`, `image/png`, `image/gif` or
+`image/webp`, and the bytes must be of that type (`mediaRefusal`). Checked as the job is submitted
+against the Messages API's limits, as Anthropic's vision guide states them (`IMAGES_MAX`,
+`IMAGE_MAX_BASE64`, `REQUEST_MAX` in the code, each the lowest that holds for every model): at most
+100 images, each at most 10 MB base64-encoded (about 7.5 MB of bytes), the request at most 128 MB;
+`submit` throws for a request that breaks one, saying which
+(`image 2: image/bmp is not a type taken here (…)`,
+`101 images, more than the 100 a request may carry`), and nothing is kept or paid. An image too
+large in pixels (over 8000 by 8000, or over a stricter limit, which its error states, in a request
+of more than 20) the API refuses, its error the job's answer. The model pays for an image by its
+pixels: a plugin resizes what it need not show whole. The owner may submit too, as the action
+`submit` of the control API (without a schema, which JSON cannot carry). Every call, failed ones
+included, is logged by the connector with its caller and its cost (§5, bot-os.md D117): a plugin
+need not count what it asks.
 
-**Jobs** (bot-os.md D207): a call to a model takes long, and one made twice is paid twice, so the
-connector also runs a request as a **job**: a plugin submits it and goes on, and hears its end. It
-is phase 1 of three: `ask` stays as it is until its callers have moved, and then goes; the connector
-will then decide when a job runs (a spending cap per rolling 24 hours, priorities, the owner's
-hold). Today every job starts at once. A plugin wires two inputs to the connector, its interface and
-its events output, and keeps its own jobs:
+**`ask` is gone** (bot-os.md D210): the call that held its caller for as long as the model took was
+removed once its callers had moved to jobs. A module whose interface input still names `actions.ask`
+is refused at load, the check saying what replaces it:
+`anthropic does not declare actions.ask (actions.ask was removed: submit a job (actions.submit) and wait for its end (actions.wait), …)`.
+
+**Jobs** (bot-os.md D207): every job is kept in the connector's store and runs when the connector
+lets it. A plugin that holds no wait open (one that may be down when its job ends) wires two inputs
+to the connector, its interface and its events output, and keeps its own jobs:
 
 ```ts
 inputs: {
@@ -2967,30 +2980,30 @@ ctx.bus.subscribe('anthropic', (e) => {
 });
 ```
 
-- **`submit`** takes `ask`'s request and `key?` (an idempotency key, the calling node's: the same
-  key again answers `{ id, state, existing: true }`, the job kept under it, whatever its state,
-  never a new call; a retry takes a new key), `priority?` (an integer, higher first among the
+- **`submit`** takes the request (`AskRequest`) and `key?` (an idempotency key, the calling node's:
+  the same key again answers `{ id, state, existing: true }`, the job kept under it, whatever its
+  state, never a new call; a retry takes a new key), `priority?` (an integer, higher first among the
   pending; 0 by default) and `for?` (whom or what it is for, echoed in its events and reads). It
   answers `{ id, state: 'pending', existing: false }` at once, and the job runs after the caller has
   its id. Images the API would refuse throw there (nothing kept or paid); a node with no key fails
-  the job (`it needs an API key: …`), as `ask` answers.
+  the job (`it needs an API key: …`).
 - **Its end** is an event of the namespace `anthropic`, on the connector's events output:
   `anthropic.done` `{ id, node, key?, for?, model, usd }`, or `anthropic.failed`
   `{ id, node, key?, for?, error, usd }` (`usd` its cost, `null` when unknown). Never the answer:
   the event log keeps every event, and D117 keeps prompts and answers out of it.
 - **`job({ id })`** reads the job
   (`{ id, node, key?, for?, priority, state, submitted, since, model, usd?, error? }`, `state`
-  `pending`, `running`, `done` or `failed`, the times ISO strings) and, once ended, `ask`'s answer
-  as `result`. `output` has crossed the store as JSON: parse it with the schema. **`jobs`** reads
-  the queue: `{ pending, running, done, failed }`, the pending in the order they start, the rest
-  newest first, without answers; the 200 newest ended jobs are kept.
+  `pending`, `running`, `done` or `failed`, the times ISO strings) and, once ended, its answer as
+  `result`. `output` has crossed the store as JSON: parse it with the schema. **`jobs`** reads the
+  queue: `{ pending, running, done, failed }`, the pending in the order they start, the rest newest
+  first, without answers; the 200 newest ended jobs are kept.
 - **A restart:** jobs are kept in the connector's store. One never sent runs after the restart; one
   whose request was out when the process stopped is not sent again (it may have been billed): it
   fails `interrupted: …`, and its caller decides. The ends are told once every node has started. The
   event is a nudge and the read the truth: a caller down when its job ended reads its job again at
   its start (submitting its key again gives back the id).
 - **`wait({ id })`** (bot-os.md D209), an action: a promise of the job's end, resolved with what
-  `job` reads once it ended (the job, `ask`'s answer as `result`), at once for one ended already; it
+  `job` reads once it ended (the job, its answer as `result`), at once for one ended already; it
   rejects for a job not kept, and **as the connector stops**, at once, with
   `restarting: the connector stopped before the job ended; wait for it again by its id once it runs`
   (`RESTARTING`): no stop or restart waits on a model. Keep the job's id, and call `wait` again once
@@ -3005,12 +3018,16 @@ ctx.bus.subscribe('anthropic', (e) => {
   if (job.result?.ok === true) use(Score.parse(job.result.output));
   ```
 
-**From `ask` to `submit`:** the request is the same. Give each job a key the caller can rebuild
-(what it is for: `ad-<item>-<rev>`), so that a restart of the caller, or a retry of its sweep, finds
-the job rather than paying again; keep what waits on a job in the caller's store, by its key; act on
+**From `ask` to jobs** (for a module written before D210): the request is the same, `submit`'s, and
+the answer is the job's `result`. Give each job a key the caller can rebuild (what it is for:
+`ad-<item>-<rev>`), so that a restart of the caller, or a retry of its sweep, finds the job rather
+than paying again; keep what waits on a job in the caller's store, by its key; act on
 `anthropic.done`/`.failed` for your own node, or `wait` for the job; and, at `ready`, read (or
 `wait` again for) the jobs you still wait for. A reply a person waits for in the same turn (a
-command) answers that it is working, and sends the result when the job ends.
+command) answers that it is working, and sends the result when the job ends. In short: the input's
+`members: ['actions.ask']` become `['actions.submit', 'actions.wait']`, and `await actions.ask(r)`
+becomes `(await actions.wait(actions.submit({ ...r, key }))).result`; never awaited in `start`, as
+the connector runs its jobs once every node has started (`ready`).
 
 ### 4.14 From closures to the context
 
@@ -3027,7 +3044,7 @@ alone (§4) finds each in its context, its config or an edge:
 | `now`, timers                                          | `ctx.clock` (`now()`, `setTimeout`), virtual in tests; durable timers in `ctx.scheduler`                                |
 | the account it plays                                   | its config, or `ctx.connector(port).self()`, the connected account's own name                                           |
 | a group or a chat to post in                           | its config names it, and its chat-out edge carries it in its `sends` (the outbox refuses any other)                     |
-| an LLM's ask function                                  | an interface input bound to the `anthropic` connector, `ctx.use(port).actions.ask` (§4.13)                              |
+| an LLM's ask function                                  | an interface input bound to the `anthropic` connector, `ctx.use(port).actions.submit` and `wait` (§4.13)                |
 | a drawing function                                     | `ctx.render.svgToPng`, or `ctx.render.chart` for a chart (§4.13)                                                        |
 | another plugin's object (a game, a ledger, a registry) | that plugin's declared interface (`state`, `actions`), through an interface input an edge binds: `ctx.use(port)` (§2.1) |
 | a callback on a setting                                | its instance's `settingsChanged`, or the other plugin's action                                                          |
@@ -3234,8 +3251,8 @@ those the owner played by hand; a `player` its commands, `sent` and `in a dry ru
 
 Bytes and their media type (bot-os.md D153, `packages/core/src/media.ts`): the one shape every
 plugin that passes a picture uses, and later a video, a sound or a document, so that the same bytes
-go from a connector's `photo` (§4.5) to a plugin's state, its outbox (§4.6) and `ask` (§4.13) as
-they are, wherever they came from.
+go from a connector's `photo` (§4.5) to a plugin's state, its outbox (§4.6) and a model's jobs
+(§4.13) as they are, wherever they came from.
 
 ```ts
 interface Media {
@@ -3262,7 +3279,7 @@ interface MediaLimits {
   `sniffMime` reads, or a type it reads); undefined when they are, or when it cannot tell.
 - **`mediaRefusal(value, limits?)`**: why a value cannot go where `limits` say: no `Media` (its
   schema), a kind or a type not taken, bytes of another type (`mediaMismatch`), more bytes than
-  `maxBytes`; undefined when it can. The outbox's photos (`photoRefusal`, `PHOTO_MIMES`) and `ask`'s
+  `maxBytes`; undefined when it can. The outbox's photos (`photoRefusal`, `PHOTO_MIMES`) and a job's
   images check with it.
 - **`mediaOfFile(files, name)`**: a file of the plugin's store (§4.2) as a `Media`, its type the one
   kept with it; undefined when there is none.
@@ -3292,7 +3309,8 @@ room: ({ room }) => {
 // postcard: shows it to ask, then sends it
 const r = await ctx.use<{ actions: { room: (q: { room: string }) => Promise<MediaResult> } }>('quest').actions.room({ room: '7' });
 if (r.ok && r.media !== null) {
-  await llm.actions.ask({ prompt: 'Describe this room in one line.', images: [r.media] });
+  const { id } = llm.actions.submit({ prompt: 'Describe this room in one line.', images: [r.media] });
+  await llm.actions.wait({ id });
   await ctx.outbox('chat').deliver('#lobby', { photo: r.media, caption: 'Room 7' });
 }
 ```
@@ -3307,7 +3325,7 @@ its bytes is for later.
 | `irc`            | connector    | `@megabottron1999/connectors` | An IRC account through a ZNC bouncer, with its flood limits and a health endpoint                                                                                          |
 | `telegram-bot`   | connector    | `@megabottron1999/connectors` | A Telegram bot (grammY), and the owner's chat surface                                                                                                                      |
 | `telegram-user`  | connector    | `@megabottron1999/connectors` | A Telegram user account (GramJS), reading and sending in the chats it monitors                                                                                             |
-| `anthropic`      | connector    | `@megabottron1999/connectors` | The Claude API: `ask` and its jobs (`submit`, D207), with structured output (§4.13)                                                                                        |
+| `anthropic`      | connector    | `@megabottron1999/connectors` | The Claude API: jobs (`submit`, `wait`, D207, D209), with structured output (§4.13)                                                                                        |
 | (service)        | connector    | `@megabottron1999/connectors` | `ServiceConnector`: the connector of a plugin that holds secrets for an API client, no chat                                                                                |
 | (turn parsers)   | parser       | `@megabottron1999/turns`      | `turnParserPlugin`: a parser of one game bot's answers to turns, from a grammar a game gives                                                                               |
 | `attention`      | actor        | `@megabottron1999/turns`      | A simulated person: when they sit down to play and how fast they act, one node per person, for the players bound to it                                                     |
@@ -3426,11 +3444,11 @@ its bytes is for later.
   (`ctx.secrets.shared`, document `keys`: `{ name, key, saved, by }` each), its node keeping the
   name (`login`: `{ key }`); or a key saved already, picked by its name (an action `use:<name>`,
   labelled with the key's last characters, never the key). A key is shown by its last characters
-  only (`ExampleBot (…AbCd)`). Without a key it runs as `LoginNeeded`, its `ask` answering
+  only (`ExampleBot (…AbCd)`). Without a key it runs as `LoginNeeded`, its jobs failing
   `{ ok: false, error: 'it needs an API key: log in from its node' }` with no call; a node whose
-  saved key was deleted says so. Its configuration holds the defaults of `ask` (§4.13): `model`
-  (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset: the model's own) and `cacheTtl`. It
-  offers `ask` as its interface's action, for the plugins an edge binds to it, and its jobs
+  saved key was deleted says so. Its configuration holds the defaults of a job's request (§4.13):
+  `model` (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset: the model's own) and
+  `cacheTtl`. It offers its jobs through its interface, for the plugins an edge binds to it
   (`submit`, `wait` for a job's end (D209), its reads `job` and `jobs`, its events output telling
   `anthropic.done` and `anthropic.failed`, kept in its store across a restart, §4.13, bot-os.md
   D207). A system prompt is sent with a cache breakpoint, so calls that share one pay for it once;

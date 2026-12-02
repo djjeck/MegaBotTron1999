@@ -83,7 +83,7 @@ message by its id (GramJS's `getMessages`, `downloadMedia`); `telegram-bot`, whi
 fetch no message by its id, only the photos of the messages it heard or sent, the latest 1000 kept
 by their `file_id` in its store.
 
-- `anthropic`: the Claude API (the Anthropic SDK), whose `ask` the plugins bound to it call, with
+- `anthropic`: the Claude API (the Anthropic SDK), whose jobs the plugins bound to it submit, with
   structured output by a zod schema, and images the model sees before the prompt's text (each a
   `Media`, D153: JPEG, PNG, GIF or WebP, within the API's limits, checked before the call:
   docs/bot-os.md D152). A model connector (docs/bot-os.md D117): it logs each call itself
@@ -98,7 +98,8 @@ by their `file_id` in its store.
   kept in its store across a restart (one whose request was out then fails `interrupted`, never sent
   twice), its end published (`anthropic.done`, `anthropic.failed`), its answer read by `job`, or
   waited for by `wait` (a promise that rejects as the connector stops, D209); `jobs` reads the
-  queue. `ask` stays until its callers have moved to them.
+  queue. `ask`, which held its caller for as long as the model took, is gone (docs/bot-os.md D210):
+  a module still bound to it is refused at load, told what replaces it.
 
 None takes a Docker secret (docs/bot-os.md D189): each logs in from its node's panel. The `irc`
 connector takes its ZNC user's password there (`irc-login.ts`): checked by logging in to ZNC
@@ -106,7 +107,7 @@ connector takes its ZNC user's password there (`irc-login.ts`): checked by loggi
 needing a login. The Claude API connector takes its key from its node's panel (`anthropic-login.ts`,
 docs/bot-os.md D185): a key pasted under a name, checked with the API and saved in the keyring the
 `anthropic` nodes share (`ctx.secrets.shared`), or one saved already, picked by its name; its node
-keeps the name, and without one runs needing a login, its `ask` answering so. The two Telegram
+keeps the name, and without one runs needing a login, its jobs failing so. The two Telegram
 connectors take none: they log in from their node's panel (docs/bot-os.md D116, D118):
 `bot-login.ts` takes a bot's token (checked with `getMe`), `user-login.ts` an account's API id and
 hash, then a QR code or the phone, the code (which it can have resent, docs/bot-os.md D126) and the

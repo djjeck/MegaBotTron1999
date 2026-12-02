@@ -132,7 +132,7 @@ with its own authentication, rather than publishing the port.
 
 - **The Claude API, logged in from the editor** ([docs/bot-os.md](docs/bot-os.md) D185): an
   `anthropic` node takes its API key from its panel. Add it, **Apply**, and its card says
-  `needs login` (its `ask` answers that it needs a key, so the nodes calling it keep running); under
+  `needs login` (its jobs fail saying it needs a key, so the nodes calling it keep running); under
   **Login**, give the key a name (`ExampleBot`) and paste it, created in the Claude Console: it is
   checked with the API (a list of the models, which costs nothing), then saved, sealed under
   `bot_os_key`, in a keyring every `anthropic` node shares. A key can't be shown again, so another
@@ -257,9 +257,9 @@ export const greeter = definePlugin({
   owner's private chat, an IRC channel, both at once); everything that knows a game comes from a
   module.
 - **Standard services,** implemented once by the shell (D52): SVG to PNG in every plugin's context
-  (`ctx.render.svgToPng`), and asking an LLM through the `anthropic` connector (`ask`, or a job,
-  `submit`, D207, with structured output, and images the model sees beside the prompt, D152), for
-  the plugins an edge binds to it.
+  (`ctx.render.svgToPng`), and asking an LLM through the `anthropic` connector (a job, `submit` and
+  `wait`, D207, D209, with structured output, and images the model sees beside the prompt, D152),
+  for the plugins an edge binds to it.
 - **States and dry runs** (D64): a node is **enabled**, **disabled** by the owner (in the graph:
   never started, still checked), **stopped** by exception (a safety stop, drift, the send-queue
   watchdog, the owner's kill or Telegram's stop; kept in its instance across restarts until the
@@ -289,8 +289,8 @@ export const greeter = definePlugin({
 - **Media** (D153): one core type for bytes and their type (`Media`:
   `{ data, mime, width?, height? }`, its kind read from the type), with its schema, the checks that
   the bytes are what they say, and one answer for an action that answers media (`MediaResult`:
-  `{ ok: true, media }` or why not), shared by a message's photo, an outbox's photos, `ask`'s images
-  and any plugin that passes them.
+  `{ ok: true, media }` or why not), shared by a message's photo, an outbox's photos, a model job's
+  images and any plugin that passes them.
 - **The owner's notices** (D91, D94): what needs the owner's attention is raised where it happens,
   recorded (`core.notice`, in the editor's Events page), and an `owner-notice` node tells it.
   Nothing reports outside the graph: the core sends no chat anything itself, so **with no

@@ -28,6 +28,8 @@ import {
   imagesRefusal,
   NEEDS_KEY,
   REQUEST_MAX,
+  type Submit,
+  type Wait,
 } from './anthropic.ts';
 import { KEY_LOGIN_DOC, KEYRING_DOC } from './anthropic-login.ts';
 
@@ -64,6 +66,53 @@ function fakeClient(reply: Reply | Error, requests: unknown[] = []): AnthropicCl
       },
     },
   } as unknown as AnthropicClient;
+}
+
+/** Lets the promises settle: a job's start, its call and its end. */
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
+/**
+ * The owner's job from its node's panel (D207): submitted, then waited for (D209); its answer, or
+ * what the panel's action answered when it was refused.
+ */
+async function ownersJob(core: Core, node: string, request: Record<string, unknown>) {
+  const submitted = await core.controls.act(node, 'submit', request);
+  if (!('output' in submitted)) return submitted;
+  const { id } = submitted.output as { id: string };
+  const ended = await core.controls.act(node, 'wait', { id });
+  return 'output' in ended ? (ended.output as { result?: unknown }).result : ended;
+}
+
+/** A node `asker` that submits each prompt as a job when it starts, and waits for its end. */
+function askerPlugin(requests: Record<string, unknown>[], answers: unknown[] = []) {
+  return definePlugin({
+    manifest: {
+      id: 'asker',
+      kinds: ['agent'],
+      description: 'Asks',
+      inputs: {
+        llm: {
+          type: 'interface',
+          plugin: 'anthropic',
+          members: ['actions.submit', 'actions.wait'],
+        },
+      },
+    },
+    create: (ctx) => ({
+      start() {
+        const { actions } = ctx.use<{ actions: { submit: Submit; wait: Wait } }>('llm');
+        // Not awaited here: the connector runs its jobs once every node has started (D207).
+        void (async () => {
+          for (const r of requests) {
+            const { id } = actions.submit(r as never);
+            answers.push((await actions.wait({ id })).result);
+          }
+        })();
+      },
+    }),
+  });
 }
 
 const dirs: string[] = [];
@@ -301,23 +350,10 @@ describe('the anthropic plugin', () => {
     expect(Object.keys(manifest.outputs)).toEqual(['events', 'interface']);
   });
 
-  it('makes its client from its saved key, and a plugin bound to it asks', async () => {
+  it('makes its client from its saved key, and a plugin bound to it asks through a job', async () => {
     const keys: string[] = [];
     const answers: unknown[] = [];
-    const asker = definePlugin({
-      manifest: {
-        id: 'asker',
-        kinds: ['agent'],
-        description: 'Asks',
-        inputs: { llm: { type: 'interface', plugin: 'anthropic', members: ['actions.ask'] } },
-      },
-      create: (ctx) => ({
-        async start() {
-          const { actions } = ctx.use<{ actions: { ask: Ask } }>('llm');
-          answers.push(await actions.ask({ prompt: 'hi' }));
-        },
-      }),
-    });
+    const asker = askerPlugin([{ prompt: 'hi' }], answers);
     const core = new Core({
       clock: new VirtualClock(),
       dataDir: keyedDir(),
@@ -329,6 +365,7 @@ describe('the anthropic plugin', () => {
       asker
     );
     await core.start();
+    await settle();
     expect(keys).toEqual(['sk-example-key']);
     expect(answers).toEqual([
       { ok: true, text: 'hello', model: 'claude-sonnet-5-5', usage: USAGE },
@@ -339,22 +376,11 @@ describe('the anthropic plugin', () => {
   it('logs each call itself, its caller, tokens and cost, and keeps the last 24 hours', async () => {
     const records: Record<string, unknown>[] = [];
     const warnings: string[] = [];
-    const asker = definePlugin({
-      manifest: {
-        id: 'asker',
-        kinds: ['agent'],
-        description: 'Asks',
-        inputs: { llm: { type: 'interface', plugin: 'anthropic', members: ['actions.ask'] } },
-      },
-      create: (ctx) => ({
-        async start() {
-          const { actions } = ctx.use<{ actions: { ask: Ask } }>('llm');
-          await actions.ask({ prompt: 'hi', system: 'Be brief.' });
-          await actions.ask({ prompt: 'hi', model: 'claude-new-1' });
-          await actions.ask({ prompt: 'hi', model: 'claude-new-1' });
-        },
-      }),
-    });
+    const asker = askerPlugin([
+      { prompt: 'hi', system: 'Be brief.' },
+      { prompt: 'hi', model: 'claude-new-1' },
+      { prompt: 'hi', model: 'claude-new-1' },
+    ]);
     const core = new Core({
       clock: new VirtualClock(),
       dataDir: keyedDir(),
@@ -370,10 +396,9 @@ describe('the anthropic plugin', () => {
       asker
     );
     await core.start();
-    // The owner's call from the panel is no node's.
-    expect(await core.controls.act('anthropic', 'ask', { prompt: 'hi' })).toMatchObject({
-      output: { ok: true },
-    });
+    await settle();
+    // The owner's job from the panel is no node's.
+    expect(await ownersJob(core, 'anthropic', { prompt: 'hi' })).toMatchObject({ ok: true });
     // 10 input, 5 output, 3 cache reads and 2 writes at Claude Opus 5.5's prices.
     const usd = (10 * 4 + 5 * 20 + 3 * 0.2 + 2 * 5) / 1_000_000;
     expect(records).toHaveLength(4);
@@ -421,21 +446,21 @@ describe('the anthropic plugin', () => {
     core.register(anthropicPlugin({ client: () => fakeClient({ text: 'a room' }) }));
     await core.start();
     const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
-    await core.controls.act('anthropic', 'ask', {
+    await ownersJob(core, 'anthropic', {
       prompt: 'hi',
       images: [
         { data: PNG, mime: 'image/png' },
         { data: PNG, mime: 'image/png' },
       ],
     });
-    await core.controls.act('anthropic', 'ask', {
-      prompt: 'hi',
-      images: [{ data: PNG, mime: 'image/tiff' }],
-    });
-    expect(records).toEqual([
-      expect.objectContaining({ ok: true, images: 2, imageBytes: 20 }),
-      expect.objectContaining({ ok: false, images: 1, imageBytes: 10, usd: 0 }),
-    ]);
+    // Images the API would refuse: refused as the job is submitted, nothing called or logged.
+    expect(
+      await ownersJob(core, 'anthropic', {
+        prompt: 'hi',
+        images: [{ data: PNG, mime: 'image/tiff' }],
+      })
+    ).toMatchObject({ error: expect.stringMatching(/^image 1: /u) as unknown, refused: true });
+    expect(records).toEqual([expect.objectContaining({ ok: true, images: 2, imageBytes: 20 })]);
     expect(JSON.stringify(records)).not.toContain('137');
     await core.stop();
   });
@@ -451,7 +476,7 @@ describe('the anthropic plugin', () => {
     });
     core.register(anthropicPlugin({ client: () => fakeClient(new Error('offline')) }));
     await core.start();
-    await core.controls.act('anthropic', 'ask', { prompt: 'hi', model: 'claude-haiku-5-5' });
+    await ownersJob(core, 'anthropic', { prompt: 'hi', model: 'claude-haiku-5-5' });
     expect(records).toEqual([
       expect.objectContaining({
         node: '(owner)',
@@ -463,6 +488,25 @@ describe('the anthropic plugin', () => {
       }),
     ]);
     await core.stop();
+  });
+
+  it('offers no ask: a module still bound to it is refused at load, told what replaces it (D210)', async () => {
+    const m = parseManifest(anthropicPlugin().manifest);
+    expect(Object.keys(m.interface.actions ?? {})).toEqual(['submit', 'wait']);
+    const old = definePlugin({
+      manifest: {
+        id: 'old-asker',
+        kinds: ['agent'],
+        description: 'Asks the old way',
+        inputs: { llm: { type: 'interface', plugin: 'anthropic', members: ['actions.ask'] } },
+      },
+      create: () => ({}),
+    });
+    const core = new Core({ clock: new VirtualClock(), dataDir: keyedDir() });
+    core.register(anthropicPlugin({ client: () => fakeClient({ text: 'hi' }) }), old);
+    await expect(core.start()).rejects.toThrow(
+      'node old-asker: input port llm: anthropic does not declare actions.ask (actions.ask was removed: submit a job (actions.submit) and wait for its end (actions.wait), or hear it on the anthropic events; D207, D209, D210) (edge anthropic.interface → old-asker.llm)'
+    );
   });
 
   it('makes the SDK’s client by default, under the account name it is given', async () => {
@@ -509,13 +553,14 @@ describe('its login from its node (D185)', () => {
       return core;
     };
     const first = await run();
-    // No key: it runs needing a login, and its ask answers so, without a call.
+    // No key: it runs needing a login, and its job fails so, without a call.
     expect(first.connector('quest-ai')?.status()).toMatchObject({
       state: 'closed',
       phase: 'needs login',
     });
-    expect(await first.controls.act('quest-ai', 'ask', { prompt: 'hi' })).toEqual({
-      output: { ok: false, error: NEEDS_KEY },
+    expect(await ownersJob(first, 'quest-ai', { prompt: 'hi' })).toEqual({
+      ok: false,
+      error: NEEDS_KEY,
     });
     expect(keys).toEqual([]);
     expect(
@@ -537,12 +582,11 @@ describe('its login from its node (D185)', () => {
     await first.stop();
     // Restarted, both ask with the one saved key; nothing in the volume holds it in clear.
     const second = await run();
-    expect(await second.controls.act('quest-ai', 'ask', { prompt: 'hi' })).toMatchObject({
-      output: { ok: true, text: 'hello' },
+    expect(await ownersJob(second, 'quest-ai', { prompt: 'hi' })).toMatchObject({
+      ok: true,
+      text: 'hello',
     });
-    expect(await second.controls.act('helper-ai', 'ask', { prompt: 'hi' })).toMatchObject({
-      output: { ok: true },
-    });
+    expect(await ownersJob(second, 'helper-ai', { prompt: 'hi' })).toMatchObject({ ok: true });
     expect(keys).toEqual([KEY, KEY]);
     const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true });
     for (const file of files.filter((d) => d.isFile()))

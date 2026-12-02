@@ -408,6 +408,21 @@ export const manifestSchema = z
           name,
           z.strictObject({ help: z.string(), input: schema.optional(), output: schema })
         ),
+        /**
+         * Members it once offered and no longer does (bot-os.md D210), each with what replaces
+         * it: `{ 'actions.ask': 'submit a job (actions.submit), and wait for it (actions.wait)' }`.
+         * The check names it where an input still needs one, so that a module bound to it learns
+         * the replacement at load rather than a bare "does not declare".
+         */
+        removed: z.record(
+          z
+            .string()
+            .regex(
+              /^(?:state|actions).[a-z][A-Za-z0-9_]*$/u,
+              'expected a member such as actions.ask'
+            ),
+          z.string().min(1)
+        ),
       })
       .partial()
       .default({}),
@@ -430,6 +445,16 @@ export const manifestSchema = z
   .superRefine((m, ctx) => {
     const reads = m.interface.state ?? {};
     const actions = m.interface.actions ?? {};
+    // A member removed is not offered as well (D210).
+    for (const member of Object.keys(m.interface.removed ?? {})) {
+      const [part, n] = member.split('.') as ['state' | 'actions', string];
+      if (Object.hasOwn(part === 'state' ? reads : actions, n))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['interface', 'removed', member],
+          message: `${member} is offered: a member removed is not declared too`,
+        });
+    }
     if (m.widget !== undefined) {
       for (const i of widgetIssues(m.widget, reads, actions))
         ctx.addIssue({ code: 'custom', path: ['widget', ...i.path], message: i.message });
@@ -896,6 +921,7 @@ function normalise<
       state?: Record<string, unknown> | undefined;
       actions?: Record<string, unknown> | undefined;
       commands?: Record<string, unknown> | undefined;
+      removed?: Record<string, string> | undefined;
     };
   },
 >(m: M) {
@@ -977,6 +1003,9 @@ function normalise<
     plugin: m.id,
     kinds: [...m.kinds],
     ...(Object.keys(schemas).length === 0 ? {} : { schemas }),
+    ...(m.interface.removed === undefined || Object.keys(m.interface.removed).length === 0
+      ? {}
+      : { removed: { ...m.interface.removed } }),
     members: [
       ...Object.keys(m.interface.state ?? {}).map((n) => `state.${n}`),
       ...Object.keys(m.interface.actions ?? {}).map((n) => `actions.${n}`),

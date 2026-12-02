@@ -76,7 +76,7 @@ export interface JobRequest extends Omit<KeptRequest, 'schema' | 'images'> {
   images?: readonly Media[];
 }
 
-/** What a job's run answered: `ask`'s answer, its cost (`undefined` when nothing was called). */
+/** What a job's run answered: its answer (`AskResult`), its cost (`undefined` when nothing was called). */
 export interface RunResult {
   result: { ok: true; [k: string]: unknown } | { ok: false; error: string; [k: string]: unknown };
   usd?: number | null;
@@ -138,7 +138,7 @@ export interface JobsOptions {
   clock: Clock;
   /** The model a request names none of: the configuration's. */
   model: string;
-  /** Runs a request for a node: `ask`'s call and its logging (D117). */
+  /** Runs a request for a node: the model's call and its logging (D117). */
   run: (request: JobRequest, node: string) => Promise<RunResult>;
   /** A job ended: its event (`anthropic.done` or `.failed`). */
   ended: (job: Readonly<JobEntry>) => void;
@@ -273,7 +273,7 @@ export class Jobs {
     return { id: job.id, state: job.state, existing: false };
   }
 
-  /** A job and its answer once ended (`ask`'s), or null for one not kept. */
+  /** A job and its answer once ended, or null for one not kept. */
   job(id: string): Ended | null {
     const j = this.#jobs.find((x) => x.id === id);
     if (j === undefined) return null;

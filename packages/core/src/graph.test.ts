@@ -126,6 +126,13 @@ describe('port types', () => {
     expect(mismatch(iface, { type: 'interface', plugin: 'p', members: [] })).toBe(
       'p does not declare state.x'
     );
+    // A member its plugin removed says what replaces it (D210).
+    expect(
+      mismatch(
+        { ...iface, members: ['state.x', 'state.y'] },
+        { type: 'interface', plugin: 'p', members: [], removed: { 'state.x': 'read state.z' } }
+      )
+    ).toBe('p does not declare state.x, state.y (state.x was removed: read state.z)');
     expect(mismatch(iface, { type: 'events', namespace: 'p' })).toBe(
       'events of p cannot bind interface of p'
     );
