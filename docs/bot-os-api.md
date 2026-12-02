@@ -3003,14 +3003,14 @@ ctx.bus.subscribe('anthropic', (e) => {
   the job (`it needs an API key: …`).
 - **Its end** is an event of the namespace `anthropic`, on the connector's events output:
   `anthropic.done` `{ id, node, key?, for?, model, usd }`, or `anthropic.failed`
-  `{ id, node, key?, for?, error, usd }` (`usd` its cost, `null` when unknown). Never the answer:
-  the event log keeps every event, and D117 keeps prompts and answers out of it.
+  `{ id, node, key?, for?, error, code, usd }` (`usd` its cost, `null` when unknown). Never the
+  answer: the event log keeps every event, and D117 keeps prompts and answers out of it.
 - **`job({ id })`** reads the job
-  (`{ id, node, key?, for?, priority, state, submitted, since, model, usd?, error? }`, `state`
-  `pending`, `running`, `done` or `failed`, the times ISO strings) and, once ended, its answer as
-  `result`. `output` has crossed the store as JSON: parse it with the schema. **`jobs`** reads the
-  queue: `{ pending, running, done, failed }`, the pending in the order they start, the rest newest
-  first, without answers; the 200 newest ended jobs are kept.
+  (`{ id, node, key?, for?, priority, state, submitted, since, model, usd?, error?, code? }`,
+  `state` `pending`, `running`, `done` or `failed`, the times ISO strings) and, once ended, its
+  answer as `result`. `output` has crossed the store as JSON: parse it with the schema. **`jobs`**
+  reads the queue: `{ pending, running, done, failed }`, the pending in the order they start, the
+  rest newest first, without answers; the 200 newest ended jobs are kept.
 - **A restart:** jobs are kept in the connector's store. One never sent runs after the restart; one
   whose request was out when the process stopped is not sent again (it may have been billed): it
   fails `interrupted: …`, and its caller decides. The ends are told once every node has started. The
@@ -3045,8 +3045,8 @@ ctx.bus.subscribe('anthropic', (e) => {
 - **What a module imports:** `@megabottron1999/connectors/plugins/anthropic.ts` alone, its internal
   files (`anthropic-flow.ts`, `anthropic-jobs.ts`) not: it exports the types of the job API
   (`SubmitRequest`, `Submit`, `Submitted`, `JobAnswer`, `Wait`, `AskResult`), the events' types
-  (`JOB_DONE`, `JOB_FAILED`), and re-exports `PRIORITY` (the priorities above) and `RESTARTING` (why
-  a `wait` rejects as the connector stops, below).
+  (`JOB_DONE`, `JOB_FAILED`), and re-exports `PRIORITY` (the priorities above), `RESTARTING` (why a
+  `wait` rejects as the connector stops, below) and the errors' codes (below).
 
 - **`wait({ id })`** (bot-os.md D209), an action: a promise of the job's end, resolved with what
   `job` reads once it ended (the job, its answer as `result`), at once for one ended already; it
@@ -3062,6 +3062,29 @@ ctx.bus.subscribe('anthropic', (e) => {
   ctx.store.write(`waiting-${roll.id}`, { id }); // to wait again after a restart
   const job = await llm.actions.wait({ id }); // rejects with RESTARTING as the connector stops
   if (job.result?.ok === true) use(Score.parse(job.result.output));
+  ```
+
+- **Errors carry a code** (bot-os.md D213): every error of the job API has a stable `code` beside
+  its message, which stays words; branch on the code, never on the text. A call throws, or its
+  promise rejects with, a `JobError` (an `Error`, its `name` `JobError`; `isJobError(e)` tells one):
+  `no-job` (`wait` for a job not kept), `restarting` (`wait` as the connector stops), `refused`
+  (`submit` refused the request before keeping it: images the API would refuse, a schema JSON Schema
+  cannot hold; nothing kept or paid), `owner-only` (a node calling `hold`). A failed job has its
+  `code` beside its `error` in its reads (`job`, `jobs`, `wait`'s answer), in its answer
+  (`result.code`) and in `anthropic.failed`: `interrupted` (its request was out when the process
+  stopped), `no-key`, `refusal` (the model refused), `cut-short` (it reached `maxTokens`),
+  `unreadable` (the answer did not fit its schema), `api-error`, `lost` (its request was not found
+  as it was to run), `error` (anything else, and a job failed before D213). `JOB_ERROR_CODES` lists
+  them; `anthropic.ts` exports it, `JobError`, `isJobError` and the type `JobErrorCode`.
+
+  ```ts
+  try {
+    const job = await llm.actions.wait({ id });
+    if (job.result?.ok === false && job.result.code === 'interrupted') retry(); // its caller decides
+  } catch (e) {
+    if (isJobError(e) && e.code === 'restarting') return; // wait again by its id at the next ready
+    throw e;
+  }
   ```
 
 **From `ask` to jobs** (for a module written before D210): the request is the same, `submit`'s, and

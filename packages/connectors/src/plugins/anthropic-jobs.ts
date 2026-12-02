@@ -45,6 +45,57 @@ export const ENDED_KEPT = 200;
 export const INTERRUPTED =
   'interrupted: the process stopped while its request was out; it may have been billed, and is not sent again';
 
+/**
+ * What an error of the job API is (D213), stable where its message is words: a module branches on
+ * `code`, never on the text.
+ *
+ * Thrown by a call (an `Error` of class `JobError`, its `code` one of these):
+ * - `no-job`: `wait` for a job not kept (never submitted, or forgotten);
+ * - `restarting`: `wait` as the connector stops (`RESTARTING`): wait again by the id once it runs;
+ * - `refused`: `submit` refused the request before keeping it (images the API would refuse, a schema
+ *   JSON Schema cannot hold): nothing kept or paid;
+ * - `owner-only`: `hold` called by a node.
+ *
+ * A failed job's (its `code` beside its `error`, in its reads, its answer and `anthropic.failed`):
+ * - `interrupted`: its request was out when the process stopped (`INTERRUPTED`), never sent again;
+ * - `no-key`: its node has no API key (`NEEDS_KEY`);
+ * - `refusal`: the model refused to answer;
+ * - `cut-short`: the answer reached its `maxTokens`;
+ * - `unreadable`: the answer did not fit its schema;
+ * - `api-error`: the API answered an error (a key refused, an image too large, an overload…);
+ * - `lost`: its request was not found in the store when it was to run;
+ * - `error`: anything else (and a job failed before D213, whose entry kept no code).
+ */
+export const JOB_ERROR_CODES = [
+  'no-job',
+  'restarting',
+  'refused',
+  'owner-only',
+  'interrupted',
+  'no-key',
+  'refusal',
+  'cut-short',
+  'unreadable',
+  'api-error',
+  'lost',
+  'error',
+] as const;
+export type JobErrorCode = (typeof JOB_ERROR_CODES)[number];
+
+/** An error the job API throws or rejects with (D213): its message, and its stable `code`. */
+export class JobError extends Error {
+  readonly code: JobErrorCode;
+  constructor(code: JobErrorCode, message: string) {
+    super(message);
+    this.name = 'JobError';
+    this.code = code;
+  }
+}
+
+/** Whether a value is an error of the job API, with its code (D213). */
+export const isJobError = (e: unknown): e is JobError =>
+  e instanceof Error && typeof (e as { code?: unknown }).code === 'string' && e.name === 'JobError';
+
 export const JOB_STATES = ['pending', 'running', 'done', 'failed'] as const;
 export type JobState = (typeof JOB_STATES)[number];
 
@@ -65,6 +116,8 @@ export interface JobEntry {
   /** Its cost in USD once ended, `null` when unknown (no price, or interrupted). */
   usd?: number | null;
   error?: string;
+  /** Why it failed, stable (D213); none on a job failed before it. */
+  code?: JobErrorCode;
 }
 
 /** A request as kept: JSON, its schema as JSON Schema, its images as files. */
@@ -88,7 +141,9 @@ export interface JobRequest extends Omit<KeptRequest, 'schema' | 'images'> {
 
 /** What a job's run answered: its answer (`AskResult`), its cost (`undefined` when nothing was called). */
 export interface RunResult {
-  result: { ok: true; [k: string]: unknown } | { ok: false; error: string; [k: string]: unknown };
+  result:
+    | { ok: true; [k: string]: unknown }
+    | { ok: false; error: string; code?: JobErrorCode; [k: string]: unknown };
   usd?: number | null;
 }
 
@@ -105,6 +160,7 @@ export const jobView = z.object({
   model: z.string(),
   usd: z.number().nullable().optional().describe('Its cost once ended; null when unknown'),
   error: z.string().optional(),
+  code: z.enum(JOB_ERROR_CODES).optional().describe('Why it failed, stable (D213)'),
   waits: z.string().optional().describe('Why it waits, while pending (D211)'),
 });
 export type JobView = z.infer<typeof jobView>;
@@ -141,6 +197,7 @@ export const viewOf = (j: JobEntry): JobView => ({
   model: j.model,
   ...(j.usd === undefined ? {} : { usd: j.usd }),
   ...(j.error === undefined ? {} : { error: j.error }),
+  ...(j.state === 'failed' ? { code: j.code ?? 'error' } : {}),
 });
 
 /** A job once ended, as `job` reads it and `wait` resolves with it: its answer as `result`. */
@@ -154,6 +211,14 @@ interface JobDoc {
 
 const docOf = (id: string): string => `job-${id}`;
 const imageOf = (id: string, n: number): string => `job-${id}-${String(n)}`;
+/** A schema as JSON Schema, refused (`refused`, D213) when JSON Schema cannot hold it. */
+function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
+  try {
+    return z.toJSONSchema(schema) as Record<string, unknown>;
+  } catch (e) {
+    throw new JobError('refused', e instanceof Error ? e.message : String(e));
+  }
+}
 const ended = (j: JobEntry): boolean => j.state === 'done' || j.state === 'failed';
 
 export interface JobsOptions {
@@ -218,7 +283,7 @@ export class Jobs {
     // so it counts against the cap, its cost unknown, from when it started (D211).
     for (const j of this.#jobs.filter((x) => x.state === 'running')) {
       this.#spent.push({ t: j.since, usd: null });
-      this.#end(j, { ok: false, error: INTERRUPTED }, null);
+      this.#end(j, { ok: false, error: INTERRUPTED, code: 'interrupted' }, null);
       this.#interrupted.push(j);
     }
     if (this.#interrupted.length > 0) this.#save();
@@ -244,7 +309,7 @@ export class Jobs {
     this.#o.clock.clearTimeout(this.#timer);
     const all = [...this.#waiting.values()].flat();
     this.#waiting.clear();
-    for (const w of all) w.reject(new Error(RESTARTING));
+    for (const w of all) w.reject(new JobError('restarting', RESTARTING));
   }
 
   /**
@@ -254,9 +319,9 @@ export class Jobs {
    */
   wait(id: string): Promise<Ended> {
     const j = this.#jobs.find((x) => x.id === id);
-    if (j === undefined) return Promise.reject(new Error(`no job ${id} is kept`));
+    if (j === undefined) return Promise.reject(new JobError('no-job', `no job ${id} is kept`));
     if (ended(j)) return Promise.resolve(this.job(id) as Ended);
-    if (this.#stopped) return Promise.reject(new Error(RESTARTING));
+    if (this.#stopped) return Promise.reject(new JobError('restarting', RESTARTING));
     return new Promise((resolve, reject) => {
       this.#waiting.set(id, [...(this.#waiting.get(id) ?? []), { resolve, reject }]);
     });
@@ -324,9 +389,7 @@ export class Jobs {
       ...(r.maxTokens === undefined ? {} : { maxTokens: r.maxTokens }),
       ...(r.effort === undefined ? {} : { effort: r.effort }),
       ...(r.cacheTtl === undefined ? {} : { cacheTtl: r.cacheTtl }),
-      ...(r.schema === undefined
-        ? {}
-        : { schema: z.toJSONSchema(r.schema) as Record<string, unknown> }),
+      ...(r.schema === undefined ? {} : { schema: jsonSchemaOf(r.schema) }),
       ...(r.images === undefined || r.images.length === 0 ? {} : { images: r.images.length }),
     };
     const t = this.#o.clock.now();
@@ -424,7 +487,7 @@ export class Jobs {
   async #run(j: JobEntry): Promise<void> {
     const request = this.#request(j);
     if (request === undefined) {
-      this.#end(j, { ok: false, error: 'its request was lost' });
+      this.#end(j, { ok: false, error: 'its request was lost', code: 'lost' });
       this.#save();
       this.#told(j);
       return;
@@ -435,7 +498,9 @@ export class Jobs {
     try {
       ran = await this.#o.run(request, j.node);
     } catch (e) {
-      ran = { result: { ok: false, error: e instanceof Error ? e.message : String(e) } };
+      ran = {
+        result: { ok: false, error: e instanceof Error ? e.message : String(e), code: 'error' },
+      };
     }
     if (this.#stopped) return;
     // What it cost counts against the cap (D211); nothing when nothing was called.
@@ -475,8 +540,10 @@ export class Jobs {
   #end(j: JobEntry, result: RunResult['result'], usd?: number | null): void {
     this.#enter(j, result.ok ? 'done' : 'failed');
     if (usd !== undefined) j.usd = usd;
-    if (!result.ok) j.error = result.error;
-    else if (typeof result['model'] === 'string') j.model = result['model'];
+    if (!result.ok) {
+      j.error = result.error;
+      j.code = result.code ?? 'error';
+    } else if (typeof result['model'] === 'string') j.model = result['model'];
     const images = this.#o.store.read<JobDoc>(docOf(j.id))?.request?.images ?? 0;
     for (let n = 0; n < images; n++) this.#o.store.files.delete(imageOf(j.id, n));
     this.#o.store.write(docOf(j.id), { result } satisfies JobDoc);

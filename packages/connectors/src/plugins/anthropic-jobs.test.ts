@@ -28,7 +28,9 @@ import {
   ENDED_KEPT,
   type FlowView,
   INTERRUPTED,
+  isJobError,
   type JobEntry,
+  JobError,
   Jobs,
   JOBS_DOC,
   type JobView,
@@ -266,7 +268,14 @@ describe('the anthropic connector’s jobs (D207)', () => {
     const job = failing.writer.submit({ prompt: 'hi', key: 'k' });
     await settle();
     expect(heard).toEqual([
-      expect.objectContaining({ type: JOB_FAILED, id: job.id, key: 'k', error: 'offline', usd: 0 }),
+      expect.objectContaining({
+        type: JOB_FAILED,
+        id: job.id,
+        key: 'k',
+        error: 'offline',
+        code: 'error',
+        usd: 0,
+      }),
     ]);
     expect(failing.writer.job(job.id)).toMatchObject({
       state: 'failed',
@@ -287,6 +296,13 @@ describe('the anthropic connector’s jobs (D207)', () => {
         images: [{ data: new Uint8Array([1, 2]), mime: 'image/tiff' }],
       })
     ).toThrow(/image 1/u);
+    // Its code says so, whatever the words (D213).
+    expect(() =>
+      failing.writer.submit({
+        prompt: 'hi',
+        images: [{ data: new Uint8Array([1, 2]), mime: 'image/tiff' }],
+      })
+    ).toThrow(expect.objectContaining({ name: 'JobError', code: 'refused' }) as unknown as Error);
     expect(
       (core(failing).controls.read('anthropic', 'jobs') as { value: Record<string, unknown[]> })
         .value['failed']
@@ -298,7 +314,13 @@ describe('the anthropic connector’s jobs (D207)', () => {
     const j = none.writer.submit({ prompt: 'hi' });
     await settle();
     expect(unkeyed).toEqual([
-      expect.objectContaining({ type: JOB_FAILED, id: j.id, error: NEEDS_KEY, usd: null }),
+      expect.objectContaining({
+        type: JOB_FAILED,
+        id: j.id,
+        error: NEEDS_KEY,
+        code: 'no-key',
+        usd: null,
+      }),
     ]);
     await none.core.stop();
   });
@@ -418,9 +440,11 @@ describe('the anthropic connector’s jobs (D207)', () => {
     expect(await first.writer.wait(quick.id)).toMatchObject({ id: quick.id, state: 'done' });
     // A job not kept.
     await expect(first.writer.wait('no-such-job')).rejects.toThrow('no job no-such-job is kept');
+    await expect(first.writer.wait('no-such-job')).rejects.toMatchObject({ code: 'no-job' });
     // The connector stops with the slow one out: every wait rejects at once, saying why.
     await first.core.stop();
     for (const w of twice) await expect(w).rejects.toThrow(RESTARTING);
+    for (const w of twice) await expect(w).rejects.toMatchObject({ code: 'restarting' });
     // The caller kept its id, and waits again once the connector runs: the job was out, so it
     // ended interrupted, not sent twice.
     const second = await started(dir, { client: () => fakeClient() }, []);
@@ -428,7 +452,8 @@ describe('the anthropic connector’s jobs (D207)', () => {
       id: slow.id,
       state: 'failed',
       error: INTERRUPTED,
-      result: { ok: false, error: INTERRUPTED },
+      code: 'interrupted',
+      result: { ok: false, error: INTERRUPTED, code: 'interrupted' },
     });
     // A job pending at the restart is waited for as it runs.
     const next = second.writer.submit({ prompt: 'next' });
@@ -516,6 +541,9 @@ describe('the anthropic connector’s jobs (D207)', () => {
     ).toMatchObject({ held: true, pending: 1, waits: 'held by the owner' });
     // A node bound to it may not hold everyone's queue.
     expect(() => second.writer.holdAsNode(false)).toThrow(/only the owner holds the queue/u);
+    expect(() => second.writer.holdAsNode(false)).toThrow(
+      expect.objectContaining({ code: 'owner-only' }) as unknown as Error
+    );
     await second.core.controls.act('anthropic', 'hold', { held: false });
     await settle();
     expect(requests).toHaveLength(1);
@@ -684,11 +712,63 @@ describe('Jobs, on their own', () => {
     other.start();
     other.submit({ request: { prompt: 'x' }, node: 'n' });
     await settle();
-    expect(ended.map((j) => [j.id, j.error])).toEqual([
-      ['lost', 'its request was lost'],
-      [thrown.id, 'boom'],
+    expect(ended.map((j) => [j.id, j.error, j.code])).toEqual([
+      ['lost', 'its request was lost', 'lost'],
+      [thrown.id, 'boom', 'error'],
     ]);
-    expect(odd.map((j) => j.error)).toEqual(['odd']);
+    expect(odd.map((j) => [j.error, j.code])).toEqual([['odd', 'error']]);
+  });
+
+  it('gives every error of its API a stable code beside its words (D213)', async () => {
+    const store = memory();
+    // A job failed before D213 kept no code: its reads say `error`.
+    store.write(JOBS_DOC, {
+      jobs: [
+        {
+          id: 'old',
+          node: 'n',
+          priority: 0,
+          state: 'failed',
+          submitted: 0,
+          since: 0,
+          model: 'm',
+          error: 'odd',
+        },
+      ],
+    });
+    const jobs = new Jobs({
+      store,
+      clock: new VirtualClock(),
+      model: 'm',
+      run: () => Promise.resolve({ result: { ok: true }, usd: 0 }),
+      ended: () => {},
+      interrupted: () => {},
+      rules: () => ({ parallel: 1000 }),
+    });
+    jobs.start();
+    expect(jobs.job('old')).toMatchObject({ state: 'failed', error: 'odd', code: 'error' });
+    expect(jobs.queue().failed[0]?.code).toBe('error');
+    // A job not failed has none.
+    const done = jobs.submit({ request: { prompt: 'x' }, node: 'n' });
+    expect(await jobs.wait(done.id)).not.toHaveProperty('code');
+    // A schema JSON Schema cannot hold: refused, nothing kept.
+    let refused: unknown;
+    try {
+      jobs.submit({ request: { prompt: 'x', schema: z.bigint() }, node: 'n' });
+    } catch (e) {
+      refused = e;
+    }
+    expect(refused).toBeInstanceOf(JobError);
+    expect(isJobError(refused) && refused.code).toBe('refused');
+    expect(jobs.queue().pending).toEqual([]);
+    const missing = await jobs.wait('none').catch((e: unknown) => e);
+    expect(isJobError(missing) && [missing.code, missing.message]).toEqual([
+      'no-job',
+      'no job none is kept',
+    ]);
+    jobs.stop();
+    expect(isJobError(new Error('plain'))).toBe(false);
+    expect(isJobError('restarting')).toBe(false);
   });
 
   it('does not write what a call answers after it stopped, nor start a job', async () => {

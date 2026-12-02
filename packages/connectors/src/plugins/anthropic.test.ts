@@ -219,6 +219,7 @@ describe('askWith', () => {
     expect(await unread({ prompt: 'roll', schema: roll })).toEqual({
       ok: false,
       error: 'unreadable answer',
+      code: 'unreadable',
       usage: USAGE,
     });
   });
@@ -226,19 +227,28 @@ describe('askWith', () => {
   it('fails a refusal, an answer cut short and an error, without throwing', async () => {
     const ask = (reply: Reply | Error): ReturnType<Ask> =>
       askWith(fakeClient(reply), defaults)({ prompt: 'hi' });
-    expect(await ask({ stop_reason: 'refusal' })).toMatchObject({ ok: false, error: 'refused' });
+    expect(await ask({ stop_reason: 'refusal' })).toMatchObject({
+      ok: false,
+      error: 'refused',
+      code: 'refusal',
+    });
     expect(await ask({ stop_reason: 'max_tokens' })).toMatchObject({
       ok: false,
       error: 'answer cut short',
+      code: 'cut-short',
     });
-    expect(await ask(new Error('offline'))).toEqual({ ok: false, error: 'offline' });
+    expect(await ask(new Error('offline'))).toEqual({ ok: false, error: 'offline', code: 'error' });
     const api = new Anthropic.APIError(429, undefined, 'slow down', new Headers());
-    expect(await ask(api)).toEqual({ ok: false, error: 'API error 429 slow down' });
+    expect(await ask(api)).toEqual({
+      ok: false,
+      error: 'API error 429 slow down',
+      code: 'api-error',
+    });
     const thrown = askWith(
       { messages: { parse: () => Promise.reject('odd') } } as unknown as AnthropicClient,
       defaults
     );
-    expect(await thrown({ prompt: 'hi' })).toEqual({ ok: false, error: 'odd' });
+    expect(await thrown({ prompt: 'hi' })).toEqual({ ok: false, error: 'odd', code: 'error' });
   });
 });
 
@@ -304,6 +314,7 @@ describe('ask with images (D152)', () => {
       ok: false,
       error:
         'image 1: image/bmp is not a type taken here (image/jpeg, image/png, image/gif, image/webp)',
+      code: 'refused',
     });
     expect(
       imagesRefusal({
@@ -570,6 +581,7 @@ describe('its login from its node (D185)', () => {
     expect(await ownersJob(first, 'quest-ai', { prompt: 'hi' })).toEqual({
       ok: false,
       error: NEEDS_KEY,
+      code: 'no-key',
     });
     expect(keys).toEqual([]);
     expect(

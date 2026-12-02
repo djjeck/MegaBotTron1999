@@ -48,7 +48,11 @@ import { z } from 'zod';
 import { PARALLEL, PRIORITY } from './anthropic-flow.ts';
 import {
   flowView,
+  isJobError,
+  JOB_ERROR_CODES,
   JOB_STATES,
+  JobError,
+  type JobErrorCode,
   Jobs,
   jobView,
   RESTARTING,
@@ -71,10 +75,10 @@ import {
 
 /**
  * What a module bound to the connector uses of its internal files, re-exported so that it imports
- * this module alone: the priorities by convention (D211), and why a `wait` rejects as the connector
- * stops (D209).
+ * this module alone: the priorities by convention (D211), why a `wait` rejects as the connector
+ * stops (D209), and the job API's errors and their codes (D213).
  */
-export { PRIORITY, RESTARTING };
+export { isJobError, JOB_ERROR_CODES, JobError, type JobErrorCode, PRIORITY, RESTARTING };
 
 export const ANTHROPIC = 'anthropic';
 /** Its view (bot-os.md D177, D211): its queue and what it spent, at `/v/<path>/`. */
@@ -314,7 +318,7 @@ export interface AskUsage {
 /** What a job answers: the text, and the parsed output when a schema was given; or why not. */
 export type AskResult<T = unknown> =
   | { ok: true; text: string; output?: T; model: string; usage: AskUsage }
-  | { ok: false; error: string; usage?: AskUsage };
+  | { ok: false; error: string; code: JobErrorCode; usage?: AskUsage };
 
 /** The call a job makes (`askWith`). */
 export type Ask = <T = unknown>(request: AskRequest<T>) => Promise<AskResult<T>>;
@@ -348,7 +352,12 @@ const askOutput = z.union([
     model: z.string(),
     usage,
   }),
-  z.object({ ok: z.literal(false), error: z.string(), usage: usage.optional() }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    code: z.enum(JOB_ERROR_CODES).optional().describe('Why it failed, stable (D213)'),
+    usage: usage.optional(),
+  }),
 ]);
 
 /** What `submit` takes: the request, and how the job is told apart and ordered (D207). */
@@ -465,7 +474,7 @@ function contentOf(r: Pick<AskRequest, 'images' | 'prompt'>): Anthropic.MessageP
 export function askWith(client: AnthropicClient, defaults: z.infer<typeof anthropicConfig>): Ask {
   return async <T>(r: AskRequest<T>): Promise<AskResult<T>> => {
     const refused = imagesRefusal(r);
-    if (refused !== undefined) return { ok: false, error: refused };
+    if (refused !== undefined) return { ok: false, error: refused, code: 'refused' };
     const effort = r.effort ?? defaults.effort;
     // The breakpoint after the system prompt: five minutes is the API's own default, so only an
     // hour is written out.
@@ -493,13 +502,14 @@ export function askWith(client: AnthropicClient, defaults: z.infer<typeof anthro
         cacheReadTokens: u.cache_read_input_tokens ?? 0,
         cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
       };
-      if (response.stop_reason === 'refusal') return { ok: false, error: 'refused', usage: used };
+      if (response.stop_reason === 'refusal')
+        return { ok: false, error: 'refused', code: 'refusal', usage: used };
       if (response.stop_reason === 'max_tokens')
-        return { ok: false, error: 'answer cut short', usage: used };
+        return { ok: false, error: 'answer cut short', code: 'cut-short', usage: used };
       const text = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       if (r.schema === undefined) return { ok: true, text, model: response.model, usage: used };
       if (response.parsed_output === null || response.parsed_output === undefined)
-        return { ok: false, error: 'unreadable answer', usage: used };
+        return { ok: false, error: 'unreadable answer', code: 'unreadable', usage: used };
       return {
         ok: true,
         text,
@@ -509,8 +519,12 @@ export function askWith(client: AnthropicClient, defaults: z.infer<typeof anthro
       };
     } catch (error) {
       if (error instanceof Anthropic.APIError)
-        return { ok: false, error: `API error ${error.message}` };
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        return { ok: false, error: `API error ${error.message}`, code: 'api-error' };
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        code: 'error',
+      };
     }
   };
 }
@@ -557,7 +571,11 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
           .object({ ...ending, model: z.string() })
           .describe('A job answered: its answer is in the job read'),
         [JOB_FAILED]: z
-          .object({ ...ending, error: z.string() })
+          .object({
+            ...ending,
+            error: z.string(),
+            code: z.enum(JOB_ERROR_CODES).describe('Why it failed, stable (D213)'),
+          })
           .describe('A job failed, with why (interrupted: it may have been billed, not resent)'),
       },
       model: true,
@@ -682,7 +700,7 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
       /** A call and its log; no cost without a key, when nothing was called. */
       const run = async (r: AskRequest, node: string): Promise<RunResult> => {
         // No key: a failed answer, not a call, so its callers keep running (D185).
-        if (asked === undefined) return { result: { ok: false, error: NEEDS_KEY } };
+        if (asked === undefined) return { result: { ok: false, error: NEEDS_KEY, code: 'no-key' } };
         const result = await asked(r);
         return { result, usd: logged(r, result, node) };
       };
@@ -700,7 +718,12 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             usd: j.usd ?? null,
           };
           if (j.state === 'done') ctx.bus.publish(JOB_DONE, { ...who, model: j.model });
-          else ctx.bus.publish(JOB_FAILED, { ...who, error: j.error ?? 'failed' });
+          else
+            ctx.bus.publish(JOB_FAILED, {
+              ...who,
+              error: j.error ?? 'failed',
+              code: j.code ?? 'error',
+            });
         },
         // Its request may have been billed: logged as a call of unknown cost (D117, D207).
         interrupted: (j) => {
@@ -728,7 +751,7 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
         const { key, priority, for: whom, ...request } = r;
         // Images the API would refuse are refused here, before anything is kept or paid (D152).
         const refused = imagesRefusal(request);
-        if (refused !== undefined) throw new Error(refused);
+        if (refused !== undefined) throw new JobError('refused', refused);
         return jobs.submit({
           request: request as AskRequest,
           node: call?.node ?? OWNER_CALLER,
@@ -762,7 +785,10 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
             // The owner's alone (D211): a node bound to it does not hold everyone's queue.
             hold: (input: { held: boolean }, call?: ActionCall) => {
               if (call?.node !== undefined)
-                throw new Error('only the owner holds the queue, from its node or a view');
+                throw new JobError(
+                  'owner-only',
+                  'only the owner holds the queue, from its node or a view'
+                );
               return jobs.hold(input.held);
             },
           },
