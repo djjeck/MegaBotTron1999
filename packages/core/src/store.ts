@@ -17,9 +17,11 @@
  * else the deployment's: bot-os.md D201), is refused with why. The files its plugin's nodes share
  * (`shared/<plugin>/files/`, D185) count against each of those nodes' totals (D202): a write to an
  * instance's counts them, and a write to the shared ones is refused if it would take any of those
- * nodes past its own. A migration's
- * staged copy hard-links the files rather than copying them: every write replaces a file by a
- * rename, never in place, so the store's own files stay as they were whatever the migration does.
+ * nodes past its own. What is known of each file is indexed in memory, one index a directory,
+ * kept by the core's writes and read again when the directory changes outside it (D212). A
+ * migration's staged copy hard-links the files rather than copying them: every write replaces a
+ * file by a rename, never in place, so the store's own files stay as they were whatever the
+ * migration does.
  *
  * Without a data directory the documents and the files live in memory, for tests.
  */
@@ -58,7 +60,12 @@ export interface StoreFiles {
   write(name: string, bytes: Uint8Array, options?: { type?: string }): void;
   /** A file's bytes, or undefined if there is none. */
   read(name: string): Uint8Array | undefined;
-  /** Each file, by name. */
+  /**
+   * A file's size, type and time, or undefined if there is none: from what the core keeps of its
+   * files, without reading them or listing them all (D212).
+   */
+  info(name: string): StoreFileInfo | undefined;
+  /** Each file, by name: from what the core keeps of its files, none read (D212). */
   list(): StoreFileInfo[];
   delete(name: string): void;
 }
@@ -169,28 +176,101 @@ interface FileBackend {
   set(name: string, bytes: Uint8Array, meta: FileMeta): void;
   delete(name: string): void;
   list(): StoreFileInfo[];
-  /** What its files take together, in bytes, but `except`'s: their sizes alone, nothing else read. */
+  /** What its files take together, in bytes, but `except`'s: from their index, none read. */
   used(except?: string): number;
 }
 
-/** An instance's files on disk: `<dir>/<name>`, and what is kept of each in `<dir>/.meta/`. */
+/**
+ * How long after a directory last changed its time cannot prove that nothing changed since: a file
+ * system keeps a directory's time to a tick (a few milliseconds; FAT's two seconds), so a change
+ * made outside the core in the tick of one of its own may leave the time as it was.
+ */
+const RACY_MS = 2000;
+
+/** A directory's identity and last change (its inode and time), or `-` for none. */
+function stampOf(dir: string, at: number): { stamp: string; racy: boolean } {
+  const s = fs.statSync(dir, { bigint: true, throwIfNoEntry: false });
+  if (s === undefined) return { stamp: '-', racy: false };
+  return { stamp: `${s.ino}:${s.mtimeNs}`, racy: at - Number(s.mtimeMs) < RACY_MS };
+}
+
+/**
+ * An instance's files on disk: `<dir>/<name>`, and what is kept of each in `<dir>/.meta/`.
+ *
+ * What is known of each file (its size, type and time) is indexed in memory (#107): read whole at
+ * the first listing, then kept by the core's own writes and deletes, so that a listing, a file's
+ * info and what the files take read no file. The stores keep one per directory, which every store
+ * opened on it shares. A change made outside the core (a file put back by hand) changes the
+ * directory's time, or `.meta/`'s, which each look checks (two `stat`s): changed, the index is read
+ * again. Within a tick of the directory's last change its time proves nothing, and the names are
+ * read too (one `readdir`), the index read again if they differ.
+ */
 class DirFiles implements FileBackend {
   readonly dir: string;
+  /** What is known of each file, by name; undefined until first needed, or once forgotten. */
+  private index: Map<string, StoreFileInfo> | undefined;
+  /** Every name in the directory when it was indexed (a directory among them), but the dotted. */
+  private names = new Set<string>();
+  /** The directory's stamp and `.meta/`'s when the index was last known current. */
+  private stamp = '';
+  /** Whether that stamp was taken within a tick of a change (`RACY_MS`). */
+  private racy = false;
   constructor(dir: string) {
     this.dir = dir;
   }
   private meta(name: string): string {
     return path.join(this.dir, '.meta', `${name}.json`);
   }
-  get(name: string): Uint8Array | undefined {
+  /** The two directories' stamps now. */
+  private stamps(): { stamp: string; racy: boolean } {
+    const at = Date.now();
+    const files = stampOf(this.dir, at);
+    const meta = stampOf(path.join(this.dir, '.meta'), at);
+    return { stamp: `${files.stamp}|${meta.stamp}`, racy: files.racy || meta.racy };
+  }
+  /** The directory's non-dotted names, none for no directory. */
+  private listed(): string[] {
     try {
-      return fs.readFileSync(path.join(this.dir, name));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      throw e;
+      return fs.readdirSync(this.dir).filter((n) => !n.startsWith('.'));
+    } catch {
+      return [];
     }
   }
-  info(name: string): StoreFileInfo | undefined {
+  /** The index, read again if the directory changed outside the core since it was. */
+  private current(): Map<string, StoreFileInfo> {
+    const now = this.stamps();
+    if (this.index !== undefined && now.stamp === this.stamp) {
+      if (!this.racy) return this.index;
+      const names = this.listed();
+      if (names.length === this.names.size && names.every((n) => this.names.has(n))) {
+        this.racy = now.racy;
+        return this.index;
+      }
+    }
+    const index = new Map<string, StoreFileInfo>();
+    const names = this.listed();
+    for (const n of names) {
+      const f = this.read(n);
+      if (f !== undefined) index.set(n, f);
+    }
+    this.index = index;
+    this.names = new Set(names);
+    this.stamp = now.stamp;
+    this.racy = now.racy;
+    return index;
+  }
+  /** After a change of the core's own: the stamps it left are current. */
+  private restamp(): void {
+    const now = this.stamps();
+    this.stamp = now.stamp;
+    this.racy = now.racy;
+  }
+  /** Reads the index again at the next look: the directory was replaced (a migration's commit). */
+  forget(): void {
+    this.index = undefined;
+  }
+  /** One file's info, from the disk. */
+  private read(name: string): StoreFileInfo | undefined {
     let stat: fs.Stats;
     try {
       stat = fs.statSync(path.join(this.dir, name));
@@ -211,40 +291,44 @@ class DirFiles implements FileBackend {
       written: typeof meta.written === 'number' ? meta.written : Math.round(stat.mtimeMs),
     };
   }
+  get(name: string): Uint8Array | undefined {
+    try {
+      return fs.readFileSync(path.join(this.dir, name));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw e;
+    }
+  }
+  info(name: string): StoreFileInfo | undefined {
+    // Not indexed yet: the one file read, rather than every one.
+    const f = this.index === undefined ? this.read(name) : this.current().get(name);
+    return f === undefined ? undefined : { ...f };
+  }
   set(name: string, bytes: Uint8Array, meta: FileMeta): void {
+    const index = this.current();
     fs.mkdirSync(path.join(this.dir, '.meta'), { recursive: true, mode: 0o700 });
     // The temporary's name starts with a dot, which no file's name does.
     writeAtomic(path.join(this.dir, name), path.join(this.dir, `.${name}.tmp`), bytes);
     const file = this.meta(name);
     writeAtomic(file, `${file}.tmp`, `${JSON.stringify(meta)}\n`);
+    index.set(name, { name, size: bytes.byteLength, ...meta });
+    this.names.add(name);
+    this.restamp();
   }
   delete(name: string): void {
+    const index = this.current();
     fs.rmSync(path.join(this.dir, name), { force: true });
     fs.rmSync(this.meta(name), { force: true });
+    index.delete(name);
+    this.names.delete(name);
+    this.restamp();
   }
   list(): StoreFileInfo[] {
-    let names: string[];
-    try {
-      names = fs.readdirSync(this.dir);
-    } catch {
-      return [];
-    }
-    return names
-      .filter((n) => !n.startsWith('.'))
-      .map((n) => this.info(n))
-      .filter((f) => f !== undefined);
+    return [...this.current().values()].map((f) => ({ ...f }));
   }
   used(except?: string): number {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(this.dir, { withFileTypes: true });
-    } catch {
-      return 0;
-    }
     let sum = 0;
-    for (const e of entries)
-      if (e.isFile() && !e.name.startsWith('.') && e.name !== except)
-        sum += fs.statSync(path.join(this.dir, e.name), { throwIfNoEntry: false })?.size ?? 0;
+    for (const [name, f] of this.current()) if (name !== except) sum += f.size;
     return sum;
   }
 }
@@ -332,7 +416,6 @@ class BackendFiles implements StoreFiles {
     checkFileName(name);
     return this.backend.get(name);
   }
-  /** A file's name, size, type and time, or undefined if there is none. */
   info(name: string): StoreFileInfo | undefined {
     checkFileName(name);
     return this.backend.info(name);
@@ -514,6 +597,8 @@ export class Stores {
   private readonly totals = new Map<string, number>();
   /** The plugin each instance runs, whose shared files count against its total (D202). */
   private readonly plugins = new Map<string, string>();
+  /** Each store's files on disk, by directory: one each, its index shared by every store opened. */
+  private readonly dirFiles = new Map<string, DirFiles>();
 
   constructor(dataDir?: string, o: StoresOptions = {}) {
     this.dataDir = dataDir;
@@ -549,17 +634,28 @@ export class Stores {
       .sort();
   }
 
+  /** The files of the store in `dir`: one for each directory, kept, so that its index is too. */
+  private filesIn(dir: string): DirFiles {
+    const at = path.join(dir, FILES_DIR);
+    let files = this.dirFiles.get(at);
+    if (files === undefined) {
+      files = new DirFiles(at);
+      this.dirFiles.set(at, files);
+    }
+    return files;
+  }
+
   /** A store's files where they are, without making a store: for what they take. */
   private filesBackend(id: string): FileBackend {
     const dir = this.dirOf(id);
     return dir === undefined
       ? new MemoryFiles(this.memoryFiles.get(id) ?? new Map())
-      : new DirFiles(path.join(dir, FILES_DIR));
+      : this.filesIn(dir);
   }
 
   /**
    * What the files an instance's plugin's nodes share take, in bytes (D202): 0 for an instance
-   * whose plugin is not known (a shared store's own id among them). Their sizes alone are read.
+   * whose plugin is not known (a shared store's own id among them), from its index.
    */
   sharedUsed(id: string): number {
     const plugin = this.plugins.get(id);
@@ -648,7 +744,10 @@ export class Stores {
     if (dir === undefined) {
       this.memory.delete(id);
       this.memoryFiles.delete(id);
-    } else fs.rmSync(dir, { recursive: true, force: true });
+    } else {
+      fs.rmSync(dir, { recursive: true, force: true });
+      this.dirFiles.get(path.join(dir, FILES_DIR))?.forget();
+    }
   }
 
   /** A plugin's store. */
@@ -661,11 +760,7 @@ export class Stores {
     const dir = this.dirOf(id);
     const changed = (): void => this.changed(id);
     if (dir !== undefined)
-      return new BackendStore(
-        new DirBackend(dir),
-        this.filesOn(new DirFiles(path.join(dir, FILES_DIR)), id),
-        changed
-      );
+      return new BackendStore(new DirBackend(dir), this.filesOn(this.filesIn(dir), id), changed);
     let docs = this.memory.get(id);
     if (docs === undefined) {
       docs = new Map();
@@ -738,6 +833,7 @@ export class Stores {
     const dir = this.dirOf(id);
     if (dir === undefined || fs.existsSync(dir) || !fs.existsSync(`${dir}.old`)) return;
     fs.renameSync(`${dir}.old`, dir);
+    this.dirFiles.get(path.join(dir, FILES_DIR))?.forget();
   }
 
   /**
@@ -783,6 +879,8 @@ export class Stores {
     if (fs.existsSync(dir)) fs.renameSync(dir, old);
     fs.renameSync(`${dir}.migrating`, dir);
     fs.rmSync(old, { recursive: true, force: true });
+    // The stores opened before see the files the migration made.
+    this.dirFiles.get(path.join(dir, FILES_DIR))?.forget();
   }
 }
 

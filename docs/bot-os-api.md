@@ -1374,6 +1374,7 @@ its documents, never as base64 in a document nor on a share mounted into the con
 interface StoreFiles {
   write(name: string, bytes: Uint8Array, options?: { type?: string }): void;
   read(name: string): Uint8Array | undefined;
+  info(name: string): { name: string; size: number; type: string; written: number } | undefined;
   list(): { name: string; size: number; type: string; written: number }[]; // by name
   delete(name: string): void;
 }
@@ -1384,6 +1385,18 @@ interface StoreFiles {
   none given, it is guessed from the name's extension (`png`, `jpg`/`jpeg`, `gif`, `webp`, `svg`,
   `pdf`, `txt`, `json`), else `application/octet-stream`. `written` is the core's clock, in
   milliseconds. What `read` returns is the plugin's to change: it is not the stored file.
+- **Looked up, not listed** (bot-os.md D212, #107): `info(name)` is one file's size, type and time
+  (undefined for none), without a listing; `list()` is every file's. Neither reads a file: the core
+  keeps what it knows of each in memory, one index a store's directory, read whole at the first
+  listing (a lookup before it reads the one file) and kept by the core's own writes and deletes;
+  what a node's files take (its total, D201; its plugin's shared ones, D202), the node's panel and
+  `GET /files` (D203) read it too. Each look checks the times of the files' directory and of
+  `.meta/` (two `stat`s): a file put back or taken away by hand changes them, and the index is read
+  again. Within two seconds of the directory's last change, which a file system's time cannot tell
+  apart from what follows it in the same tick, the names are read as well (one `readdir`). What it
+  cannot see: a file's bytes or kept type changed by hand, its name kept, in place (a copy over it,
+  which leaves the directory's time) or in the very tick of a write of the core's: seen once the
+  directory changes outside the core again, or at the next start. What each look answers is a copy.
 - **On disk:** `<instance>/files/<name>`, mode 600 in a directory of mode 700, written atomically (a
   temporary file, flushed, then renamed), as a document is; its type and time are kept beside it
   (`files/.meta/<name>.json`), written just after its bytes, so a crash between the two leaves the
@@ -3309,7 +3322,7 @@ interface MediaLimits {
   `maxBytes`; undefined when it can. The outbox's photos (`photoRefusal`, `PHOTO_MIMES`) and a job's
   images check with it.
 - **`mediaOfFile(files, name)`**: a file of the plugin's store (§4.2) as a `Media`, its type the one
-  kept with it; undefined when there is none.
+  kept with it (`files.info`, not a listing: D212); undefined when there is none.
 - **`mediaField(limits?)`** (bot-os.md D155): a `Media` within `limits`, as a schema: refused with
   `mediaRefusal`'s why past them, its JSON Schema saying `media: { kinds?, mimes?, maxBytes? }`.
   `mediaSchema`'s says `media: {}`. The editor's forms draw a property whose schema says `media` as

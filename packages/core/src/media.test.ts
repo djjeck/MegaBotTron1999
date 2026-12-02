@@ -159,8 +159,8 @@ describe('mediaOfFile', () => {
     await kit.start();
     expect(got).toEqual([{ data: room.data, mime: 'image/png' }, undefined]);
     await kit.stop();
-    // A file listed without a type (as a store could not tell) is plain bytes.
-    expect(mediaOfFile({ read: () => JPEG, list: () => [] }, 'x')).toEqual({
+    // A file without info (as a store could not tell) is plain bytes.
+    expect(mediaOfFile({ read: () => JPEG, info: () => undefined }, 'x')).toEqual({
       data: JPEG,
       mime: 'application/octet-stream',
     });

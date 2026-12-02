@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mediaOfFile } from './media.ts';
 import { type MigrationStore, sharedStoreId, type StoreFiles, Stores } from './store.ts';
 
 // Windows has no POSIX modes: there, a file's is 0o666 (0o444 read-only), whatever was asked.
@@ -376,6 +377,100 @@ describe('a store’s files (D149)', () => {
     expect(store.files.list().find((f) => f.name === 'keep.png')?.written).toBe(5);
     expect(fs.readdirSync(path.join(dataDir, 'instances'))).toEqual(['a']);
   });
+
+  it('indexes them: a lookup and a listing read no file, writes and deletes keep it (D212)', () => {
+    const many = 600;
+    let t = 1;
+    const stores = new Stores(dataDir, { now: () => t++ });
+    const files = stores.open('mover').files;
+    for (let i = 0; i < many; i++)
+      files.write(`card-${i}.png`, new Uint8Array(1 + (i % 7)), { type: 'image/png' });
+    const listed = files.list();
+    expect(listed).toHaveLength(many);
+    const dir = path.join(dataDir, 'instances', 'mover', 'files');
+    const calls = (): { stat: number; read: number; readdir: number } => ({
+      stat: stat.mock.calls.length,
+      read: read.mock.calls.length,
+      readdir: readdir.mock.calls.length,
+    });
+    const stat = vi.spyOn(fs, 'statSync');
+    const read = vi.spyOn(fs, 'readFileSync');
+    const readdir = vi.spyOn(fs, 'readdirSync');
+    try {
+      // After a restart, a lookup before any listing reads the one file, not the directory.
+      const again = new Stores(dataDir).open('mover').files;
+      expect(again.info('card-300.png')).toEqual({
+        name: 'card-300.png',
+        size: 7,
+        type: 'image/png',
+        written: 301,
+      });
+      expect(mediaOfFile(again, 'card-300.png')).toMatchObject({ mime: 'image/png' });
+      expect(again.info('none')).toBeUndefined();
+      expect(() => again.info('../x')).toThrow('not a file name');
+      expect(calls().stat).toBeLessThan(10);
+      expect(calls().readdir).toBe(0);
+      // The first listing reads them all, once, as they were written.
+      expect(again.list()).toEqual(listed);
+      vi.clearAllMocks();
+      // Then neither a listing, nor a lookup, nor what they take reads a file: the directories'
+      // times are looked at, and within a tick of a change their names.
+      expect(again.list()).toEqual(listed);
+      expect(mediaOfFile(again, 'card-1.png')?.mime).toBe('image/png');
+      expect((again as StoreFiles & { used(): number }).used()).toBe(
+        listed.reduce((n, f) => n + f.size, 0)
+      );
+      expect(calls()).toEqual({ stat: 6, read: 1, readdir: expect.any(Number) });
+      expect(calls().readdir).toBeLessThanOrEqual(3);
+      // A write, a replacement and a delete keep it, with no file read again.
+      vi.clearAllMocks();
+      again.write('new.gif', Uint8Array.from([1, 2]));
+      again.write('card-0.png', new Uint8Array(40), { type: 'image/webp' });
+      again.delete('card-1.png');
+      expect(calls().read).toBe(0);
+      expect(calls().stat).toBeLessThan(30);
+      const now = again.list();
+      expect(now).toHaveLength(many);
+      expect(now.find((f) => f.name === 'new.gif')).toMatchObject({ size: 2, type: 'image/gif' });
+      expect(again.info('card-0.png')).toMatchObject({ size: 40, type: 'image/webp' });
+      expect(again.info('card-1.png')).toBeUndefined();
+      // What it answers is a copy: changing it changes nothing kept.
+      (again.info('new.gif') as { size: number }).size = 99;
+      (again.list()[0] as { size: number }).size = 99;
+      expect(again.info('new.gif')?.size).toBe(2);
+      expect(again.list()).toEqual(now);
+      // A restart reads them again, as the index had them.
+      expect(new Stores(dataDir).open('mover').files.list()).toEqual(now);
+      // Changed outside the core (a file put back, one taken away, by hand): seen at the next look.
+      fs.writeFileSync(path.join(dir, 'put.txt'), 'abc');
+      fs.rmSync(path.join(dir, 'card-2.png'));
+      expect(again.info('put.txt')).toMatchObject({ size: 3, type: 'text/plain' });
+      expect(again.info('card-2.png')).toBeUndefined();
+      // Long after the directory's last change, its time alone proves it unchanged.
+      const later = Date.now() + 60_000;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+      try {
+        again.list();
+        vi.clearAllMocks();
+        expect(again.list()).toHaveLength(many);
+        expect(calls()).toEqual({ stat: 2, read: 0, readdir: 0 });
+        // And a change by hand changes it.
+        fs.rmSync(path.join(dir, 'card-3.png'));
+        expect(again.info('card-3.png')).toBeUndefined();
+        expect(again.list()).toHaveLength(many - 1);
+      } finally {
+        clock.mockRestore();
+      }
+      // Another store opened on the instance shares the index; a deleted store forgets it.
+      expect(stores.open('mover').files.info('put.txt')?.size).toBe(3);
+      stores.delete('mover');
+      expect(files.list()).toEqual([]);
+      expect(files.info('put.txt')).toBeUndefined();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    // Six hundred files written one by one, flushed: slow on a busy runner.
+  }, 30_000);
 
   it('keeps them in memory without a data directory, a migration’s seen by a store opened before', async () => {
     const stores = new Stores(undefined, { now: () => 7 });

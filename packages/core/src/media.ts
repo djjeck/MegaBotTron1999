@@ -216,15 +216,15 @@ export const mediaResultSchema = z.union([
 
 /**
  * A file of a plugin's store (D149) as a `Media`: its bytes and the type kept with it; undefined
- * when there is no such file. What a plugin answers from its files, as a connector does from the
- * network.
+ * when there is no such file, its type looked up alone (`files.info`). What a plugin answers from
+ * its files, as a connector does from the network.
  */
 export function mediaOfFile(
-  files: Pick<StoreFiles, 'read' | 'list'>,
+  files: Pick<StoreFiles, 'read' | 'info'>,
   name: string
 ): Media | undefined {
   const data = files.read(name);
   if (data === undefined) return undefined;
-  const type = files.list().find((f) => f.name === name)?.type;
-  return { data, mime: type ?? 'application/octet-stream' };
+  // The one file's info, not a listing of them all (D212).
+  return { data, mime: files.info(name)?.type ?? 'application/octet-stream' };
 }

@@ -450,7 +450,7 @@ export class Controls {
 
   /**
    * What a node's files take and may (D201), its plugin's shared ones counted (D202), while there
-   * are any; their sizes alone are read.
+   * are any; from the files' index, none read (D212).
    */
   private filesUsage(id: string): FilesUsage | undefined {
     const files = this.host.files?.(id);
