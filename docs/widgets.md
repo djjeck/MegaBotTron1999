@@ -39,13 +39,14 @@ bundle.
 
 ## Placing it
 
-A view names a widget as `<module id>/<name>`, with the reads and actions of its node it may use and
-the options it is given:
+A view names a widget as `<module id>/<name>`, with the reads and actions of its node it may use,
+the inputs of the view whose nodes' files it may show (`files`), and the options it is given:
 
 ```ts
 // A section of its own: its value the read's at `path`.
 { show: 'widget', from: 'shop', read: 'summary', path: 'latest', label: 'Latest',
-  widget: 'shop/content', reads: ['ad'], actions: ['rewrite', 'reroll'], options: { size: 'large' } }
+  widget: 'shop/content', reads: ['ad'], actions: ['rewrite', 'reroll'], files: ['cast'],
+  options: { size: 'large' } }
 
 // A table's column (a drawer's field, a gallery's badge too): its value the row's at `path`, or
 // the row itself without one. It is neither sorted nor searched.
@@ -57,7 +58,10 @@ the options it is given:
 
 `reads` and `actions` are checked against the node bound to the leaf's input, as a row action's are,
 and added to that input's members, so that its edge binds only to a node that offers them. A widget
-may use no other: `read` and `act` refuse a name its placement does not give. A module's widget is
+may use no other: `read` and `act` refuse a name its placement does not give. `files` names
+interface inputs of the view (the manifest's check refuses another), whose nodes' files the widget
+may show besides its own node's (bot-os.md D220): wire the node that keeps them (a cast that keeps
+the sellers' faces) to an input of the view, rather than copying its files. A module's widget is
 drawn in a view only, never on a node's card in the editor.
 
 ## What it is given
@@ -77,14 +81,16 @@ Its bundle's default export is a function component of `WidgetProps`:
 | `openDialog` | `openDialog(close => content, { title?, wide? })`: the page's dialog over the page; returns `close`          |
 | `people`     | `people(ids)` (API `"2"`): the people these ids name, in order (below)                                       |
 | `Chart`      | (API `"3"`) The shell's chart, a component: `<props.Chart chart={…} value={rows} />` (below)                 |
+| `fileUrl`    | `fileUrl(name, from?)` (API `"3"`): a file's address, its node's or a `files` input's node's (below)         |
 | `tokens`     | The view's theme tokens as CSS values: `tokens.accent` is `var(--view-accent)`, light or dark as the page is |
 
 A widget that throws, or whose bundle does not load or exports no component, shows why in its place;
 the rest of the page goes on. The dialog is the browser's modal `<dialog>`, in the view's body (its
-tokens and its module's stylesheet hold there); it stays open while the widget's row changes or
-goes, and closes with its button, Escape, or `close`. Its content is drawn by the page, so a dialog
-that changes (a busy button, an answer) is a component with its own state, given what it needs from
-the widget's props.
+tokens and its module's stylesheet hold there), at most the screen's height: its body scrolls, its
+title bar and ✕ staying in sight (bot-os.md D221), so a long form needs no height of its own; it
+stays open while the widget's row changes or goes, and closes with its button, Escape, or `close`.
+Its content is drawn by the page, so a dialog that changes (a busy button, an answer) is a component
+with its own state, given what it needs from the widget's props.
 
 ```tsx
 import type { WidgetProps } from '@megabottron1999/core';
@@ -213,6 +219,20 @@ export default function Donations(props: WidgetProps) {
 To choose the measure itself rather than offer the choice, a widget gives `y` the one it wants and
 no `pick`.
 
+### Files
+
+`fileUrl(name)` is the address of a file its node keeps, for an `<img src>` or a link
+(`GET /plugins/<node>/files/<name>`, from the page's address, behind the UI's login: a raster
+picture inline, any other file as a download, never run in the page): no address built by hand.
+`fileUrl(name, from)` is a file of the node bound to the view's input `from`, one its placement
+names in `files` (bot-os.md D220); it throws for an input not named, and answers `undefined` while
+that input is not wired, so that the widget shows a placeholder. Files are only read this way.
+
+```tsx
+const face = props.fileUrl(`face-${seller.id}.png`, 'cast');
+return face === undefined ? <span>No cast wired</span> : <img src={face} alt={seller.name} />;
+```
+
 Its types come from `@megabottron1999/core`, which a module repository vendors already
 (bot-os-api.md §7.5); they name no React type, so they bind the widget to no React version. **Import
 them with `import type`**: esbuild drops that statement whole, where an inline
@@ -274,9 +294,9 @@ module's: a module has no npm dependencies, §7.1) holds the tools, pinned to ex
   installed from a branch keeps its version across commits). Bump the version as a release of the
   module asks, not for the cache.
 - **The widget API:** `api` in `module.json` says which `WidgetProps` the bundle was built against:
-  `"1"`, `"2"` (`people`, D206) or `"3"` (`Chart`, D219), the shell drawing all three. When the
-  shell's moves on (bot-os.md P13: until launch it may change, with its modules), rebuild against
-  the new types and change `api` with it.
+  `"1"`, `"2"` (`people`, D206) or `"3"` (`Chart` and `fileUrl`, D219, D220), the shell drawing all
+  three. When the shell's moves on (bot-os.md P13: until launch it may change, with its modules),
+  rebuild against the new types and change `api` with it.
 
 ## Checking it in CI
 

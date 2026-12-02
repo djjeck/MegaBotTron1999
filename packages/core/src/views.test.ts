@@ -282,3 +282,37 @@ describe('a view’s selector (D170)', () => {
     ]);
   });
 });
+
+describe('a widget showing the files of another node it is wired to (D220)', () => {
+  const placed = (files: string[]) =>
+    view({
+      inputs: {
+        ledger: { type: 'interface', plugin: 'ledger', optional: true },
+        cast: { type: 'interface', plugin: 'cast', optional: true },
+        chat: { type: 'chat-in', optional: true },
+      },
+      view: {
+        title: 'Ledger',
+        sections: [
+          { show: 'widget', from: 'ledger', read: 'players', widget: 'shop/face', files },
+          {
+            show: 'table',
+            from: 'ledger',
+            read: 'players',
+            columns: ['name', { widget: 'shop/face', label: 'Face', files }],
+          },
+        ],
+      },
+    });
+
+  it('names interface inputs of the view, none of their members needed', () => {
+    const m = parseManifest(placed(['cast']));
+    expect(m.inputs['cast']).toMatchObject({ type: 'interface', plugin: 'cast', members: [] });
+    expect(() => parseManifest(placed(['chat']))).toThrow(
+      'view.sections.0.files.0: chat is not among its interface inputs'
+    );
+    expect(() => parseManifest(placed(['nowhere']))).toThrow(
+      'view.sections.1.columns.1.files.0: nowhere is not among its interface inputs'
+    );
+  });
+});

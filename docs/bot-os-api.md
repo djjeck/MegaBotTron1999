@@ -471,24 +471,29 @@ the kind of section and nothing else; `format` says how a value is drawn.
   [widgets.md](widgets.md)): React components a module ships, each built into an ES module (its
   bundle) that its `module.json` declares (§7.1), which a view places as `<module>/<name>`: a leaf
   of its own
-  (`{ show: 'widget', from, read, input?, path?, label?, widget, reads?, actions?, options? }`, its
-  value its read's at `path`), a column (a drawer's field, a gallery's badge) or a gallery's `card`
-  (the row's value at its `path`, or the row). `reads` and `actions` name the members of its node it
-  may use: checked against the bound node and added to the input's members, as a row action's. The
-  page imports its bundle from the instance (`GET /widgets/<module>/<name>.js?v=<hash>`, §4.11) and
-  draws it with `WidgetProps` (`module-widget.ts`, widget API `"3"`, which still draws a widget
-  built for `"1"` or `"2"`): `value`, `row`, `options`, `node`, `revision` (one more each time the
-  view hears its node change, D173), `read` and `act` (its node's reads and actions its placement
-  names, as the view's own reads and a row's buttons; an action asks the node's leaves again),
-  `openDialog` (the page's modal `<dialog>`, in the view's body), `tokens` (`var(--view-<name>)`),
-  since `"2"` `people(ids)` (the graph's people, D206: each
+  (`{ show: 'widget', from, read, input?, path?, label?, widget, reads?, actions?, files?, options? }`,
+  its value its read's at `path`), a column (a drawer's field, a gallery's badge) or a gallery's
+  `card` (the row's value at its `path`, or the row). `reads` and `actions` name the members of its
+  node it may use: checked against the bound node and added to the input's members, as a row
+  action's; `files` (D220), the interface inputs of the view whose nodes' files it may show besides
+  its own node's (the manifest's check refuses another). The page imports its bundle from the
+  instance (`GET /widgets/<module>/<name>.js?v=<hash>`, §4.11) and draws it with `WidgetProps`
+  (`module-widget.ts`, widget API `"3"`, which still draws a widget built for `"1"` or `"2"`):
+  `value`, `row`, `options`, `node`, `revision` (one more each time the view hears its node change,
+  D173), `read` and `act` (its node's reads and actions its placement names, as the view's own reads
+  and a row's buttons; an action asks the node's leaves again), `openDialog` (the page's modal
+  `<dialog>`, in the view's body, its title bar and ✕ staying as its body scrolls, D221), `tokens`
+  (`var(--view-<name>)`), since `"2"` `people(ids)` (the graph's people, D206: each
   `{ id, known, username?, name?, bot?, label }`, in order), and since `"3"` `Chart` (the view's
   chart as a component, D219: `<props.Chart chart={…} value={rows} />`, `chart` a `chart` or
-  `timeseries` leaf without its read, its controls included, Plot loaded once for the page). It runs
-  in the page, with the page's React: its `react`, `react/jsx-runtime` and `react-dom` imports are
-  the app's, through the page's import map (`packages/web/src/widget-runtime.ts`). One unknown,
-  refused, not loaded or failing shows why in its place, the page going on. A module's widget is
-  never drawn on a node's card.
+  `timeseries` leaf without its read, its controls included, Plot loaded once for the page) and
+  `fileUrl(name, from?)` (D220: a file's address, `GET /plugins/<node>/files/<name>` from the
+  page's, of its node or of the node bound to the input `from` its `files` names; it throws for
+  another, and answers undefined while that input is not wired). It runs in the page, with the
+  page's React: its `react`, `react/jsx-runtime` and `react-dom` imports are the app's, through the
+  page's import map (`packages/web/src/widget-runtime.ts`). One unknown, refused, not loaded or
+  failing shows why in its place, the page going on. A module's widget is never drawn on a node's
+  card.
 
 **Chat commands (P11).** A command of `interface.commands` has its `help` (the owner's words: the
 owner's menu, the UI, the agents), its `args`, its `aliases` (other names it answers to, in no menu;

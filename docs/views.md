@@ -364,9 +364,11 @@ its `path` or the row itself, and a gallery's card in the picture's place:
 { show: 'gallery', from: 'shop', read: 'ads', card: { widget: 'shop/content' }, caption: 'item' }
 ```
 
-`reads` and `actions` are the members of its node it may use, checked as a row action's; `options`
-are given to it as written. It may open a dialog over the page. One that fails says why in its
-place. How a module writes, builds and ships one: [widgets.md](widgets.md).
+`reads` and `actions` are the members of its node it may use, checked as a row action's; `files`,
+the inputs of the view whose nodes' files it may show besides its own node's (D220: a seller's face
+kept by a cast node wired to the view's `cast` input, `files: ['cast']`); `options` are given to it
+as written. It may open a dialog over the page. One that fails says why in its place. How a module
+writes, builds and ships one: [widgets.md](widgets.md).
 
 ## The layouts
 

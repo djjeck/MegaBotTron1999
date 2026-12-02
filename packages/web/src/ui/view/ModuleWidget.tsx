@@ -15,6 +15,8 @@
  *   other lookups (`ui/people.tsx`).
  * - **The shell's chart** (D219): `Chart`, the view's own chart (`Chart.tsx`, its chunk loaded
  *   once, as a view's chart loads it), in a box of its own.
+ * - **Files** (D220): `fileUrl(name, from?)`, a file's address, of its node, or of the node bound to
+ *   an input of the view its placement names in `files`.
  * - **The dialog:** `openDialog` opens the page's, a `<dialog>` in the view's body (its tokens and
  *   its stylesheet hold there), above the page, kept open while the widget's row changes or goes.
  * - **Failure:** a widget unknown, refused, whose bundle does not load or exports no component, or
@@ -75,6 +77,10 @@ export function WidgetChart(props: WidgetChartProps) {
     </div>
   );
 }
+
+/** A node's file, as the page serves it (`GET /plugins/<id>/files/<name>`), from the page's address. */
+export const fileAddress = (node: string, name: string): string =>
+  new URL(`api/plugins/${seg(node)}/files/${seg(name)}`, document.baseURI).href;
 
 /** The theme's tokens as a widget is given them (D175): each a CSS variable of the view's. */
 export const TOKENS: WidgetTokens = {
@@ -155,6 +161,8 @@ export interface WidgetDialogOpen {
 export interface WidgetPage {
   /** The widgets the instance offers; undefined from an older one. */
   catalog: WidgetCatalog | undefined;
+  /** The node bound to each input of the view (D220), by input. */
+  bound: Readonly<Record<string, string>>;
   /** Each node's revision: one more each time the page hears it change. */
   revisions: Readonly<Record<string, number>>;
   /** Asks a node's leaves again, after an action ran on it. */
@@ -254,8 +262,23 @@ export function ModuleWidget(props: { placement: WidgetPlacement; value: unknown
         scope?.refresh(node);
         return out;
       },
+      fileUrl: (name: string, from?: string): string | undefined => {
+        if (from === undefined) return fileAddress(node, name);
+        if (!(placement.files ?? []).includes(from))
+          throw new Error(`${from} is not among the inputs its view names for its files (files)`);
+        const other = scope?.bound[from];
+        return other === undefined ? undefined : fileAddress(other, name);
+      },
     };
-  }, [node, placement.reads, placement.actions, scope?.refresh, scope?.loggedOut]);
+  }, [
+    node,
+    placement.reads,
+    placement.actions,
+    placement.files,
+    scope?.bound,
+    scope?.refresh,
+    scope?.loggedOut,
+  ]);
   if (scope === undefined)
     return <WidgetError widget={ref} text="a module’s widget is drawn in a view only" />;
   if (entry === undefined)
@@ -283,6 +306,7 @@ export function ModuleWidget(props: { placement: WidgetPlacement; value: unknown
     tokens: TOKENS,
     people: resolvePeople,
     Chart: WidgetChart as unknown as WidgetProps['Chart'],
+    fileUrl: calls.fileUrl,
   };
   return (
     <WidgetBoundary key={url} widget={ref}>

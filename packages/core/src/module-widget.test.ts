@@ -27,7 +27,7 @@ import {
 
 const WIDGETS = {
   card: { bundle: 'widgets/card.js', api: '1' },
-  // Widget API 2 (D206) adds `people`, 3 the shell's chart (D219): all are drawn.
+  // Widget API 2 (D206) adds `people`, 3 the shell's chart and files (D219, D220): all are drawn.
   next: { bundle: 'widgets/card.js', api: '2' },
   third: { bundle: 'widgets/card.js', api: '3' },
   old: { bundle: 'widgets/old.js', api: '0' },

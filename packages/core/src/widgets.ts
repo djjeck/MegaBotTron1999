@@ -89,10 +89,16 @@ const actionName = z
   .string()
   .regex(/^[a-z][A-Za-z0-9_]*$/u, 'expected an action’s name such as repaint');
 
+/** An input port's name, as a view's section names the one its node is bound to. */
+const inputPort = z
+  .string()
+  .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, 'expected an input port’s name');
+
 /**
  * A module's widget placed in a view (D200): which one (`<module>/<name>`), the reads and actions
  * of its node it may ask and run (checked against the bound node, and added to its input's members
- * as a row action's are), and options given to it as they are written.
+ * as a row action's are), the inputs of the view whose nodes' files it may show besides its own
+ * node's (`files`, D220), and options given to it as they are written.
  */
 const placement = {
   widget: z
@@ -100,6 +106,7 @@ const placement = {
     .regex(WIDGET_REF, 'expected a module’s widget as <module>/<name>, such as shop/content'),
   reads: z.array(readName).min(1).optional(),
   actions: z.array(actionName).min(1).optional(),
+  files: z.array(inputPort).min(1).optional(),
   options: z.record(z.string(), z.unknown()).optional(),
 };
 
@@ -127,6 +134,7 @@ const formatted = z
     widget: placement.widget.optional(),
     reads: placement.reads,
     actions: placement.actions,
+    files: placement.files,
     options: placement.options,
     format: format.optional(),
     /** Phase 1's `format`, for a picture column: read as it. */
@@ -245,11 +253,6 @@ const max = z.number().int().positive().optional();
 const search = z.union([z.literal(true), z.array(path).min(1)]).optional();
 /** How many rows or items a page of it holds; past it, it pages. */
 const pageSize = z.number().int().min(1).max(500).optional();
-
-/** An input port's name, as a view's section names the one its node is bound to. */
-const inputPort = z
-  .string()
-  .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, 'expected an input port’s name');
 
 /** A row's drawer's title, fields and actions (D170):  what a widget's table's drawer may hold. */
 const detailBase = {
@@ -831,6 +834,8 @@ export interface WidgetPlacement {
   widget: string;
   reads?: string[] | undefined;
   actions?: string[] | undefined;
+  /** The inputs of the view whose nodes' files it may show (D220). */
+  files?: string[] | undefined;
   options?: Record<string, unknown> | undefined;
 }
 

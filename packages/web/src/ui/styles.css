@@ -4182,7 +4182,16 @@ button.sort {
 .widget-dialog::backdrop {
   background: color-mix(in srgb, black 35%, transparent);
 }
+/*
+ * The dialog's body scrolls under its title bar, which stays with its ✕ (D221): the dialog a
+ * column, its height the screen's at most.
+ */
+.widget-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 .widget-dialog > header {
+  flex: none;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -4193,6 +4202,8 @@ button.sort {
   margin: 0;
 }
 .widget-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--view-space);
 }

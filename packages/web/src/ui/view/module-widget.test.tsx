@@ -8,6 +8,8 @@
  */
 import { describeNodes, parseManifest } from '@megabottron1999/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { GraphViewData, WidgetProps } from '#src/ui/api.ts';
@@ -260,6 +262,7 @@ function page(more: Partial<WidgetPage> = {}): WidgetPage & { node: string } {
   return {
     node: 'shop',
     catalog: { api: '1', widgets: { 'test/probe': { version: '1.0.0' } } },
+    bound: { shop: 'shop', cast: 'cast-2' },
     revisions: { shop: 7 },
     refresh: () => {},
     loggedOut: () => {},
@@ -350,6 +353,24 @@ describe('what a widget is given (D200)', () => {
     await expect(p.people(['1010'])).rejects.toThrow('the instance did not say who 1010 is');
   });
 
+  it('gives a file’s address, its node’s or a wired input’s its placement names (API 3, D220)', async () => {
+    serve();
+    const seen = probe(() => <span>drawn</span>, page(), { files: ['cast', 'bank'] });
+    await screen.findByText('drawn');
+    const p = seen[0] as WidgetProps;
+    expect(p.fileUrl('face 1.png')).toBe(
+      new URL('api/plugins/shop/files/face%201.png', document.baseURI).href
+    );
+    expect(p.fileUrl('face.png', 'cast')).toBe(
+      new URL('api/plugins/cast-2/files/face.png', document.baseURI).href
+    );
+    // An input it names, not wired: no address yet.
+    expect(p.fileUrl('face.png', 'bank')).toBeUndefined();
+    expect(() => p.fileUrl('face.png', 'shop')).toThrow(
+      'shop is not among the inputs its view names for its files (files)'
+    );
+  });
+
   it('draws the shell’s chart (API 3, D219), its spans and its legend', async () => {
     serve();
     const rows = [
@@ -385,5 +406,19 @@ describe('what a widget is given (D200)', () => {
     expect(screen.getByRole('alert').textContent).toBe(
       'Widget test/probe: a module’s widget is drawn in a view only'
     );
+  });
+});
+
+describe('the shell’s dialog (D221)', () => {
+  it('scrolls its body under its title bar, which stays', () => {
+    const css = fs.readFileSync(path.join(import.meta.dirname, '../styles.css'), 'utf8');
+    const rule = (selector: string): string => {
+      const start = css.indexOf(`\n${selector} {`);
+      return start < 0 ? '' : css.slice(start, css.indexOf('}', start));
+    };
+    expect(rule('.widget-dialog[open]')).toContain('flex-direction: column;');
+    expect(rule('.widget-dialog > header')).toContain('flex: none;');
+    expect(rule('.widget-dialog-body')).toContain('min-height: 0;');
+    expect(rule('.widget-dialog-body')).toContain('overflow-y: auto;');
   });
 });

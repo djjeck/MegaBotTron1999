@@ -411,12 +411,13 @@ export function ViewPage(props: PageProps) {
   const widgets = useMemo<WidgetPage>(
     () => ({
       catalog: view.data?.widgets,
+      bound,
       revisions,
       refresh,
       loggedOut: props.loggedOut,
       openDialog: dialogs.open,
     }),
-    [view.data?.widgets, revisions, refresh, props.loggedOut, dialogs.open]
+    [view.data?.widgets, bound, revisions, refresh, props.loggedOut, dialogs.open]
   );
 
   const home = <a href="../../#/graph">← Graph</a>;

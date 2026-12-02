@@ -310,28 +310,29 @@ the server that guards them.
   `view/ModuleWidget.tsx` imports a widget's bundle from the instance
   (`api/widgets/<module>/<name>.js?v=<hash>`, its content's hash, once per page) and draws it in a
   cell, a gallery's card or a section, within an error boundary, with its node's reads and actions,
-  the page's dialog, the tokens and the view's chart (`Chart`, D219); the widget shares the app's
-  React through the import map that the build puts first in `index.html`, mapping `react`,
-  `react/jsx-runtime` and `react-dom` to `dist/widget-runtime/*.js` (`src/widget-runtime.ts`,
-  `vite.config.ts`), which hand out what the app put on a global; the server's CSP allows that one
-  inline script by its hash. Each leaf says it is loading, says when it is empty, and says its
-  read's error in its own card; only the open tab's reads are asked, and after an action those of
-  its node. **Live** (docs/bot-os.md D173, `view/live.ts`): a view hears its bound nodes' changes on
-  one stream (`GET /api/changes`, closed while its tab is hidden) and asks again, in one batch
-  (`POST /api/reads`), only the reads of the nodes changed; all of them when the tab shows again and
-  every two minutes (`SAFETY_REFRESH_MS`); its layout again once the stream, opened again, says the
-  instance started at another time (a restart), and every ten minutes. A field whose schema says
-  `options` (a read of its node gives its choices, `OptionsField.tsx`) is a choice of them in any
-  form that knows its node: a row action's, or an action called from the node's panel. The map's bar
-  heads with the instance's switches: `instance on` or `off`, **Turn off** (asking first) or **Turn
-  on**, and **Kill all** (every plugin's safety stop, asking first). Select one node or several
-  (Shift, Ctrl or Cmd with a click; Shift and drag for a box) and **Kill selected** kills each: its
-  plugin's own safety stop, then stopped, kept across restarts; a stopped node's panel has **Clear
-  stop**, a change of the draft that Review lists and Apply makes (`clear-stop`, then the restart),
-  and its forms stay editable. The layout is ELK's (`flow.ts`, elkjs, docs/bot-os.md D195): left to
-  right, its layers ordered to cut the crossings, every edge in horizontal and vertical segments
-  around the nodes, on tracks of their own (`route.ts`); a node dragged onto a column is pinned to
-  it, the rest flowed around it (`columns.ts`, docs/bot-os.md D196): the columns show as it moves
+  the page's dialog (its body scrolling under its title bar, D221), the tokens, the view's chart
+  (`Chart`, D219) and files' addresses (`fileUrl`, D220); the widget shares the app's React through
+  the import map that the build puts first in `index.html`, mapping `react`, `react/jsx-runtime` and
+  `react-dom` to `dist/widget-runtime/*.js` (`src/widget-runtime.ts`, `vite.config.ts`), which hand
+  out what the app put on a global; the server's CSP allows that one inline script by its hash. Each
+  leaf says it is loading, says when it is empty, and says its read's error in its own card; only
+  the open tab's reads are asked, and after an action those of its node. **Live** (docs/bot-os.md
+  D173, `view/live.ts`): a view hears its bound nodes' changes on one stream (`GET /api/changes`,
+  closed while its tab is hidden) and asks again, in one batch (`POST /api/reads`), only the reads
+  of the nodes changed; all of them when the tab shows again and every two minutes
+  (`SAFETY_REFRESH_MS`); its layout again once the stream, opened again, says the instance started
+  at another time (a restart), and every ten minutes. A field whose schema says `options` (a read of
+  its node gives its choices, `OptionsField.tsx`) is a choice of them in any form that knows its
+  node: a row action's, or an action called from the node's panel. The map's bar heads with the
+  instance's switches: `instance on` or `off`, **Turn off** (asking first) or **Turn on**, and
+  **Kill all** (every plugin's safety stop, asking first). Select one node or several (Shift, Ctrl
+  or Cmd with a click; Shift and drag for a box) and **Kill selected** kills each: its plugin's own
+  safety stop, then stopped, kept across restarts; a stopped node's panel has **Clear stop**, a
+  change of the draft that Review lists and Apply makes (`clear-stop`, then the restart), and its
+  forms stay editable. The layout is ELK's (`flow.ts`, elkjs, docs/bot-os.md D195): left to right,
+  its layers ordered to cut the crossings, every edge in horizontal and vertical segments around the
+  nodes, on tracks of their own (`route.ts`); a node dragged onto a column is pinned to it, the rest
+  flowed around it (`columns.ts`, docs/bot-os.md D196): the columns show as it moves
   (`ColumnGuides.tsx`), the gap between two, and the area just past the outer columns, a `+` for a
   new column, further out an unpin area; a subgraph's deck is dragged as a card, and double-clicked
   to drill in (one on the map outside the box goes up); nodes of one column are stacked, an edge

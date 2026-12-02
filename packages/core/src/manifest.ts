@@ -519,7 +519,20 @@ export const manifestSchema = z
           });
       };
       if (m.view.selector !== undefined) from(m.view.selector.from, ['view', 'selector']);
-      for (const { leaf, path } of viewLeaves(m.view)) from(leaf.from, ['view', ...path]);
+      for (const { leaf, path } of viewLeaves(m.view)) {
+        from(leaf.from, ['view', ...path]);
+        // The inputs whose nodes' files a widget shows (D220) are the view's too.
+        for (const { placement, path: at } of placementsOf(leaf))
+          (placement.files ?? []).forEach((port, i) => {
+            const input = Object.hasOwn(m.inputs, port) ? m.inputs[port] : undefined;
+            if (input?.type !== 'interface')
+              ctx.addIssue({
+                code: 'custom',
+                path: ['view', ...path, ...at, 'files', i],
+                message: `${port} is not among its interface inputs`,
+              });
+          });
+      }
       for (const { count, path } of viewCounts(m.view)) from(count.from, ['view', ...path]);
       // A tab shown while an input is bound (D215) names one of its interface inputs.
       for (const { when, path } of viewTabsWhen(m.view)) {

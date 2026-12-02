@@ -20,7 +20,7 @@ import { z } from 'zod';
 
 /**
  * The widget API this shell offers: the version of `WidgetProps` (`"2"` added `people`, bot-os.md
- * D206; `"3"` the shell's `Chart`, D219). A widget whose `api` is none of
+ * D206; `"3"` the shell's `Chart`, D219, and `fileUrl`, D220). A widget whose `api` is none of
  * `WIDGET_APIS` is refused, its place in the view saying why.
  */
 export const WIDGET_API = '3';
@@ -194,8 +194,8 @@ export interface WidgetChartProps {
 }
 
 /**
- * What a widget is given (widget API `"3"`; `"2"`'s without `Chart`, `"1"`'s without
- * `people` too): its value, the node it reads and acts on, the shell's dialog and chart, and
+ * What a widget is given (widget API `"3"`; `"2"`'s without `Chart` and `fileUrl`, `"1"`'s without
+ * `people` too): its value, the node it reads and acts on, the shell's dialog, chart and files, and
  * the theme's tokens. A widget is a React function component of these props, its bundle's default
  * export.
  */
@@ -255,6 +255,14 @@ export interface WidgetProps<V = unknown, O = Readonly<Record<string, unknown>>>
    * again as its value changes: `<props.Chart chart={{ show: 'timeseries', x: 'at', … }} value={rows} />`.
    */
   Chart: (props: WidgetChartProps) => WidgetElement;
+  /**
+   * The address of a file a node keeps (widget API `"3"`, bot-os.md D220), for an `<img src>` or a
+   * link: its own node's; or, with `from`, the node bound to that input of the view, one its
+   * placement names in `files` (else it throws, saying why). Read only, as the owner's pages read
+   * files (`GET /plugins/<node>/files/<name>`, behind the login, a raster picture inline, any other
+   * file as a download); undefined while that input is not wired.
+   */
+  fileUrl(name: string, from?: string): string | undefined;
 }
 
 /** A widget: a React function component of `WidgetProps`, its bundle's default export. */
