@@ -13,6 +13,8 @@
  *   leaves again. `revision` moves on as the view hears its node change (D173).
  * - **People:** `people(ids)` names them from the graph's people directory (D206), with the page's
  *   other lookups (`ui/people.tsx`).
+ * - **The shell's chart** (D219): `Chart`, the view's own chart (`Chart.tsx`, its chunk loaded
+ *   once, as a view's chart loads it), in a box of its own.
  * - **The dialog:** `openDialog` opens the page's, a `<dialog>` in the view's body (its tokens and
  *   its stylesheet hold there), above the page, kept open while the widget's row changes or goes.
  * - **Failure:** a widget unknown, refused, whose bundle does not load or exports no component, or
@@ -20,11 +22,22 @@
  */
 import type { ErrorInfo, ReactNode } from 'react';
 import * as React from 'react';
-import { Component, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import * as JsxRuntime from 'react/jsx-runtime';
 import * as ReactDom from 'react-dom';
 import type {
   WidgetCatalog,
+  WidgetChartProps,
   WidgetDialogOptions,
   WidgetPlacement,
   WidgetProps,
@@ -44,7 +57,24 @@ host[Symbol.for(WIDGET_HOST)] ??= {
 };
 
 /** The widget API the page draws (`WIDGET_API`): a widget built for another is refused by the core. */
-const API = '2';
+const API = '3';
+
+/** The view's chart (D174, D219), a chunk of its own, loaded once whatever draws it. */
+const ViewChart = lazy(() => import('./Chart.tsx'));
+
+/**
+ * The shell's chart as a widget draws it (`WidgetProps.Chart`, D219): the view's, in a box of its
+ * own (an element whose root is a `<div>`, as `WidgetElement` says), Plot loading the first time.
+ */
+export function WidgetChart(props: WidgetChartProps) {
+  return (
+    <div className="widget-chart">
+      <Suspense fallback={<p className="muted loading">Loading the chart…</p>}>
+        <ViewChart chart={props.chart} value={props.value} empty={props.empty ?? 'Nothing yet'} />
+      </Suspense>
+    </div>
+  );
+}
 
 /** The theme's tokens as a widget is given them (D175): each a CSS variable of the view's. */
 export const TOKENS: WidgetTokens = {
@@ -252,6 +282,7 @@ export function ModuleWidget(props: { placement: WidgetPlacement; value: unknown
     openDialog: scope.openDialog,
     tokens: TOKENS,
     people: resolvePeople,
+    Chart: WidgetChart as unknown as WidgetProps['Chart'],
   };
   return (
     <WidgetBoundary key={url} widget={ref}>

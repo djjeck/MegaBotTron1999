@@ -4242,7 +4242,66 @@ button.sort {
    * the page's colour): the card's surface, so that its text shows in the dark scheme too (D176).
    * On the SVG itself, where Plot's own sheet sets it.
    */
-  --plot-background: var(--view-surface);
+  --plot-background: var(--view-surface, var(--bg));
+}
+/*
+ * A time chart's controls (D219): the span shown and the measure plotted above it, its legend
+ * below, each series a button that hides or shows it; they wrap on a phone.
+ */
+.chart-controls,
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+.chart-controls {
+  margin-bottom: 0.4rem;
+}
+.chart-controls .segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--view-line, var(--line));
+  border-radius: var(--view-radius, 6px);
+  overflow: hidden;
+}
+.chart-controls .segmented button {
+  border: 0;
+  border-radius: 0;
+  padding: 0.25rem 0.6rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.85em;
+}
+.chart-controls .segmented button + button {
+  border-left: 1px solid var(--view-line, var(--line));
+}
+.chart-controls .segmented button.on {
+  background: var(--view-accent, var(--accent));
+  color: var(--view-background, var(--accent-fg));
+}
+.chart-legend {
+  margin-top: 0.3rem;
+}
+.chart-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  padding: 0.15rem 0.3rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.85em;
+}
+.chart-legend button.off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.chart-swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
 }
 
 /*

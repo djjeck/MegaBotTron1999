@@ -297,6 +297,57 @@ The same chart can go to the owner's chat as one picture: a plugin draws it with
 `ctx.render.chart(spec, rows)`, the leaf without its `from` and `read`, its rows given
 (bot-os-api.md §4.13).
 
+### A time chart's controls: spans, a measure picked, series hidden
+
+```ts
+{
+  show: 'timeseries', from: 'shop', read: 'donations', label: 'Donations per day',
+  x: 'at', interval: 'day', timeZone: 'Europe/Rome',
+  series: 'counted', seriesLabels: { true: 'Counted', false: 'Not counted' }, stack: true,
+  y: [{ path: 'coins', label: 'Coins', unit: '₭' }, { label: 'Donations' }], pick: true,
+  ranges: true, range: '1m',
+}
+```
+
+A chart the owner explores (bot-os.md D219): above it, the span it shows and the measure it plots;
+below it, its legend.
+
+- `pick: true`: the measures of `y` are choices, one plotted at a time (the first at first, a select
+  to change it), each point's tooltip giving the others: here the coins given each day, or the
+  donations counted.
+- `ranges`: the spans offered, counted back from now, the time axis that span: `true` for `1d`,
+  `1w`, `1m` and `all`, or a list of `1d`, `1w`, `1m`, `3m`, `1y`, `all`; `range` the one shown at
+  first (else the last offered). The y-axis fits the points shown.
+- Several series have a **legend** below, each a button that hides or shows its series, the others
+  keeping their colours.
+- **Gaps** stay gaps: a line breaks where its points stop. With an `interval`, an interval with no
+  row is 0 for a count or a sum (none were counted), and a break for a `mean`, `min` or `max`; with
+  none, two points further apart than `gap` hours break it (`gap: 6`), else five times the series'
+  usual step.
+- With no `interval`, each point is a row, and its tooltip shows its row's plain fields, or those of
+  `tip` (`tip: ['change', 'via']`).
+
+A value of series rather than rows, such as a market that keeps each company's value at each update,
+one list of points per company, is drawn one line each with `each`:
+
+```ts
+// market: { [company]: { name: string, points: { t: string, value: number, change: number, via: string }[] } }
+{
+  show: 'timeseries', from: 'shop', read: 'market', label: 'Market',
+  x: 't', y: 'value', ranges: true, gap: 12,
+  each: { points: 'points', label: 'name' },
+}
+```
+
+`each` says that the value at `path` is a record (or a list) whose each entry is one series: its
+points at `points` (the entry itself, for a record of lists), named by `label` (else by its key,
+renamed by `seriesLabels`). Not with `series`, nor with several measures not picked.
+
+A module's widget draws the same chart in its own place, given its rows:
+`<props.Chart chart={…} value={rows} />` ([widgets.md](widgets.md)). And the state viewer draws one
+for a state's value whose schema marks it as a series,
+`.meta({ series: { time: 't', value: 'value' } })` (bot-os-api.md §5).
+
 ### widget: a module's own component
 
 ```ts

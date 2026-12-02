@@ -197,8 +197,10 @@ the server that guards them.
   a table of keys and values, an object folded, a value as a labelled line; its card shows a line of
   it. A value its schema marks as a person's id (`.meta({ person: true })`, docs/bot-os.md D206) is
   drawn by name, `@username` else the display name, the id on hover (`people.tsx`, which asks
-  `POST /people/resolve` once for the ids drawn together, as a view's `person` format does). A
-  running connector's panel lists its **Queue** (`Queue.tsx`, D73): each send waiting, until when,
+  `POST /people/resolve` once for the ids drawn together, as a view's `person` format does). A value
+  its schema marks as a series through time (`.meta({ series: { time, value } })`, docs/bot-os.md
+  D219) is drawn as the view's time chart (`view/Chart.tsx`, loaded lazily), its rows a click away.
+  A running connector's panel lists its **Queue** (`Queue.tsx`, D73): each send waiting, until when,
   and the nodes that asked for it with what cancels them, a send several share marked so, and the
   sends coalesced since the start with the pairs of nodes that shared them. A node of the instance
   whose plugin keeps files (`ctx.store.files`, docs/bot-os.md D149) lists them under **Files**
@@ -298,15 +300,17 @@ the server that guards them.
   (`Gallery.tsx`), a row's drawer, the whole screen on a phone, its row in the address
   (`Drawer.tsx`, `?row=`), values by their format (`cells.tsx`), and charts and time series drawn by
   Observable Plot (`Chart.tsx`, docs/bot-os.md D174, a chunk of its own loaded only on a view with a
-  chart, its series in the `--view-chart-<n>` colours). **Its look** (docs/bot-os.md D175): its
-  `theme` is written as custom properties on its root (`view/theme.ts`), which the `--view-<name>`
-  tokens of `styles.css` take, light and dark, and which every view component and the shell's own
-  controls within its body (`.view-body`) draw from; a module's stylesheet is linked from the
-  instance (`api/views/<node>/style.css`), scoped to that body. **A module's widgets**
-  (docs/bot-os.md D200, [docs/widgets.md](../../docs/widgets.md)): `view/ModuleWidget.tsx` imports a
-  widget's bundle from the instance (`api/widgets/<module>/<name>.js?v=<hash>`, its content's hash,
-  once per page) and draws it in a cell, a gallery's card or a section, within an error boundary,
-  with its node's reads and actions, the page's dialog and the tokens; the widget shares the app's
+  chart, its series in the `--view-chart-<n>` colours), with its controls (D219): a time series'
+  spans, a measure picked of several, and a legend of its own whose buttons hide a series. **Its
+  look** (docs/bot-os.md D175): its `theme` is written as custom properties on its root
+  (`view/theme.ts`), which the `--view-<name>` tokens of `styles.css` take, light and dark, and
+  which every view component and the shell's own controls within its body (`.view-body`) draw from;
+  a module's stylesheet is linked from the instance (`api/views/<node>/style.css`), scoped to that
+  body. **A module's widgets** (docs/bot-os.md D200, [docs/widgets.md](../../docs/widgets.md)):
+  `view/ModuleWidget.tsx` imports a widget's bundle from the instance
+  (`api/widgets/<module>/<name>.js?v=<hash>`, its content's hash, once per page) and draws it in a
+  cell, a gallery's card or a section, within an error boundary, with its node's reads and actions,
+  the page's dialog, the tokens and the view's chart (`Chart`, D219); the widget shares the app's
   React through the import map that the build puts first in `index.html`, mapping `react`,
   `react/jsx-runtime` and `react-dom` to `dist/widget-runtime/*.js` (`src/widget-runtime.ts`,
   `vite.config.ts`), which hand out what the app put on a global; the server's CSP allows that one

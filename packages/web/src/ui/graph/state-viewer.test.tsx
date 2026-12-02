@@ -8,7 +8,16 @@ import { fakeCore } from '#test/fake-core.ts';
 import { status } from '#test/graph-view.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { GraphPage } from './GraphPage.tsx';
-import { freshnessText, plainOf, schemaAt, StateViewer, text, valueAt } from './StateViewer.tsx';
+import {
+  freshnessText,
+  plainOf,
+  schemaAt,
+  seriesChart,
+  seriesMark,
+  StateViewer,
+  text,
+  valueAt,
+} from './StateViewer.tsx';
 
 const T = Date.parse('2026-11-10T12:00:00Z');
 
@@ -288,5 +297,78 @@ describe('the state viewer’s people (D206)', () => {
     expect(
       within(screen.getByRole('table', { name: 'Friends' })).getByText('@alice')
     ).toBeDefined();
+  });
+});
+
+describe('a series through time in the state viewer (D219)', () => {
+  const now = Date.now();
+  const point = {
+    type: 'object',
+    properties: { t: { type: 'string' }, value: { type: 'number' }, via: { type: 'string' } },
+  };
+  // A made-up market: each company's value at each update, the schema marking it a series.
+  const market: StateView = {
+    schema: {
+      type: 'object',
+      properties: {
+        market: {
+          description: 'Market',
+          type: 'object',
+          additionalProperties: { type: 'array', items: point },
+          series: { time: 't', value: ['value', { path: 'value', reduce: 'max', label: 'High' }] },
+        },
+        acme: {
+          description: 'Acme',
+          anyOf: [
+            { type: 'array', items: point, series: { time: 't', value: 'value' } },
+            { type: 'null' },
+          ],
+        },
+      },
+    },
+    state: {
+      market: {
+        acme: [{ t: new Date(now - 7_200_000).toISOString(), value: 103, via: 'news' }],
+        bolt: [{ t: new Date(now - 3_600_000).toISOString(), value: 7, via: 'quote' }],
+      },
+      acme: [{ t: new Date(now - 7_200_000).toISOString(), value: 103, via: 'news' }],
+    },
+  };
+
+  it('draws a chart in place of its rows, its rows a click away', async () => {
+    render(<StateViewer view={market} />);
+    const chart = await screen.findByRole('figure', { name: 'Market' }, { timeout: 10_000 });
+    expect(within(chart).getByRole('button', { name: 'All' })).toBeDefined();
+    expect(within(chart).getByRole('combobox', { name: 'measure plotted' })).toBeDefined();
+    expect(within(chart).getByRole('button', { name: 'bolt' })).toBeDefined();
+    expect(await screen.findByRole('figure', { name: 'Acme' })).toBeDefined();
+    const [rows] = screen.getAllByRole('button', { name: 'Show the rows' });
+    fireEvent.click(rows as HTMLElement);
+    expect(screen.queryByRole('figure', { name: 'Market' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the chart' }));
+    expect(await screen.findByRole('figure', { name: 'Market' })).toBeDefined();
+  }, 15_000);
+
+  it('reads a mark that names a time and a value, and nothing else', () => {
+    expect(seriesMark({ series: { time: 't', value: 'v', points: 'p', label: 'n' } })).toEqual({
+      time: 't',
+      value: 'v',
+      points: 'p',
+      label: 'n',
+    });
+    expect(seriesMark({ series: { time: 't' } })).toBeUndefined();
+    expect(seriesMark({ series: { time: 't', value: [] } })).toBeUndefined();
+    expect(seriesMark({ series: 'yes' })).toBeUndefined();
+    expect(seriesMark(undefined)).toBeUndefined();
+    expect(seriesChart({ time: 't', value: ['v'] }, [], 'Line')).toMatchObject({
+      y: 'v',
+      mark: 'line',
+      ranges: true,
+    });
+    expect(
+      seriesChart({ time: 't', value: 'v', points: 'p', label: 'n' }, {}, 'Lines')
+    ).toMatchObject({
+      each: { points: 'p', label: 'n' },
+    });
   });
 });

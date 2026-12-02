@@ -15,13 +15,24 @@
  * D206), a list of them, or a map's key so marked (`propertyNames`), is drawn by name: `@username`,
  * else their display name, the id on hover; an id no connector has seen, as the id marked unknown.
  *
+ * A value its schema marks as a series through time (`series`, zod's
+ * `.meta({ series: { time: 't', value: 'value' } })`, bot-os.md D219), a list of points or a record
+ * of such lists (one line each), is drawn as the shell's time chart: its spans, a legend that hides
+ * a line, each point's fields on hover, its line broken where its points stop; its rows a click
+ * away.
+ *
  * Read only: nothing here changes the state.
  */
-import { useEffect, useState } from 'react';
+import type { ChartMeasure, ChartShape } from '@megabottron1999/chart/chart.ts';
+import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { JsonSchema, SectionFreshness, StateView } from '#src/ui/api.ts';
 import { api, ApiError, seg } from '#src/ui/api.ts';
 import { poll } from '#src/ui/hooks.ts';
 import { peopleSearchText, PersonName } from '#src/ui/people.tsx';
+
+/** The shell's chart (D174, D219), a chunk of its own, loaded only to draw one. */
+const Chart = lazy(() => import('#src/ui/view/Chart.tsx'));
 
 /** How often the panel reads the state again while it is open. */
 const EVERY_MS = 5000;
@@ -37,7 +48,9 @@ export function plainOf(schema: JsonSchema | undefined): JsonSchema {
     const real = choices.filter((c) => c['type'] !== 'null');
     if (real.length === 1) {
       const labels = Object.fromEntries(
-        ['description', 'title', 'person'].filter((k) => k in schema).map((k) => [k, schema[k]])
+        ['description', 'title', 'person', 'series']
+          .filter((k) => k in schema)
+          .map((k) => [k, schema[k]])
       );
       return { ...plainOf(real[0]), ...labels };
     }
@@ -79,6 +92,84 @@ export const isPerson = (schema: JsonSchema | undefined): boolean =>
   schema !== undefined &&
   (schema['person'] === true ||
     plainOf(schema['items'] as JsonSchema | undefined)['person'] === true);
+
+/**
+ * A schema's mark of a series through time (D219): `{ time, value }`, the path of each point's
+ * time and its measure (or several, one plotted at a time, picked), and for a record of series,
+ * where each one's points (`points`) and name (`label`) are, else the entry itself and its key.
+ */
+export interface SeriesMark {
+  time: string;
+  value: ChartMeasure | ChartMeasure[];
+  points?: string;
+  label?: string;
+}
+
+const isPath = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+/** A schema's series mark (D219), when it has one that names a time and a value. */
+export function seriesMark(schema: JsonSchema | undefined): SeriesMark | undefined {
+  const m = schema?.['series'];
+  if (!isObject(m) || !isPath(m['time'])) return undefined;
+  const value = m['value'];
+  const measure = (v: unknown): boolean => isPath(v) || isObject(v);
+  if (!(Array.isArray(value) ? value.length > 0 && value.every(measure) : measure(value)))
+    return undefined;
+  return {
+    time: m['time'],
+    value: value as ChartMeasure | ChartMeasure[],
+    ...(isPath(m['points']) ? { points: m['points'] } : {}),
+    ...(isPath(m['label']) ? { label: m['label'] } : {}),
+  };
+}
+
+/**
+ * The time chart a series mark draws (D219): a line by time, its spans (a day, a week, a month,
+ * all), a measure picked of several; a record's entries each a line of its own.
+ */
+export function seriesChart(mark: SeriesMark, value: unknown, label: string): ChartShape {
+  const several = Array.isArray(mark.value) && mark.value.length > 1;
+  return {
+    show: 'timeseries',
+    label,
+    x: mark.time,
+    y: Array.isArray(mark.value) && !several ? mark.value[0] : mark.value,
+    mark: 'line',
+    ranges: true,
+    ...(several ? { pick: true as const } : {}),
+    ...(Array.isArray(value)
+      ? {}
+      : {
+          each: {
+            ...(mark.points === undefined ? {} : { points: mark.points }),
+            ...(mark.label === undefined ? {} : { label: mark.label }),
+          },
+        }),
+  };
+}
+
+/** A series through time (D219): its chart, or its rows, the owner's choice. */
+function SeriesValue(props: { mark: SeriesMark; label: string; value: unknown; rows: ReactNode }) {
+  const [rows, setRows] = useState(false);
+  return (
+    <div className="state-series">
+      <button type="button" className="link small" onClick={() => setRows(!rows)}>
+        {rows ? 'Show the chart' : 'Show the rows'}
+      </button>
+      {rows ? (
+        props.rows
+      ) : (
+        <Suspense fallback={<p className="muted loading">Loading the chart…</p>}>
+          <Chart
+            chart={seriesChart(props.mark, props.value, props.label)}
+            value={props.value}
+            empty="No point yet"
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
 
 /** A plain value as text; anything else as compact JSON. */
 export function text(v: unknown): string {
@@ -268,11 +359,19 @@ function Value(props: {
     ) : (
       <p>{value.map(text).join(', ')}</p>
     );
-    if (props.nested === true) return body;
+    // A series through time (D219): its chart, its rows a click away.
+    const mark = seriesMark(schema);
+    const shown =
+      mark === undefined ? (
+        body
+      ) : (
+        <SeriesValue mark={mark} label={label} value={value} rows={body} />
+      );
+    if (props.nested === true) return shown;
     return (
       <details className="state-node" open={props.open ?? true}>
         <summary>{head(value.length)}</summary>
-        {body}
+        {shown}
       </details>
     );
   }
@@ -297,11 +396,19 @@ function Value(props: {
           ))}
         </div>
       );
-    if (props.nested === true) return body;
+    // A record of series through time (D219): one line each.
+    const mark = seriesMark(schema);
+    const shown =
+      mark === undefined ? (
+        body
+      ) : (
+        <SeriesValue mark={mark} label={label} value={value} rows={body} />
+      );
+    if (props.nested === true) return shown;
     return (
       <details className="state-node" open={props.open ?? true}>
         <summary>{head(fields === undefined ? Object.keys(value).length : undefined)}</summary>
-        {body}
+        {shown}
       </details>
     );
   }

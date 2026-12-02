@@ -60,6 +60,16 @@ const shop = parseManifest({
         input: z.object({ name: z.string() }),
         output: z.object({ drops: z.array(z.string()), pricing: z.object({ rate: z.number() }) }),
       },
+      market: {
+        help: 'Each company’s value through time',
+        output: z.record(
+          z.string(),
+          z.object({
+            name: z.string(),
+            points: z.array(z.object({ t: z.string(), value: z.number(), via: z.string() })),
+          })
+        ),
+      },
       donations: {
         help: 'Its donations',
         output: z.array(
@@ -497,6 +507,72 @@ describe('a view’s charts (D174)', () => {
       }).success
     ).toBe(false);
     expect(wrong({ interval: 'year' })).toContain('expected an interval');
+  });
+});
+
+describe('a time chart’s controls (D219)', () => {
+  const market = {
+    show: 'timeseries',
+    from: 'shop',
+    read: 'market',
+    x: 't',
+    y: 'value',
+    ranges: true,
+    range: '1w',
+    gap: 6,
+    tip: ['via'],
+    each: { points: 'points', label: 'name' },
+  };
+
+  it('takes spans, a measure picked, a gap, tooltip fields and series as a record', () => {
+    expect(refused([market])).toEqual([]);
+    expect(
+      refused([
+        {
+          show: 'timeseries',
+          from: 'shop',
+          read: 'donations',
+          x: 'at',
+          interval: 'day',
+          series: 'counted',
+          y: [{ path: 'amount', label: 'Amount' }, { label: 'Items' }],
+          pick: true,
+          ranges: ['1m', '3m', '1y', 'all'],
+        },
+      ])
+    ).toEqual([]);
+  });
+
+  it('refuses series its value has not, and tooltip fields its points have not', () => {
+    const problems = refused([
+      { ...market, each: { points: 'gone', label: 'nick' } },
+      { ...market, each: { label: 'name' } },
+      { ...market, tip: ['when'] },
+      { ...market, read: 'donations', each: { points: 'at' } },
+    ]).join('\n');
+    expect(problems).toContain('sections.0.each.label: the read market has no nick');
+    expect(problems).toContain("sections.0.each.points: the read market's series have no gone");
+    expect(problems).toContain("sections.1.each: the read market's series are not lists of points");
+    expect(problems).toContain('sections.2.tip.0: the read market has no when');
+    expect(problems).toContain("sections.3.each: the read donations's series are not lists");
+  });
+
+  it('refuses controls said wrong, as they are written', () => {
+    const wrong = (extra: Record<string, unknown>): string => {
+      const r = viewSectionSchema.safeParse({ ...market, ...extra });
+      return r.success ? '' : r.error.issues.map((i) => i.message).join('; ');
+    };
+    expect(wrong({ pick: true })).toContain('picks one of several measures');
+    expect(wrong({ series: 'via' })).toContain('not by series');
+    expect(wrong({ y: ['value', 'value'] })).toContain('plots one measure at a time');
+    expect(
+      wrong({ y: ['value', { path: 'value', reduce: 'max', label: 'Most' }], pick: true })
+    ).toBe('');
+    expect(wrong({ range: '1y' })).toContain('1y is not among the spans it offers');
+    expect(wrong({ ranges: ['1d', 'decade'] })).not.toBe('');
+    expect(wrong({ ranges: undefined, range: 'all' })).toContain('not among the spans');
+    expect(wrong({ seriesLabels: { acme: 'Acme' } })).toBe('');
+    expect(wrong({ gap: 0 })).not.toBe('');
   });
 });
 

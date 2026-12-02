@@ -13,22 +13,23 @@
  * so that the core stays free of it (bot-os-api.md §6) and a module type-checks its widgets against
  * `@megabottron1999/core`, which it vendors already (§7.5).
  */
+import { type ChartShape } from '@megabottron1999/chart/chart.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
 /**
  * The widget API this shell offers: the version of `WidgetProps` (`"2"` added `people`, bot-os.md
- * D206). A widget whose `api` is none of `WIDGET_APIS` is refused, its place in the view saying
- * why.
+ * D206; `"3"` the shell's `Chart`, D219). A widget whose `api` is none of
+ * `WIDGET_APIS` is refused, its place in the view saying why.
  */
-export const WIDGET_API = '2';
+export const WIDGET_API = '3';
 
 /**
  * The widget APIs this shell draws: its own, and those before it whose props it still gives (each
  * new one only adds to them), so that a widget built for `"1"` keeps working.
  */
-export const WIDGET_APIS: readonly string[] = ['1', WIDGET_API];
+export const WIDGET_APIS: readonly string[] = ['1', '2', WIDGET_API];
 
 /** A widget's name in its module: lower-case words and dashes, such as `content`. */
 export const WIDGET_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
@@ -93,7 +94,7 @@ export function moduleWidgets(
   for (const [name, w] of Object.entries(declared)) {
     if (!apis.includes(w.api)) {
       out[name] = {
-        error: `it targets widget API ${w.api}, and this shell offers ${apis.join(' and ')}: rebuild it against this shell's WidgetProps`,
+        error: `it targets widget API ${w.api}, and this shell offers ${apis.length > 1 ? `${apis.slice(0, -1).join(', ')} and ${apis.at(-1) ?? ''}` : apis.join('')}: rebuild it against this shell's WidgetProps`,
       };
       continue;
     }
@@ -170,12 +171,36 @@ export interface WidgetPerson {
 }
 
 /**
- * What a widget is given (widget API `"2"`; `"1"`'s, without `people`): its value, the node it reads and acts on, the shell's
- * dialog and the theme's tokens. A widget is a React function component of these props, its
- * bundle's default export.
+ * A React element, as a widget is given one of the shell's components to draw (`Chart`), typed
+ * without React's types: what such a component returns, an element of the page's React (its root
+ * an HTML element), which a widget places as any of its own (`<props.Chart … />`).
+ */
+export interface WidgetElement {
+  type: string;
+  props: unknown;
+  key: string | null;
+}
+
+/**
+ * The shell's chart as a widget draws it (`WidgetProps.Chart`, widget API `"3"`, bot-os.md D219):
+ * a view's `chart` or `timeseries` leaf without its read (`ChartShape`, `@megabottron1999/chart`),
+ * and the value it draws, its rows (or its series, with `each`).
+ */
+export interface WidgetChartProps {
+  chart: ChartShape;
+  value: unknown;
+  /** What it says with no point to draw; none, `Nothing yet`. */
+  empty?: string;
+}
+
+/**
+ * What a widget is given (widget API `"3"`; `"2"`'s without `Chart`, `"1"`'s without
+ * `people` too): its value, the node it reads and acts on, the shell's dialog and chart, and
+ * the theme's tokens. A widget is a React function component of these props, its bundle's default
+ * export.
  */
 export interface WidgetProps<V = unknown, O = Readonly<Record<string, unknown>>> {
-  /** The widget API the shell offers: `"2"`. */
+  /** The widget API the shell offers: `"3"`. */
   api: typeof WIDGET_API;
   /**
    * Its bound value: a section's, its read's value at its `path`; a column's, the row's value at
@@ -222,6 +247,14 @@ export interface WidgetProps<V = unknown, O = Readonly<Record<string, unknown>>>
    * for an id, only for no answer.
    */
   people(ids: readonly (string | number)[]): Promise<WidgetPerson[]>;
+  /**
+   * The shell's chart (widget API `"3"`, bot-os.md D219), a component drawn as a view's chart is:
+   * Observable Plot, loaded once for the page, in the view's colours, light or dark, as wide as its
+   * place; a time series' spans (`ranges`), its measure picked of several (`pick`), a legend whose
+   * buttons hide a series, each point's tooltip, its line broken where its points stop. Drawn
+   * again as its value changes: `<props.Chart chart={{ show: 'timeseries', x: 'at', … }} value={rows} />`.
+   */
+  Chart: (props: WidgetChartProps) => WidgetElement;
 }
 
 /** A widget: a React function component of `WidgetProps`, its bundle's default export. */

@@ -16,8 +16,8 @@ sources, so that installing a module never builds anything.
 ## Declaring it
 
 The module's `module.json` lists its widgets by name, each its bundle and the widget API it was
-built against (`WIDGET_API`, today `"2"`; the shell still draws a widget built for `"1"`, whose
-props `"2"` only adds to):
+built against (`WIDGET_API`, today `"3"`; the shell still draws a widget built for `"1"` or `"2"`,
+whose props each later one only adds to):
 
 ```json
 {
@@ -27,7 +27,7 @@ props `"2"` only adds to):
   "provides": "@example/shop",
   "plugins": ["src/plugins.ts"],
   "widgets": {
-    "content": { "bundle": "widgets/content.js", "api": "2" }
+    "content": { "bundle": "widgets/content.js", "api": "3" }
   }
 }
 ```
@@ -66,7 +66,7 @@ Its bundle's default export is a function component of `WidgetProps`:
 
 | Prop         | What it is                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `api`        | The widget API the page draws, `"2"`                                                                         |
+| `api`        | The widget API the page draws, `"3"`                                                                         |
 | `value`      | Its bound value: a section's read at its `path`; a column's or a card's, the row's at its `path`, or the row |
 | `row`        | The row it is drawn for, in a table, a drawer or a gallery; `undefined` in a section                         |
 | `options`    | Its placement's `options`, as written; `{}` without                                                          |
@@ -76,6 +76,7 @@ Its bundle's default export is a function component of `WidgetProps`:
 | `act`        | `act(name, input?)`: one of its actions its placement names; its output. The view's leaves are read again    |
 | `openDialog` | `openDialog(close => content, { title?, wide? })`: the page's dialog over the page; returns `close`          |
 | `people`     | `people(ids)` (API `"2"`): the people these ids name, in order (below)                                       |
+| `Chart`      | (API `"3"`) The shell's chart, a component: `<props.Chart chart={…} value={rows} />` (below)                 |
 | `tokens`     | The view's theme tokens as CSS values: `tokens.accent` is `var(--view-accent)`, light or dark as the page is |
 
 A widget that throws, or whose bundle does not load or exports no component, shows why in its place;
@@ -161,6 +162,57 @@ export default function Audience(props: WidgetProps<{ for: string[] }>) {
 }
 ```
 
+### The shell's chart
+
+A widget that plots something draws the view's own chart (bot-os.md D219) rather than bundling a
+library: `props.Chart` is a component, given a `chart` (a view's `chart` or `timeseries` leaf
+without its read, as [views.md](views.md) says it) and the `value` it draws (its rows; or its
+series, with `each`). It is drawn by Observable Plot, loaded once for the page, in the view's
+colours, light or dark, as wide as its place, at a phone's width too; a time series' spans
+(`ranges`), a measure picked of several (`pick`), a legend whose buttons hide a series, each point's
+tooltip, its line broken where its points stop; and again each time its value changes, as the widget
+reads anew at each `revision`. Declare `"api": "3"` for a widget that uses it.
+
+```tsx
+import type { WidgetProps } from '@megabottron1999/core';
+import { useEffect, useState } from 'react';
+
+interface Donation {
+  at: string;
+  verdict: 'counted' | 'not counted';
+  coins: number;
+}
+
+export default function Donations(props: WidgetProps) {
+  const [rows, setRows] = useState<Donation[]>([]);
+  useEffect(() => {
+    void props.read<{ donations: Donation[] }>('daily').then((d) => setRows(d.donations));
+  }, [props.revision]);
+  return (
+    <props.Chart
+      chart={{
+        show: 'timeseries',
+        label: 'Donations per day',
+        x: 'at',
+        interval: 'day',
+        timeZone: 'Europe/Rome',
+        series: 'verdict',
+        stack: true,
+        // The amount first, the count of items the other choice: one plotted at a time.
+        y: [{ path: 'coins', label: 'Amount', unit: '₭' }, { label: 'Items' }],
+        pick: true,
+        ranges: true,
+      }}
+      value={rows}
+      empty="No donation yet"
+    />
+  );
+}
+```
+
+To choose the measure itself rather than offer the choice, a widget gives `y` the one it wants and
+no `pick`.
+
 Its types come from `@megabottron1999/core`, which a module repository vendors already
 (bot-os-api.md §7.5); they name no React type, so they bind the widget to no React version. **Import
 them with `import type`**: esbuild drops that statement whole, where an inline
@@ -222,9 +274,9 @@ module's: a module has no npm dependencies, §7.1) holds the tools, pinned to ex
   installed from a branch keeps its version across commits). Bump the version as a release of the
   module asks, not for the cache.
 - **The widget API:** `api` in `module.json` says which `WidgetProps` the bundle was built against:
-  `"1"`, or `"2"` (`people`, D206), the shell drawing both. When the shell's moves on (bot-os.md
-  P13: until launch it may change, with its modules), rebuild against the new types and change `api`
-  with it.
+  `"1"`, `"2"` (`people`, D206) or `"3"` (`Chart`, D219), the shell drawing all three. When the
+  shell's moves on (bot-os.md P13: until launch it may change, with its modules), rebuild against
+  the new types and change `api` with it.
 
 ## Checking it in CI
 

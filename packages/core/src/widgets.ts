@@ -16,7 +16,7 @@
  * a row path the rows have not. An action's input field may take its options from a read
  * (`.meta({ options: { read, path?, value?, label? } })`, `optionsIssues`).
  */
-import { INTERVALS, MARKS, REDUCES } from '@megabottron1999/chart/chart.ts';
+import { DEFAULT_RANGES, INTERVALS, MARKS, RANGES, REDUCES } from '@megabottron1999/chart/chart.ts';
 import { z } from 'zod';
 import { CONFIG_REF, configSchemaAt, coversAll, editableKind, refParts } from './live-config.ts';
 import { WIDGET_REF } from './module-widget.ts';
@@ -362,6 +362,8 @@ const chartFields = {
   stack: z.literal(true).optional(),
   value: measure.optional(),
   height: z.number().int().min(120).max(800).optional(),
+  /** Its measures (`y`, several) are choices, one plotted at a time (D219). */
+  pick: z.literal(true).optional(),
 };
 const chartRules = (
   c: {
@@ -370,16 +372,47 @@ const chartRules = (
     seriesLabels?: unknown;
     stack?: true | undefined;
     mark?: string | undefined;
+    pick?: true | undefined;
+    ranges?: true | readonly string[] | undefined;
+    range?: string | undefined;
+    each?: unknown;
   },
   ctx: z.RefinementCtx
 ): void => {
-  if (Array.isArray(c.y) && c.y.length > 1 && c.series !== undefined)
+  if (c.pick === true && !(Array.isArray(c.y) && c.y.length > 1))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pick'],
+      message: 'a chart picks one of several measures (y): name two or more',
+    });
+  if (c.each !== undefined && c.series !== undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['series'],
+      message: 'a chart of series (each) names its series by their keys or labels: not by series',
+    });
+  if (c.each !== undefined && Array.isArray(c.y) && c.y.length > 1 && c.pick !== true)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['y'],
+      message: 'a chart of series (each) plots one measure at a time: pick one of several (pick)',
+    });
+  if (c.range !== undefined) {
+    const offered: readonly string[] = c.ranges === true ? DEFAULT_RANGES : (c.ranges ?? []);
+    if (!offered.includes(c.range))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['range'],
+        message: `${c.range} is not among the spans it offers (ranges)`,
+      });
+  }
+  if (Array.isArray(c.y) && c.y.length > 1 && c.series !== undefined && c.pick !== true)
     ctx.addIssue({
       code: 'custom',
       path: ['series'],
       message: 'a chart splits its rows by series, or shows several measures (y): not both',
     });
-  if (c.seriesLabels !== undefined && c.series === undefined)
+  if (c.seriesLabels !== undefined && c.series === undefined && c.each === undefined)
     ctx.addIssue({
       code: 'custom',
       path: ['seriesLabels'],
@@ -405,6 +438,26 @@ const timeseriesObject = z.strictObject({
     .string()
     .refine(knownZone, { error: 'expected a time zone such as Europe/Rome or UTC' })
     .optional(),
+  /**
+   * The spans the page offers (D219), counted back from now: `true` for a day, a week, a month and
+   * all, or a list of `1d`, `1w`, `1m`, `3m`, `1y`, `all`; `range` the one shown at first.
+   */
+  ranges: z
+    .union([
+      z.literal(true),
+      z.array(z.enum(RANGES, { error: `expected a span: ${RANGES.join(', ')}` })).min(1),
+    ])
+    .optional(),
+  range: z.enum(RANGES, { error: `expected a span: ${RANGES.join(', ')}` }).optional(),
+  /** A line breaks between two points further apart than so many hours (D219). */
+  gap: z.number().positive().optional(),
+  /** The fields of each point its tooltip shows (D219), with no interval; none, each plain one. */
+  tip: z.array(path).min(1).optional(),
+  /**
+   * Its value is series (D219): a record (or a list) whose each entry is one, its points at
+   * `points` (the entry itself without), named by `label` (else its key).
+   */
+  each: z.strictObject({ points: path.optional(), label: path.optional() }).optional(),
 });
 const notRead = { from: true, read: true, input: true, path: true, empty: true } as const;
 /**
@@ -1187,7 +1240,24 @@ function readLeafIssues(
       break;
     case 'chart':
     case 'timeseries': {
-      const items = listOf();
+      let items = listOf();
+      // Its value series (D219): each entry's points, and its label.
+      if (
+        w.show === 'timeseries' &&
+        w.each !== undefined &&
+        items !== undefined &&
+        items !== 'open'
+      ) {
+        const { points, label } = w.each;
+        if (label !== undefined) pathsIn(items, [label], ['each', 'label']);
+        const list = points === undefined ? items : schemaAt(items, points);
+        if (list === undefined) {
+          no(`${where}'s series have no ${points ?? ''}`, ['each', 'points']);
+          break;
+        }
+        items = list === 'open' ? 'open' : itemsOf(list);
+        if (items === undefined) no(`${where}'s series are not lists of points`, ['each']);
+      }
       if (items === undefined || items === 'open') break;
       const x = schemaAt(items, w.x);
       if (x === undefined) no(`${where} has no ${w.x}`, ['x']);
@@ -1209,6 +1279,7 @@ function readLeafIssues(
       else if (w.y !== undefined) measureAt(w.y, ['y']);
       if (w.value !== undefined) measureAt(w.value, ['value']);
       if (w.series !== undefined) pathsIn(items, [w.series], ['series']);
+      if (w.show === 'timeseries' && w.tip !== undefined) pathsIn(items, w.tip, ['tip']);
       break;
     }
   }

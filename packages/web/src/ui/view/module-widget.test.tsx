@@ -269,7 +269,11 @@ function page(more: Partial<WidgetPage> = {}): WidgetPage & { node: string } {
 }
 
 /** Draws a widget of the test's own, its props kept. */
-function probe(body: (p: WidgetProps) => React.ReactNode, scope = page()) {
+function probe(
+  body: (p: WidgetProps) => React.ReactNode,
+  scope = page(),
+  more: { files?: string[] } = {}
+) {
   const seen: WidgetProps[] = [];
   widgetLoader.import = () =>
     Promise.resolve({
@@ -281,7 +285,7 @@ function probe(body: (p: WidgetProps) => React.ReactNode, scope = page()) {
   render(
     <WidgetContext.Provider value={scope}>
       <ModuleWidget
-        placement={{ widget: 'test/probe', reads: ['summary'], actions: ['advertise'] }}
+        placement={{ widget: 'test/probe', reads: ['summary'], actions: ['advertise'], ...more }}
         value={{ id: 'a1' }}
         row={{ id: 'a1', item: 'lamp' }}
       />
@@ -296,7 +300,7 @@ describe('what a widget is given (D200)', () => {
     const seen = probe(() => <span>drawn</span>);
     await screen.findByText('drawn');
     expect(seen[0]).toMatchObject({
-      api: '2',
+      api: '3',
       value: { id: 'a1' },
       row: { id: 'a1', item: 'lamp' },
       node: 'shop',
@@ -345,6 +349,36 @@ describe('what a widget is given (D200)', () => {
     api.routes['POST /people/resolve'] = [404, { error: 'not found' }];
     await expect(p.people(['1010'])).rejects.toThrow('the instance did not say who 1010 is');
   });
+
+  it('draws the shell’s chart (API 3, D219), its spans and its legend', async () => {
+    serve();
+    const rows = [
+      { at: Date.now() - 3_600_000, amount: 120, items: 2, verdict: 'counted' },
+      { at: Date.now() - 7_200_000, amount: 40, items: 1, verdict: 'not counted' },
+    ];
+    probe((p) => (
+      <p.Chart
+        chart={{
+          show: 'timeseries',
+          label: 'Donations',
+          x: 'at',
+          interval: 'day',
+          series: 'verdict',
+          y: [
+            { path: 'amount', label: 'Amount', unit: '₭' },
+            { path: 'items', label: 'Items' },
+          ],
+          pick: true,
+          ranges: true,
+        }}
+        value={rows}
+      />
+    ));
+    const figure = await screen.findByRole('figure', { name: 'Donations' }, { timeout: 10_000 });
+    expect(within(figure).getByRole('button', { name: '1 week' })).toBeDefined();
+    expect(within(figure).getByRole('combobox', { name: 'measure plotted' })).toBeDefined();
+    expect(within(figure).getByRole('button', { name: 'counted' })).toBeDefined();
+  }, 15_000);
 
   it('is drawn in a view only', () => {
     render(<ModuleWidget placement={{ widget: 'test/probe' }} value={1} />);

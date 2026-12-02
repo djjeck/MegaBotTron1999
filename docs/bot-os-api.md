@@ -387,11 +387,23 @@ the kind of section and nothing else; `format` says how a value is drawn.
   `sum`, `count`, `mean`, `min` or `max`, no path counting the rows), `series` (a row's value naming
   its series, renamed by `seriesLabels`), `stack`, `value` (a second measure, in each point's
   tooltip) and `height`; its colours the view's `--view-chart-<n>` (D175), its tooltip's box the
-  card's surface, Plot loaded only on a view with a chart (a chunk of its own). The check refuses an
-  `x`, a measure or a `series` its rows have not, a measure that is no number, a time series' `x`
-  that is no time. Every leaf says what it says when empty (`empty`, else `Nothing yet`), says it is
-  loading while its read is asked, and, when its read fails, says so in its own card, naming its
-  input and its read.
+  card's surface, Plot loaded only on a view with a chart (a chunk of its own). **Its controls**
+  (D219): `pick` makes several `y` choices, one plotted at a time (the first at first, a select
+  above it, each point's tooltip giving the others); a time series' `ranges` (`true` for `1d`, `1w`,
+  `1m`, `all`, or a list of those, `3m` and `1y`; `range` the first shown, else the last offered)
+  shows the points of that span back from now, its time axis the span; its line breaks where its
+  points stop (with an interval, an interval with no row is 0 for a count or a sum, else a break;
+  with none, two points further apart than `gap` hours, else five times the series' usual step);
+  each point of no interval shows its row's fields in its tooltip (`tip`, else every plain one);
+  `each: { points?, label? }` takes a value that is series rather than rows (a record, or a list,
+  each entry one series, its points at `points`, named by `label`, else by its key renamed by
+  `seriesLabels`). Several series have a legend below, each a button that hides or shows its line,
+  its colour kept. The check refuses an `x`, a measure or a `series` its rows have not, a measure
+  that is no number, a time series' `x` that is no time, `pick` of fewer than two measures, `each`
+  with `series` (or several measures not picked), a series' `points` or `label` or a `tip` its value
+  has not, a `range` it does not offer. Every leaf says what it says when empty (`empty`, else
+  `Nothing yet`), says it is loading while its read is asked, and, when its read fails, says so in
+  its own card, naming its input and its read.
 - **A table** may be searched (`search: true`, every column, or the paths named), sorted
   (`sort: true`, by its headers; `defaultSort: { path, direction }`) and paged (`pageSize`); it
   scrolls sideways in its card. **A column** (and a drawer's field, a gallery's badge) is a path or
@@ -464,16 +476,19 @@ the kind of section and nothing else; `format` says how a value is drawn.
   (the row's value at its `path`, or the row). `reads` and `actions` name the members of its node it
   may use: checked against the bound node and added to the input's members, as a row action's. The
   page imports its bundle from the instance (`GET /widgets/<module>/<name>.js?v=<hash>`, §4.11) and
-  draws it with `WidgetProps` (`module-widget.ts`, widget API `"2"`, which still draws a widget
-  built for `"1"`): `value`, `row`, `options`, `node`, `revision` (one more each time the view hears
-  its node change, D173), `read` and `act` (its node's reads and actions its placement names, as the
-  view's own reads and a row's buttons; an action asks the node's leaves again), `openDialog` (the
-  page's modal `<dialog>`, in the view's body), `tokens` (`var(--view-<name>)`) and, since `"2"`,
-  `people(ids)` (the graph's people, D206: each `{ id, known, username?, name?, bot?, label }`, in
-  order). It runs in the page, with the page's React: its `react`, `react/jsx-runtime` and
-  `react-dom` imports are the app's, through the page's import map
-  (`packages/web/src/widget-runtime.ts`). One unknown, refused, not loaded or failing shows why in
-  its place, the page going on. A module's widget is never drawn on a node's card.
+  draws it with `WidgetProps` (`module-widget.ts`, widget API `"3"`, which still draws a widget
+  built for `"1"` or `"2"`): `value`, `row`, `options`, `node`, `revision` (one more each time the
+  view hears its node change, D173), `read` and `act` (its node's reads and actions its placement
+  names, as the view's own reads and a row's buttons; an action asks the node's leaves again),
+  `openDialog` (the page's modal `<dialog>`, in the view's body), `tokens` (`var(--view-<name>)`),
+  since `"2"` `people(ids)` (the graph's people, D206: each
+  `{ id, known, username?, name?, bot?, label }`, in order), and since `"3"` `Chart` (the view's
+  chart as a component, D219: `<props.Chart chart={…} value={rows} />`, `chart` a `chart` or
+  `timeseries` leaf without its read, its controls included, Plot loaded once for the page). It runs
+  in the page, with the page's React: its `react`, `react/jsx-runtime` and `react-dom` imports are
+  the app's, through the page's import map (`packages/web/src/widget-runtime.ts`). One unknown,
+  refused, not loaded or failing shows why in its place, the page going on. A module's widget is
+  never drawn on a node's card.
 
 **Chat commands (P11).** A command of `interface.commands` has its `help` (the owner's words: the
 owner's menu, the UI, the agents), its `args`, its `aliases` (other names it answers to, in no menu;
@@ -4247,7 +4262,13 @@ its bytes is for later.
     are the items' properties, sorted by a click on a column's head and searched across its cells; a
     map (a record) as a table of keys and values; an object as a section that folds; a list of plain
     values on a line; a plain value as a line labelled by its description; each section with its
-    freshness in words.
+    freshness in words. **A series through time** (bot-os.md D219): a list of points, or a record of
+    such lists (one line each, a key or a `label` naming it), whose schema says so with zod's
+    `.meta({ series: { time: 't', value: 'value' } })` (`time` each point's time, ms or ISO; `value`
+    its measure, or several, picked one at a time; on a record of `{ name, points }`, `points` and
+    `label` say where), is drawn as the shell's time chart in place of its rows (a day, a week, a
+    month or all of it; a legend that hides a line; each point's fields on hover; its line broken
+    where its points stop), its rows a click away. A schema with no mark draws as before.
 
 ## 6. Boundaries
 
@@ -4298,17 +4319,17 @@ A module is a directory, `/data/modules/<id>/`, holding its `module.json` and it
 }
 ```
 
-| Field         | Meaning                                                                                                                                                                                                                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | Lower-case words and dashes; the name of its directory, which must match                                                                                                                                                                                                                                    |
-| `version`     | `MAJOR.MINOR.PATCH`, with an optional pre-release                                                                                                                                                                                                                                                           |
-| `api`         | The plugin API it targets: the shell's (`PLUGIN_API`, today `"1"`) exactly, or it is refused                                                                                                                                                                                                                |
-| `provides`    | Its import name, an npm package name: `<provides>/<path>` is `<its directory>/src/<path>`, and `<provides>` alone `src/index.ts`, as a package's `exports` maps `./*` to `./src/*`                                                                                                                          |
-| `imports`     | Optional: the modules it imports, by the name each provides, each with a version range (`1.2.3`, `^`, `~`, `>=`, `<`, `*`, spaces for all, `\|\|` for either)                                                                                                                                               |
-| `plugins`     | Optional: its plugin entry files, relative to its directory; a module without any is a library for others                                                                                                                                                                                                   |
-| `description` | Optional: one line, for the owner                                                                                                                                                                                                                                                                           |
-| `widgets`     | Optional: its widgets (bot-os.md D200), `{ "<name>": { "bundle": "widgets/<name>.js", "api": "2" } }`: each its built ES module, in the module, and the widget API it was built against (`"1"` or `"2"`); one refused (another API, its bundle missing) leaves the module loaded ([widgets.md](widgets.md)) |
-| `files`       | Optional: what an install keeps, as globs from its directory (`*`, `**`, `?`; a directory names all under it), with its `module.json` always; by default all but its tests (§7.4)                                                                                                                           |
+| Field         | Meaning                                                                                                                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`          | Lower-case words and dashes; the name of its directory, which must match                                                                                                                                                                                                                                           |
+| `version`     | `MAJOR.MINOR.PATCH`, with an optional pre-release                                                                                                                                                                                                                                                                  |
+| `api`         | The plugin API it targets: the shell's (`PLUGIN_API`, today `"1"`) exactly, or it is refused                                                                                                                                                                                                                       |
+| `provides`    | Its import name, an npm package name: `<provides>/<path>` is `<its directory>/src/<path>`, and `<provides>` alone `src/index.ts`, as a package's `exports` maps `./*` to `./src/*`                                                                                                                                 |
+| `imports`     | Optional: the modules it imports, by the name each provides, each with a version range (`1.2.3`, `^`, `~`, `>=`, `<`, `*`, spaces for all, `\|\|` for either)                                                                                                                                                      |
+| `plugins`     | Optional: its plugin entry files, relative to its directory; a module without any is a library for others                                                                                                                                                                                                          |
+| `description` | Optional: one line, for the owner                                                                                                                                                                                                                                                                                  |
+| `widgets`     | Optional: its widgets (bot-os.md D200), `{ "<name>": { "bundle": "widgets/<name>.js", "api": "3" } }`: each its built ES module, in the module, and the widget API it was built against (`"1"`, `"2"` or `"3"`); one refused (another API, its bundle missing) leaves the module loaded ([widgets.md](widgets.md)) |
+| `files`       | Optional: what an install keeps, as globs from its directory (`*`, `**`, `?`; a directory names all under it), with its `module.json` always; by default all but its tests (§7.4)                                                                                                                                  |
 
 A view plugin's stylesheet and its pictures sit in the module's `views/` (§2, Views, D175): read and
 checked as it loads, a stylesheet that is not safe refusing the module, with why at each line. Its

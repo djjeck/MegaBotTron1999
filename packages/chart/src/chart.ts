@@ -13,6 +13,11 @@
  * - **Its options** (`chartPlot`): Plot's marks for them (bars, stacked or side by side, lines,
  *   areas or dots), its colours from the theme given, each point's tooltip its series, its `x`, its
  *   measure and its second measure (`value`) with their units.
+ * - **A time chart's controls** (D219): the span shown (`ranges`, `1d` to `all`, counted back from
+ *   now, its axis that span), the measure plotted of several (`pick`), the series hidden (the
+ *   page's legend), each a choice of the page's given to `chartData` and `chartPlot`; a line broken
+ *   where its points stop (`gap`, or an interval with no row), each point's own fields in its
+ *   tooltip (`tip`), and series given as a record of lists (`each`).
  *
  * Plot itself is given (`Plot`), not imported here: the web UI loads it in a chunk of its own, only
  * on a view with a chart, and the server at its first chart.
@@ -28,6 +33,33 @@ export const INTERVALS = ['minute', 'hour', 'day', 'week', 'month'] as const;
 export type Reduce = (typeof REDUCES)[number];
 export type Mark = (typeof MARKS)[number];
 export type Interval = (typeof INTERVALS)[number];
+/**
+ * The spans a time chart may show (D219), counted back from now: a day, a week, a month, three
+ * months, a year, or all its points.
+ */
+export const RANGES = ['1d', '1w', '1m', '3m', '1y', 'all'] as const;
+export type Range = (typeof RANGES)[number];
+/** The spans a time chart offers with `ranges: true` (#65). */
+export const DEFAULT_RANGES: readonly Range[] = ['1d', '1w', '1m', 'all'];
+
+/** Where a span shown starts, in ms since the epoch; undefined for `all`. */
+export function rangeStart(range: Range, now: number): number | undefined {
+  const d = new Date(now);
+  switch (range) {
+    case '1d':
+      return now - 86_400_000;
+    case '1w':
+      return now - 7 * 86_400_000;
+    case '1m':
+      return d.setUTCMonth(d.getUTCMonth() - 1);
+    case '3m':
+      return d.setUTCMonth(d.getUTCMonth() - 3);
+    case '1y':
+      return d.setUTCFullYear(d.getUTCFullYear() - 1);
+    case 'all':
+      return undefined;
+  }
+}
 
 /**
  * A chart's measure: a path of its rows' numbers, summed per point; or with its `reduce`, its
@@ -54,6 +86,11 @@ interface ChartCommon {
   stack?: true | undefined;
   value?: ChartMeasure | undefined;
   height?: number | undefined;
+  /**
+   * Its measures (`y`, several) are choices, one plotted at a time, the first at first (D219): the
+   * page offers the others, and each point's tooltip shows them all.
+   */
+  pick?: true | undefined;
 }
 
 /**
@@ -67,7 +104,47 @@ export type ChartShape =
       show: 'timeseries';
       interval?: Interval | undefined;
       timeZone?: string | undefined;
+      /** The spans the page offers (D219), `true` for `1d`, `1w`, `1m` and `all`; none, all shown. */
+      ranges?: true | readonly Range[] | undefined;
+      /** The span shown at first; by default the last offered. */
+      range?: Range | undefined;
+      /**
+       * A line breaks where two points of a series are further apart than so many hours (D219);
+       * none: further than five times its usual step. With an interval, an interval with no row
+       * breaks it (or is 0, for a count or a sum).
+       */
+      gap?: number | undefined;
+      /**
+       * The fields of each point shown in its tooltip, as paths of its row (D219), with no
+       * interval; none: each plain field of the row.
+       */
+      tip?: readonly string[] | undefined;
+      /**
+       * Its value is series, not rows (D219): a record (or a list) whose each entry is one series,
+       * its points the entry's list at `points` (the entry itself without), named by its `label`
+       * (else its key, renamed by `seriesLabels`).
+       */
+      each?: { points?: string | undefined; label?: string | undefined } | undefined;
     });
+
+/** What the page chose of a chart's controls (D219): the span shown, the measure plotted. */
+export interface ChartChoice {
+  range?: Range | undefined;
+  /** The measure plotted, by its place in `y` (with `pick`). */
+  measure?: number | undefined;
+  /** Now, in ms; `Date.now()` by default. */
+  now?: number | undefined;
+}
+
+/** The spans a time chart offers (D219): none for a chart without `ranges`. */
+export function rangesOf(c: ChartShape): readonly Range[] {
+  if (c.show !== 'timeseries' || c.ranges === undefined) return [];
+  return c.ranges === true ? DEFAULT_RANGES : c.ranges;
+}
+
+/** How a chart draws its points: its `mark`, else a bar (a line for a time series of no interval). */
+export const markOf = (c: ChartShape): Mark =>
+  c.mark ?? (c.show === 'timeseries' && c.interval === undefined ? 'line' : 'bar');
 
 /** A measure with its defaults: its path (none: rows counted), reduce, label, format and unit. */
 export interface Measure {
@@ -89,15 +166,26 @@ export interface ChartPoint {
   value?: number;
   /** How many rows it gathers. */
   rows: number;
+  /** More lines of its tooltip (D219): the measures not plotted (`pick`), its row's fields. */
+  more?: string[];
+  /** No point, but a break in its series' line (D219): its `y` is NaN. */
+  gap?: true;
 }
 
 export interface ChartData {
   points: ChartPoint[];
   /** The series in order: as `seriesLabels` names them, then as they come. */
   series: string[];
-  /** The measure each point's `y` is (the first, when several each make a series). */
+  /**
+   * The measure each point's `y` is (the first, when several each make a series; the one plotted,
+   * with `pick`).
+   */
   y: Measure[];
+  /** Every measure of `y`, with `pick` the choices (D219). */
+  measures: Measure[];
   value?: Measure;
+  /** The span shown, as wall times, when one is chosen (D219): the time axis covers it. */
+  domain?: [Date, Date];
   /** Its `x` is a time. */
   time: boolean;
   /**
@@ -306,35 +394,151 @@ function timeOf(v: unknown): number | undefined {
   return Number.isFinite(t) ? t : undefined;
 }
 
-/** A chart's points from the value its read gives at its path (D174). */
-export function chartData(c: ChartShape, value: unknown): ChartData {
+/** A plain value in words, for a tooltip's field. */
+function fieldText(v: unknown): string | undefined {
+  if (typeof v === 'number') return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  if (typeof v === 'string' || typeof v === 'boolean') return String(v);
+  return undefined;
+}
+
+/** The items a chart gathers: each row, and its series when its value is series (`each`). */
+function itemsOf(c: ChartShape, value: unknown): { row: unknown; of?: string }[] {
+  const each = c.show === 'timeseries' ? c.each : undefined;
+  if (each === undefined) return rowsOf(value).map((row) => ({ row }));
+  const entries: [string, unknown][] = Array.isArray(value)
+    ? value.map((v, i) => [String(i), v])
+    : value !== null && typeof value === 'object'
+      ? Object.entries(value)
+      : [];
+  return entries.flatMap(([key, entry]) => {
+    const named = each.label === undefined ? undefined : fieldText(at(entry, each.label));
+    const of = named ?? c.seriesLabels?.[key] ?? key;
+    const points = each.points === undefined ? entry : at(entry, each.points);
+    return rowsOf(points).map((row) => ({ row, of }));
+  });
+}
+
+/** The median of some numbers (none: 0). */
+function median(ns: number[]): number {
+  const s = [...ns].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length === 0
+    ? 0
+    : s.length % 2 === 1
+      ? (s[mid] ?? 0)
+      : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
+}
+
+/**
+ * A time chart's line broken where its points stop (D219), each series in order: with an interval,
+ * each interval with no row between two points is 0 for a count or a sum (no row, none counted),
+ * else a break; with none, a break between two points further apart than `gap` hours (none: five
+ * times the series' usual step, with four points or more).
+ */
+function withGaps(c: ChartShape, points: ChartPoint[], plotted: Measure): ChartPoint[] {
+  if (c.show !== 'timeseries') return points;
+  const mark = markOf(c);
+  if (mark !== 'line' && mark !== 'area') return points;
+  const out: ChartPoint[] = [];
+  const bySeries = new Map<string, ChartPoint[]>();
+  for (const p of points) bySeries.set(p.series, [...(bySeries.get(p.series) ?? []), p]);
+  const zero = plotted.reduce === 'count' || plotted.reduce === 'sum';
+  for (const [series, list] of bySeries) {
+    const times = list.map((p) => +(p.x as Date));
+    const steps = times.slice(1).map((t, i) => t - (times[i] ?? t));
+    const most =
+      c.interval !== undefined
+        ? undefined
+        : c.gap !== undefined
+          ? c.gap * 3_600_000
+          : steps.length >= 3
+            ? median(steps) * 5
+            : undefined;
+    list.forEach((p, i) => {
+      const next = list[i + 1];
+      out.push(p);
+      if (next === undefined) return;
+      const t = times[i] ?? 0;
+      const u = times[i + 1] ?? 0;
+      if (c.interval !== undefined) {
+        let w = nextInterval(t, c.interval);
+        if (w >= u) return;
+        if (!zero) {
+          out.push({ x: new Date(w), xLabel: '', series, y: NaN, rows: 0, gap: true });
+          return;
+        }
+        for (let n = 0; w < u && n < MAX_INTERVALS; w = nextInterval(w, c.interval), n++)
+          out.push({ x: new Date(w), xLabel: wallLabel(w, c.interval), series, y: 0, rows: 0 });
+      } else if (most !== undefined && most > 0 && u - t > most)
+        out.push({ x: new Date((t + u) / 2), xLabel: '', series, y: NaN, rows: 0, gap: true });
+    });
+  }
+  return out;
+}
+
+/**
+ * A chart's points from the value its read gives at its path (D174), with the page's choices of a
+ * time chart's controls (D219): the span shown, the measure plotted.
+ */
+export function chartData(c: ChartShape, value: unknown, choice: ChartChoice = {}): ChartData {
   const label = c.label ?? 'Rows';
-  const ys = (Array.isArray(c.y) ? c.y : [c.y]).map((m) =>
+  const all = (Array.isArray(c.y) ? c.y : [c.y]).map((m) =>
     measureOf(m as ChartMeasure | undefined, label)
   );
+  // With `pick`, one measure of several is plotted, the others in its tooltip (D219).
+  const pick = c.pick === true && all.length > 1;
+  const chosen = pick ? Math.min(Math.max(choice.measure ?? 0, 0), all.length - 1) : 0;
+  const ys = pick ? [all[chosen] as Measure] : all;
   const several = ys.length > 1;
   const v = c.value === undefined ? undefined : measureOf(c.value, 'Value');
   const time = c.show === 'timeseries';
   const tz = (c.show === 'timeseries' ? c.timeZone : undefined) ?? 'UTC';
   const interval = c.show === 'timeseries' ? c.interval : undefined;
   const labels = c.seriesLabels ?? {};
-  const series: string[] = several ? ys.map((m) => m.label) : Object.values(labels);
+  const each = c.show === 'timeseries' && c.each !== undefined;
+  const series: string[] = several ? ys.map((m) => m.label) : each ? [] : Object.values(labels);
   const named = (s: string): void => {
     if (!series.includes(s)) series.push(s);
+  };
+  // The span shown (D219): rows before its start left out.
+  const now = choice.now ?? Date.now();
+  const offered = rangesOf(c);
+  const range =
+    offered.length === 0
+      ? undefined
+      : choice.range !== undefined && offered.includes(choice.range)
+        ? choice.range
+        : c.show === 'timeseries' && c.range !== undefined
+          ? c.range
+          : offered.at(-1);
+  const start = range === undefined ? undefined : rangeStart(range, now);
+  // A tooltip's fields of a row (D219), a time series' with no interval: `tip`, else its plain ones.
+  const shown = new Set([c.x, c.series, ...all.map((m) => m.path), v?.path]);
+  const fieldsOf = (row: unknown): string[] => {
+    const paths =
+      c.show === 'timeseries' && c.tip !== undefined
+        ? c.tip
+        : row !== null && typeof row === 'object' && !Array.isArray(row)
+          ? Object.keys(row).filter((k) => !shown.has(k))
+          : [];
+    return paths.flatMap((p) => {
+      const t = fieldText(at(row, p));
+      return t === undefined ? [] : [`${lastKey(p)}: ${t}`];
+    });
   };
   // Points by x, then by series: their measures' accumulators, in the order they come.
   const xs = new Map<
     string,
     { x: string | number | Date; xLabel: string; sort: number | string }
   >();
-  const accs = new Map<string, { ys: Acc[]; v: Acc; rows: number }>();
+  const accs = new Map<string, { ys: Acc[]; v: Acc; rows: number; first: unknown }>();
   let numeric = true;
-  for (const row of rowsOf(value)) {
+  for (const { row, of } of itemsOf(c, value)) {
     const raw = at(row, c.x);
     let key: string;
     if (time) {
       const t = timeOf(raw);
-      if (t === undefined) continue;
+      if (t === undefined || (start !== undefined && t < start)) continue;
       const w = interval === undefined ? wallTime(t, tz) : intervalStart(t, interval, tz);
       key = String(w);
       if (!xs.has(key)) xs.set(key, { x: new Date(w), xLabel: wallLabel(w, interval), sort: w });
@@ -348,13 +552,15 @@ export function chartData(c: ChartShape, value: unknown): ChartData {
       ? ys.map((m, i) => [m.label, i] as const)
       : [
           [
-            c.series === undefined
-              ? (ys[0]?.label ?? label)
-              : (() => {
-                  const s = at(row, c.series);
-                  const k = typeof s === 'string' ? s : JSON.stringify(s ?? null);
-                  return labels[k] ?? k;
-                })(),
+            of !== undefined
+              ? of
+              : c.series === undefined
+                ? (ys[0]?.label ?? label)
+                : (() => {
+                    const s = at(row, c.series);
+                    const k = typeof s === 'string' ? s : JSON.stringify(s ?? null);
+                    return labels[k] ?? k;
+                  })(),
             0,
           ] as const,
         ];
@@ -362,10 +568,18 @@ export function chartData(c: ChartShape, value: unknown): ChartData {
       named(s);
       const k = `${key}\u0000${s}`;
       let a = accs.get(k);
-      if (a === undefined) accs.set(k, (a = { ys: ys.map(empty), v: empty(), rows: 0 }));
+      if (a === undefined)
+        accs.set(k, (a = { ys: all.map(empty), v: empty(), rows: 0, first: row }));
       a.rows += 1;
-      const m = ys[i] as Measure;
-      add(a.ys[i] as Acc, m.path === undefined ? undefined : at(row, m.path), m.path === undefined);
+      // Each measure a point shows: its own (several), else all of them (one plotted, `pick`).
+      for (const j of several ? [i] : all.map((_, n) => n)) {
+        const m = all[j] as Measure;
+        add(
+          a.ys[j] as Acc,
+          m.path === undefined ? undefined : at(row, m.path),
+          m.path === undefined
+        );
+      }
       if (v !== undefined)
         add(a.v, v.path === undefined ? undefined : at(row, v.path), v.path === undefined);
     }
@@ -381,31 +595,44 @@ export function chartData(c: ChartShape, value: unknown): ChartData {
     for (const s of series) {
       const a = accs.get(`${key}\u0000${s}`);
       if (a === undefined) continue;
-      const i = several ? ys.findIndex((m) => m.label === s) : 0;
+      const i = several ? all.findIndex((m) => m.label === s) : chosen;
+      const more = [
+        ...(pick
+          ? all.flatMap((m, j) =>
+              j === chosen ? [] : [`${m.label}: ${measureText(reduced(a.ys[j] as Acc, m), m)}`]
+            )
+          : []),
+        ...(time && interval === undefined && a.rows === 1 ? fieldsOf(a.first) : []),
+      ];
       points.push({
         x: x.x,
         xLabel: x.xLabel,
         series: s,
-        y: reduced(a.ys[i] as Acc, ys[i] as Measure),
+        y: reduced(a.ys[i] as Acc, all[i] as Measure),
         ...(v === undefined ? {} : { value: reduced(a.v, v) }),
         rows: a.rows,
+        ...(more.length === 0 ? {} : { more }),
       });
     }
   let inOrder = order.map(([, x]) => x.xLabel);
   if (interval !== undefined && order.length > 1) {
     const first = order[0]?.[1].sort as number;
     const last = order.at(-1)?.[1].sort as number;
-    const all: string[] = [];
-    for (let w = first; w <= last && all.length < MAX_INTERVALS; w = nextInterval(w, interval))
-      all.push(wallLabel(w, interval));
-    inOrder = all;
+    const every: string[] = [];
+    for (let w = first; w <= last && every.length < MAX_INTERVALS; w = nextInterval(w, interval))
+      every.push(wallLabel(w, interval));
+    inOrder = every;
   }
   return {
-    points,
+    points: withGaps(c, points, ys[0] as Measure),
     xs: inOrder,
     series: series.filter((s) => points.some((p) => p.series === s)),
     y: ys,
+    measures: all,
     ...(v === undefined ? {} : { value: v }),
+    ...(start === undefined
+      ? {}
+      : { domain: [new Date(wallTime(start, tz)), new Date(wallTime(now, tz))] }),
     time,
   };
 }
@@ -416,6 +643,13 @@ export interface ChartDraw {
   theme: ChartTheme;
   /** A tooltip on hover, and Plot's legend (in the browser); none in a picture. */
   interactive: boolean;
+  /**
+   * Plot's legend of several series; by default with `interactive`. The web UI draws its own, whose
+   * buttons hide a series (D219).
+   */
+  legend?: boolean;
+  /** The series not drawn (D219): their colours kept, so that the others keep theirs. */
+  hidden?: readonly string[];
   /** Plot's own `document`, for a server's DOM. */
   document?: unknown;
 }
@@ -432,7 +666,7 @@ export function chartPlot(
   data: ChartData,
   d: ChartDraw
 ): PlotModule.PlotOptions {
-  const mark = c.mark ?? (c.show === 'timeseries' && c.interval === undefined ? 'line' : 'bar');
+  const mark = markOf(c);
   const y0 = data.y[0] as Measure;
   const yOf = (p: ChartPoint): Measure =>
     data.y.length > 1 ? (data.y.find((m) => m.label === p.series) ?? y0) : y0;
@@ -444,13 +678,19 @@ export function chartPlot(
       data.value === undefined || p.value === undefined
         ? undefined
         : `${data.value.label}: ${measureText(p.value, data.value)}`,
+      ...(p.more ?? []),
     ]
       .filter((l) => l !== undefined)
       .join('\n');
   const tip = d.interactive ? { tip: true as const } : {};
   const band = mark === 'bar';
   // A band's x is its label, in order; a time's, its wall time; a number's, itself.
-  const pts = data.points.map((p) => ({ ...p, bx: band ? p.xLabel : p.x }));
+  const hidden = new Set(d.hidden ?? []);
+  const pts = data.points
+    .filter((p) => !hidden.has(p.series))
+    .map((p) => ({ ...p, bx: band ? p.xLabel : p.x }));
+  // A gap breaks a line (its y NaN), and is no point of its own (D219).
+  const real = pts.filter((p) => p.gap !== true);
   const several = data.series.length > 1;
   const grouped = band && several && c.stack !== true;
   const marks: PlotModule.Markish[] = [];
@@ -470,17 +710,20 @@ export function chartPlot(
   else if (mark === 'line')
     marks.push(
       Plot.lineY(pts, { x: 'bx', y: 'y', stroke: 'series', strokeWidth: 2 }),
-      Plot.dot(pts, { x: 'bx', y: 'y', fill: 'series', r: 2.5 })
+      Plot.dot(real, { x: 'bx', y: 'y', fill: 'series', r: 2.5 })
     );
-  else marks.push(Plot.dot(pts, { x: 'bx', y: 'y', fill: 'series', r: 4 }));
+  else marks.push(Plot.dot(real, { x: 'bx', y: 'y', fill: 'series', r: 4 }));
   if (mark !== 'bar' && d.interactive)
-    marks.push(Plot.tip(pts, Plot.pointerX({ x: 'bx', y: 'y', title })));
-  marks.push(Plot.ruleY([0]));
+    marks.push(Plot.tip(real, Plot.pointerX({ x: 'bx', y: 'y', title })));
+  const interval = c.show === 'timeseries' ? c.interval : undefined;
+  // A line or dots of values as they were (no interval) fit their points, not 0 (D219).
+  const fits = data.time && interval === undefined && (mark === 'line' || mark === 'dot');
+  if (!fits) marks.push(Plot.ruleY([0]));
   const percent = y0.format === 'percent';
   // Counts have whole ticks: at most one per unit of the tallest bar or stack.
   const counts = data.y.every((m) => m.reduce === 'count');
   const totals = new Map<string, number>();
-  for (const p of data.points) {
+  for (const p of real) {
     const k = p.xLabel;
     totals.set(
       k,
@@ -488,7 +731,6 @@ export function chartPlot(
     );
   }
   const tallest = Math.max(1, ...totals.values());
-  const interval = c.show === 'timeseries' ? c.interval : undefined;
   return {
     ...(d.document === undefined
       ? {}
@@ -507,7 +749,7 @@ export function chartPlot(
     color: {
       domain: data.series,
       range: [...d.theme.colors],
-      ...(d.interactive && several ? { legend: true } : {}),
+      ...((d.legend ?? d.interactive) && several ? { legend: true } : {}),
     },
     x: band
       ? { type: 'band', label: null, domain: data.xs, ...(grouped ? { axis: null } : {}) }
@@ -515,6 +757,7 @@ export function chartPlot(
         ? {
             type: 'utc',
             label: null,
+            ...(data.domain === undefined ? {} : { domain: data.domain }),
             ...(interval === undefined
               ? {}
               : { ticks: interval, tickFormat: (t: Date) => wallLabel(+t, interval) }),

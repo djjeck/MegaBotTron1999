@@ -12,6 +12,8 @@ import {
   intervalStart,
   MAX_INTERVALS,
   measureText,
+  rangesOf,
+  rangeStart,
   wallLabel,
   wallTime,
 } from './chart.ts';
@@ -172,5 +174,161 @@ describe('a chart’s Plot options (D174)', () => {
     const o = chartPlot(Plot, n, chartData(n, [{ level: 1, v: 0.5 }]), draw);
     expect(o.x).toEqual({ label: 'level' });
     expect(o.y).toMatchObject({ percent: true });
+  });
+});
+
+describe('a time chart’s controls (D219)', () => {
+  const NOW = Date.UTC(2026, 10, 30, 12);
+  const day = 86_400_000;
+  const MARKET = {
+    acme: {
+      name: 'Acme',
+      points: [0, 1, 2, 3, 20, 21].map((d) => ({
+        t: NOW - (30 - d) * day,
+        value: 100 + d,
+        change: d,
+        via: 'quote',
+      })),
+    },
+    bolt: { name: 'Bolt', points: [{ t: NOW - 2 * day, value: 7, change: -1, via: 'news' }] },
+  };
+  const LINES: ChartShape = {
+    show: 'timeseries',
+    x: 't',
+    y: 'value',
+    ranges: true,
+    each: { points: 'points', label: 'name' },
+  };
+
+  it('offers its spans, shows all by default, and leaves out what is before the span chosen', () => {
+    expect(rangesOf(LINES)).toEqual(['1d', '1w', '1m', 'all']);
+    expect(rangesOf({ ...LINES, ranges: ['1y', '3m'] })).toEqual(['1y', '3m']);
+    expect(rangesOf({ show: 'chart', x: 'a' })).toEqual([]);
+    const all = chartData(LINES, MARKET, { now: NOW });
+    expect(all.series).toEqual(['Acme', 'Bolt']);
+    expect(all.domain).toBeUndefined();
+    const week = chartData(LINES, MARKET, { now: NOW, range: '1w' });
+    expect(week.points.filter((p) => p.gap !== true).map((p) => [p.series, p.y])).toEqual([
+      ['Bolt', 7],
+    ]);
+    expect(week.domain?.map((d) => +d)).toEqual([NOW - 7 * day, NOW]);
+    // A span it does not offer: its default, the last offered (all), or the one it names.
+    expect(chartData(LINES, MARKET, { now: NOW, range: '1y' }).domain).toBeUndefined();
+    expect(chartData({ ...LINES, range: '1d' }, MARKET, { now: NOW }).points).toHaveLength(0);
+    expect(rangeStart('1m', NOW)).toBe(Date.UTC(2026, 9, 30, 12));
+    expect(rangeStart('3m', NOW)).toBe(Date.UTC(2026, 7, 30, 12));
+    expect(rangeStart('1y', NOW)).toBe(Date.UTC(2025, 10, 30, 12));
+    expect(rangeStart('all', NOW)).toBeUndefined();
+  });
+
+  it('names a record’s series by their keys, renamed, or a list’s by their places', () => {
+    const plain: ChartShape = {
+      show: 'timeseries',
+      x: 't',
+      y: 'value',
+      each: {},
+      seriesLabels: { a: 'Alpha' },
+    };
+    const d = chartData(plain, { a: [{ t: 1, value: 1 }], b: [{ t: 2, value: 2 }] });
+    expect(d.series).toEqual(['Alpha', 'b']);
+    expect(chartData(plain, [[{ t: 1, value: 1 }]]).series).toEqual(['0']);
+    expect(chartData(plain, 'none').points).toEqual([]);
+  });
+
+  it('shows each point’s own fields in its tooltip, and breaks a line where its points stop', () => {
+    const d = chartData(LINES, MARKET, { now: NOW });
+    const acme = d.points.filter((p) => p.series === 'Acme');
+    expect(acme[0]?.more).toEqual(['change: 0', 'via: quote']);
+    // Steps of a day, then 17 days: a break.
+    expect(acme.filter((p) => p.gap === true)).toHaveLength(1);
+    // Its gap in hours: none at 24 hours apart, one at 17 days.
+    const g = chartData({ ...LINES, gap: 24 * 20 }, MARKET, { now: NOW });
+    expect(g.points.some((p) => p.gap === true)).toBe(false);
+    const tip = chartData({ ...LINES, tip: ['via', 'nowhere'] }, MARKET, { now: NOW });
+    expect(tip.points[0]?.more).toEqual(['via: quote']);
+    // A bar has no line to break.
+    expect(
+      chartData({ ...LINES, mark: 'bar' }, MARKET, { now: NOW }).points.some((p) => p.gap)
+    ).toBe(false);
+  });
+
+  it('fills an interval with no row with 0 for a count, breaks it for a mean', () => {
+    const rows = [
+      { t: Date.UTC(2026, 10, 1, 9), v: 2 },
+      { t: Date.UTC(2026, 10, 4, 9), v: 4 },
+    ];
+    const counted = chartData({ show: 'timeseries', x: 't', interval: 'day', mark: 'line' }, rows);
+    expect(counted.points.map((p) => [p.xLabel, p.y])).toEqual([
+      ['1 Nov', 1],
+      ['2 Nov', 0],
+      ['3 Nov', 0],
+      ['4 Nov', 1],
+    ]);
+    const mean = chartData(
+      {
+        show: 'timeseries',
+        x: 't',
+        interval: 'day',
+        mark: 'area',
+        y: { path: 'v', reduce: 'mean' },
+      },
+      rows
+    );
+    expect(mean.points.map((p) => p.gap === true)).toEqual([false, true, false]);
+    const next = chartData({ show: 'timeseries', x: 't', interval: 'day', mark: 'line' }, [
+      { t: Date.UTC(2026, 10, 1, 9) },
+      { t: Date.UTC(2026, 10, 2, 9) },
+    ]);
+    expect(next.points).toHaveLength(2);
+  });
+
+  it('plots one measure of several, the others in its tooltip', () => {
+    const donations: ChartShape = {
+      show: 'timeseries',
+      x: 'at',
+      interval: 'day',
+      timeZone: 'Europe/Rome',
+      series: 'counted',
+      seriesLabels: { true: 'Counted', false: 'Not counted' },
+      stack: true,
+      y: [{ path: 'amount', label: 'Amount', unit: '₭' }, { label: 'Items' }],
+      pick: true,
+    };
+    const amount = chartData(donations, DONATIONS);
+    expect(amount.y.map((m) => m.label)).toEqual(['Amount']);
+    expect(amount.measures.map((m) => m.label)).toEqual(['Amount', 'Items']);
+    expect(amount.points.map((p) => [p.xLabel, p.series, p.y, p.more])).toEqual([
+      ['20 Nov', 'Counted', 120, ['Items: 1']],
+      ['20 Nov', 'Not counted', 40, ['Items: 1']],
+      ['21 Nov', 'Counted', 270, ['Items: 2']],
+      ['23 Nov', 'Not counted', 90, ['Items: 1']],
+    ]);
+    const items = chartData(donations, DONATIONS, { measure: 1 });
+    expect(items.points.map((p) => p.y)).toEqual([1, 1, 2, 1]);
+    expect(items.points[2]?.more).toEqual(['Amount: 270 ₭']);
+    // Out of its measures: the nearest.
+    expect(chartData(donations, DONATIONS, { measure: 9 }).y[0]?.label).toBe('Items');
+  });
+
+  it('hides a series but keeps its colour, draws no legend of its own, and fits a line to its points', () => {
+    const d = chartData(LINES, MARKET, { now: NOW });
+    const o = chartPlot(Plot, LINES, d, {
+      width: 400,
+      theme: chartTheme(true),
+      interactive: true,
+      legend: false,
+      hidden: ['Bolt'],
+    });
+    expect(o.color).toEqual({ domain: ['Acme', 'Bolt'], range: [...chartTheme(true).colors] });
+    // No rule at 0: the axis fits the values.
+    // A line, its dots and its tip.
+    expect(o.marks).toHaveLength(3);
+    const week = chartData(LINES, MARKET, { now: NOW, range: '1w' });
+    expect(
+      chartPlot(Plot, LINES, week, { width: 400, theme: chartTheme(), interactive: true }).x
+    ).toMatchObject({
+      type: 'utc',
+      domain: week.domain,
+    });
   });
 });
