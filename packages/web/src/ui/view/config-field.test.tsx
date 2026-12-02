@@ -149,6 +149,28 @@ describe('a view’s config fields (D205)', () => {
     expect(posts(api.calls)[1]).toContain('"path":["ads","boots","state"],"value":"off"');
   });
 
+  it('keeps what the owner types in a cell while its write is out and read back', async () => {
+    const api = serve();
+    render(<ViewPage loggedOut={() => {}} section="drops" />);
+    const table = await screen.findByRole('table', { name: 'Categories' });
+    const hats = (await within(table).findByLabelText('ads.hats.weight')) as HTMLInputElement;
+    await waitFor(() => expect(hats.value).toBe('2'));
+    fireEvent.change(hats, { target: { value: '5' } });
+    fireEvent.keyDown(hats, { key: 'Enter' });
+    expect(hats.disabled).toBe(true);
+    // Typed while the write is out and its config read back: kept, not put back to the node's.
+    fireEvent.change(hats, { target: { value: '7' } });
+    await waitFor(() => expect(hats.disabled).toBe(false));
+    expect(api.calls.filter((c) => c === 'GET /plugins/drops/config')).toHaveLength(2);
+    expect(hats.value).toBe('7');
+    fireEvent.keyDown(hats, { key: 'Enter' });
+    await waitFor(() => expect(posts(api.calls)).toHaveLength(2));
+    expect(posts(api.calls)[1]).toContain('"path":["ads","hats","weight"],"value":7');
+    // Saved and read back: the field follows the node again.
+    await waitFor(() => expect(hats.disabled).toBe(false));
+    expect(hats.value).toBe('7');
+  });
+
   it('writes a form’s changed paths at once, and says why a write is refused', async () => {
     const api = serve((body) =>
       JSON.stringify(body).includes('note')

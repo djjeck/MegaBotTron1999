@@ -13,7 +13,7 @@
  * - **The values** are the node's (`GET /plugins/<id>/config`), read as the page opens, again as
  *   it hears the node change (a live save tells it), and after each write.
  */
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { JsonSchema, ViewForm } from '#src/ui/api.ts';
 import { SchemaForm } from '#src/ui/graph/SchemaForm.tsx';
 import { at, words } from '#src/ui/graph/widget-text.ts';
@@ -133,18 +133,26 @@ function ConfigInput(props: {
   write: (value: unknown) => Promise<void>;
 }) {
   const { schema } = props;
-  const [draft, setDraft] = useState<string>(words(props.value));
-  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const shown = words(props.value);
-  // The node's value, as it runs: the field follows it while the owner is not typing.
-  useEffect(() => setDraft(shown), [shown]);
-  const send = (value: unknown): void => {
+  // The owner's text alone (none: the field shows the node's value as it comes). Derived at each
+  // render rather than put back by an effect: an effect that reset the field once a write was read
+  // again ran late (React defers it) and wiped what the owner typed meanwhile, as ConfigForm's did.
+  const [edit, setEdit] = useState<string | undefined>(undefined);
+  const draft = edit ?? shown;
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const send = (value: unknown, typed?: string): void => {
     setState({ busy: true });
+    // Answered: the field follows the node again (its value back if refused), unless the owner
+    // typed since.
+    const settle = (): void => setEdit((was) => (was === typed ? undefined : was));
     props.write(value).then(
-      () => setState({ busy: false }),
+      () => {
+        settle();
+        setState({ busy: false });
+      },
       (e: unknown) => {
+        settle();
         setState({ busy: false, error: message(e) });
-        setDraft(shown);
       }
     );
   };
@@ -152,15 +160,18 @@ function ConfigInput(props: {
   const type = schema?.['type'];
   const number = type === 'number' || type === 'integer';
   const commit = (): void => {
-    if (draft === shown) return;
-    if (!number) return send(draft);
+    if (draft === shown) {
+      setEdit(undefined);
+      return;
+    }
+    if (!number) return send(draft, draft);
     const n = Number(draft);
     if (draft.trim() === '' || !Number.isFinite(n)) {
       setState({ busy: false, error: 'expected a number' });
-      setDraft(shown);
+      setEdit(undefined);
       return;
     }
-    send(n);
+    send(n, draft);
   };
   let control;
   if (type === 'boolean')
@@ -195,7 +206,7 @@ function ConfigInput(props: {
         aria-label={props.label}
         value={draft}
         disabled={state.busy}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setEdit(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit();
