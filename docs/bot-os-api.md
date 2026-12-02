@@ -369,9 +369,10 @@ that show it).
 a section is a **leaf**, which shows a value, or a **layout**, which holds sections. `show` names
 the kind of section and nothing else; `format` says how a value is drawn.
 
-- **Layouts:** `tabs` (`{ title, count?, sections }` each; the open one in the address, `?tab=`, its
-  title's slug; one level of tabs, no two of one slug; only the open tab's reads are asked), `grid`
-  (`columns`, 1 to 6, one on a phone) and `card` (`title`, a box of sections).
+- **Layouts:** `tabs` (`{ title, count?, when?, sections }` each; the open one in the address,
+  `?tab=`, its title's slug; one level of tabs, no two of one slug; only the open tab's reads are
+  asked; `when: { bound: '<input>' }`, shown only while that interface input of the view is bound,
+  D215), `grid` (`columns`, 1 to 6, one on a phone) and `card` (`title`, a box of sections).
 - **Leaves:** a page's six kinds; `widget`, a module's own React component (D200, below); `stat`,
   one value large (`format`, `unit`, `of`, `tone`, `tones`; a list or a map, how many it holds);
   `gallery`, a list's items as cards (`image: { path, source?, carousel? }`, or a module's widget in

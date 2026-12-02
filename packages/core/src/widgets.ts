@@ -599,6 +599,11 @@ export const viewSectionSchema: z.ZodType<ViewSection> = z.lazy(() =>
             z.strictObject({
               title: label,
               count: countSchema.optional(),
+              /**
+               * When it is shown (D215): `{ bound: '<input>' }`, only while that interface input of
+               * the view is bound; none, always.
+               */
+              when: z.strictObject({ bound: inputPort }).optional(),
               sections: z.array(viewSectionSchema),
             })
           )
@@ -710,7 +715,12 @@ export type DrawerSection = z.output<typeof drawerSectionSchema>;
 /** A view's tabs, grid and card (D170): layouts that hold sections. */
 export interface ViewTabs {
   show: 'tabs';
-  tabs: { title: string; count?: ViewCount | undefined; sections: ViewSection[] }[];
+  tabs: {
+    title: string;
+    count?: ViewCount | undefined;
+    when?: ViewTabWhen | undefined;
+    sections: ViewSection[];
+  }[];
 }
 export interface ViewGrid {
   show: 'grid';
@@ -723,6 +733,10 @@ export interface ViewCard {
   sections: ViewSection[];
 }
 export type ViewCount = z.output<typeof countSchema>;
+/** When a tab is shown (D215): only while the view's input `bound` is bound. */
+export interface ViewTabWhen {
+  bound: string;
+}
 /** A view's section, its selector, and the view, as a plugin declares them (D170). */
 export type ViewSection = ViewLeaf | ViewTabs | ViewGrid | ViewCard;
 export type ViewSelector = z.output<typeof selectorSchema>;
@@ -1635,6 +1649,35 @@ export function viewCounts(view: { sections: readonly ViewSection[] }): CountAt[
   walk(view.sections, []);
   return out;
 }
+
+/** Every tab's condition of a view (D215): the input it waits for, and where it is said. */
+export function viewTabsWhen(view: {
+  sections: readonly ViewSection[];
+}): { when: ViewTabWhen; path: (string | number)[] }[] {
+  const out: { when: ViewTabWhen; path: (string | number)[] }[] = [];
+  const walk = (list: readonly ViewSection[], at: (string | number)[]): void => {
+    list.forEach((s, i) => {
+      const path = [...at, 'sections', i];
+      if (s.show === 'tabs')
+        s.tabs.forEach((t, j) => {
+          if (t.when !== undefined) out.push({ when: t.when, path: [...path, 'tabs', j, 'when'] });
+          walk(t.sections, [...path, 'tabs', j]);
+        });
+      else if (s.show === 'grid' || s.show === 'card') walk(s.sections, path);
+    });
+  };
+  walk(view.sections, []);
+  return out;
+}
+
+/**
+ * Whether a tab is shown (D215): always, unless its `when` names an input of the view left
+ * unbound (`bound`, the node bound to each input, as `served.bound` gives it).
+ */
+export const tabShown = (
+  tab: { when?: ViewTabWhen | undefined },
+  bound: Readonly<Record<string, string>>
+): boolean => tab.when === undefined || Object.hasOwn(bound, tab.when.bound);
 
 /**
  * What a view's layout refuses (D170), whatever its nodes: tabs within tabs (one level of tabs),

@@ -29,6 +29,7 @@ import {
   viewCounts,
   viewLeaves,
   viewSchema,
+  viewTabsWhen,
   widgetIssues,
   widgetSchema,
 } from './widgets.ts';
@@ -520,6 +521,16 @@ export const manifestSchema = z
       if (m.view.selector !== undefined) from(m.view.selector.from, ['view', 'selector']);
       for (const { leaf, path } of viewLeaves(m.view)) from(leaf.from, ['view', ...path]);
       for (const { count, path } of viewCounts(m.view)) from(count.from, ['view', ...path]);
+      // A tab shown while an input is bound (D215) names one of its interface inputs.
+      for (const { when, path } of viewTabsWhen(m.view)) {
+        const input = Object.hasOwn(m.inputs, when.bound) ? m.inputs[when.bound] : undefined;
+        if (input?.type !== 'interface')
+          ctx.addIssue({
+            code: 'custom',
+            path: ['view', ...path, 'bound'],
+            message: `${when.bound} is not among its interface inputs`,
+          });
+      }
       for (const i of layoutIssues(m.view))
         ctx.addIssue({ code: 'custom', path: ['view', ...i.path], message: i.message });
     } else if (m.kinds.includes('view'))

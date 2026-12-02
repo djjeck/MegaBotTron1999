@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { GraphError, resolveGraph, viewPath } from './graph.ts';
 import { describeNodes, graphText } from './graph-view.ts';
 import { type Manifest, type ManifestInput, parseManifest } from './manifest.ts';
-import { selectorIssues } from './widgets.ts';
+import { selectorIssues, tabShown, viewTabsWhen } from './widgets.ts';
 
 /** A made-up game's ledger: its players, each with their gold, and an action that pays one. */
 const ledger = parseManifest({
@@ -96,6 +96,45 @@ describe('a view plugin’s manifest (D170)', () => {
     expect(() =>
       parseManifest(view({ page: { title: 'x', sections: [{ show: 'counter', read: 'x' }] } }))
     ).toThrow('a node page is no longer read (D178)');
+  });
+});
+
+describe('a view’s tab shown while an input is bound (D215)', () => {
+  const tabbed = (bound: string) =>
+    view({
+      inputs: {
+        ledger: { type: 'interface', plugin: 'ledger', optional: true },
+        bank: { type: 'interface', plugin: 'bank', optional: true },
+        chat: { type: 'chat-in', optional: true },
+      },
+      view: {
+        title: 'Ledger',
+        sections: [
+          {
+            show: 'tabs',
+            tabs: [
+              { title: 'Players', sections: [{ show: 'list', from: 'ledger', read: 'players' }] },
+              { title: 'Bank', when: { bound }, sections: [] },
+            ],
+          },
+        ],
+      },
+    });
+
+  it('names an interface input of the view, and is shown only while it is bound', () => {
+    const m = parseManifest(tabbed('bank'));
+    const whens = viewTabsWhen(m.view ?? { sections: [] });
+    expect(whens).toEqual([{ when: { bound: 'bank' }, path: ['sections', 0, 'tabs', 1, 'when'] }]);
+    const [players, bank] = (m.view?.sections[0] as { tabs: { when?: { bound: string } }[] }).tabs;
+    expect(tabShown(players ?? {}, {})).toBe(true);
+    expect(tabShown(bank ?? {}, { ledger: 'ledger' })).toBe(false);
+    expect(tabShown(bank ?? {}, { bank: 'bank' })).toBe(true);
+    expect(() => parseManifest(tabbed('chat'))).toThrow(
+      'view.sections.0.tabs.1.when.bound: chat is not among its interface inputs'
+    );
+    expect(() => parseManifest(tabbed('nowhere'))).toThrow(
+      'nowhere is not among its interface inputs'
+    );
   });
 });
 

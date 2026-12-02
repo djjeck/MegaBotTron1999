@@ -341,6 +341,7 @@ place. How a module writes, builds and ships one: [widgets.md](widgets.md).
   tabs: [
     { title: 'Catalogue', count: { from: 'shop', read: 'ads' }, sections: [/* … */] },
     { title: 'Players', sections: [/* … */] },
+    { title: 'Bank', when: { bound: 'bank' }, sections: [/* … */] },
   ],
 }
 ```
@@ -351,6 +352,13 @@ and the tabs' counts: a tab not on screen asks nothing else, and one switched to
 once, then every five seconds with the rest. An open drawer (`?row=`) is its tab's. `count` puts a
 number by its title: a number, or a list's or a map's size. A view has one level of tabs, and no two
 of one slug.
+
+`when: { bound: '<input>' }` (D215) shows a tab only while that interface input of the view is
+bound: a module's view whose `bank` input is optional draws its **Bank** tab once the owner wires a
+bank, rather than a tab of cards saying the input is not wired. Hidden, it asks nothing (its count
+neither), and an address naming it opens the first tab shown; a tabs section whose tabs are all
+hidden draws nothing. No `when`, the tab is always shown. The input must be one of the view's
+interface inputs (`view.sections.0.tabs.2.when.bound: bank is not among its interface inputs`).
 
 ## The selector
 

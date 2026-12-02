@@ -134,9 +134,20 @@ const addressOf = (search: string): Address => {
   };
 };
 
-/** The tab a tabs section shows: the address's, if one of its own, else its first. */
-const openTab = (s: ViewSection & { show: 'tabs' }, tab: string | undefined): number => {
-  const i = s.tabs.findIndex((t) => tabSlug(t.title) === tab);
+type Tab = (ViewSection & { show: 'tabs' })['tabs'][number];
+
+/**
+ * A tabs section's tabs shown (D215): each, unless its `when` names an input of the view left
+ * unbound, as the core's `tabShown`.
+ */
+export const shownTabs = (
+  s: ViewSection & { show: 'tabs' },
+  bound: Readonly<Record<string, string>>
+): Tab[] => s.tabs.filter((t) => t.when === undefined || Object.hasOwn(bound, t.when.bound));
+
+/** The tab a tabs section shows, of those shown: the address's, if one of its own, else its first. */
+const openTab = (tabs: readonly Tab[], tab: string | undefined): number => {
+  const i = tabs.findIndex((t) => tabSlug(t.title) === tab);
   return i < 0 ? 0 : i;
 };
 
@@ -236,9 +247,11 @@ export function asksOf(
   const walk = (list: readonly ViewSection[]): void => {
     for (const s of list) {
       if (s.show === 'tabs') {
-        for (const t of s.tabs)
+        // A tab hidden until its input is bound (D215) asks nothing, its count neither.
+        const tabs = shownTabs(s, c.bound);
+        for (const t of tabs)
           if (t.count !== undefined) add(t.count.from, t.count.read, t.count.input ?? {});
-        walk(s.tabs[openTab(s, c.address.tab)]?.sections ?? []);
+        walk(tabs[openTab(tabs, c.address.tab)]?.sections ?? []);
       } else if (s.show === 'grid' || s.show === 'card') walk(s.sections);
       else leaf(s);
     }
@@ -532,16 +545,19 @@ function Section(props: { section: ViewSection; c: Context; titled: boolean }): 
 /** A tabs section: its tabs' titles (and counts), and the open one's sections. */
 function Tabs(props: { section: ViewSection & { show: 'tabs' }; c: Context }) {
   const { section: s, c } = props;
-  const open = openTab(s, c.address.tab);
+  const tabs = shownTabs(s, c.bound);
+  const open = openTab(tabs, c.address.tab);
   const count = (n: ViewCount | undefined): string | undefined => {
     if (n === undefined) return undefined;
     const a = answerOf(c, n.from, n.read, n.input ?? {});
     return a === undefined || 'error' in a ? undefined : words(countOf(at(a.value, n.path)));
   };
+  // Every tab waits for an input not wired (D215): nothing to show.
+  if (tabs.length === 0) return null;
   return (
     <div className="view-tabs">
       <div role="tablist" className="tablist">
-        {s.tabs.map((t, i) => {
+        {tabs.map((t, i) => {
           const n = count(t.count);
           return (
             <button
@@ -558,8 +574,8 @@ function Tabs(props: { section: ViewSection & { show: 'tabs' }; c: Context }) {
           );
         })}
       </div>
-      <div role="tabpanel" aria-label={s.tabs[open]?.title}>
-        <Sections sections={s.tabs[open]?.sections ?? []} c={c} />
+      <div role="tabpanel" aria-label={tabs[open]?.title}>
+        <Sections sections={tabs[open]?.sections ?? []} c={c} />
       </div>
     </div>
   );
