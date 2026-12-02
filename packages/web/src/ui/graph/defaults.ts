@@ -47,3 +47,33 @@ export function withDefaults(
   }
   return out;
 }
+
+const same = (a: unknown, b: unknown): boolean =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A config after a change in its form (D218): `given`, the config as written, with only what the
+ * owner changed applied, where `shown` (`given` with its defaults filled in) and `next` (the form's
+ * value after the change) differ. A default the owner left alone stays implicit, not written; a key
+ * set, to its default too, is written; a key taken out (a field cleared, or one that no longer
+ * applies) is taken out, its default then in force. An object is walked into, so that one key
+ * changed under it writes that key alone.
+ */
+export function ownerChanges(
+  given: Readonly<Record<string, unknown>> | undefined,
+  shown: Readonly<Record<string, unknown>>,
+  next: Readonly<Record<string, unknown>>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...given };
+  for (const key of new Set([...Object.keys(shown), ...Object.keys(next)])) {
+    const before = shown[key];
+    const after = next[key];
+    if (same(before, after)) continue;
+    const kept = out[key];
+    if (after === undefined) delete out[key];
+    else if (isRecord(before) && isRecord(after) && (kept === undefined || isRecord(kept)))
+      out[key] = ownerChanges(kept, before, after);
+    else out[key] = after;
+  }
+  return out;
+}

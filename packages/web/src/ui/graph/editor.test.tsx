@@ -297,7 +297,7 @@ describe('the graph editor', () => {
     fireEvent.click(screen.getByLabelText('node chat · in'));
     const chat = await screen.findByLabelText('details of chat');
     expect(within(chat).getByText('plugin chat: config host: too short')).toBeDefined();
-    // Its config, a field typed; its account is nothing to type (D119).
+    // Its config, a field typed, written alone (D218); its account is nothing to type (D119).
     fireEvent.change(within(chat).getByLabelText('token'), { target: { value: 'token_b' } });
     await waitFor(() =>
       expect(core.checked.at(-1)?.nodes[0]).toEqual({
@@ -306,9 +306,6 @@ describe('the graph editor', () => {
         config: {
           host: 'example.test',
           token: 'token_b',
-          port: 6667,
-          tls: true,
-          channels: ['#a'],
         },
       })
     );

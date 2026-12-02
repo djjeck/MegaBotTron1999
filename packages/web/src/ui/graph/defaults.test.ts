@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withDefaults } from './defaults.ts';
+import { ownerChanges, withDefaults } from './defaults.ts';
 
 const SCHEMA = {
   type: 'object',
@@ -68,5 +68,62 @@ describe('withDefaults', () => {
     expect(withDefaults(SCHEMA, undefined)['tags']).toEqual(['/play']);
     expect(withDefaults(undefined, { a: 1 })).toEqual({ a: 1 });
     expect(withDefaults({ type: 'object' }, undefined)).toEqual({});
+  });
+});
+
+describe('ownerChanges (D218)', () => {
+  const change = (
+    given: Record<string, unknown> | undefined,
+    edit: (shown: Record<string, unknown>) => Record<string, unknown>
+  ): Record<string, unknown> => {
+    const shown = withDefaults(SCHEMA, given);
+    return ownerChanges(given, shown, edit(structuredClone(shown)));
+  };
+
+  it('writes the key changed alone, the defaults left implicit', () => {
+    expect(change({ host: 'example.net' }, (s) => ({ ...s, port: 7000 }))).toEqual({
+      host: 'example.net',
+      port: 7000,
+    });
+    expect(change(undefined, (s) => ({ ...s, host: 'example.net' }))).toEqual({
+      host: 'example.net',
+    });
+  });
+
+  it('walks into an object: one key changed under it writes that key alone', () => {
+    expect(
+      change({ host: 'h' }, (s) => ({ ...s, full: { ...(s['full'] as object), wake: '09:00' } }))
+    ).toEqual({ host: 'h', full: { wake: '09:00' } });
+    expect(
+      change({ host: 'h', pace: { night: '01:00' } }, (s) => ({
+        ...s,
+        pace: { ...(s['pace'] as object), gap: 5 },
+      }))
+    ).toEqual({ host: 'h', pace: { night: '01:00', gap: 5 } });
+  });
+
+  it('writes a key set to its default, and takes out a key cleared', () => {
+    expect(change({ host: 'h', port: 7000 }, (s) => ({ ...s, port: 6667 }))).toEqual({
+      host: 'h',
+      port: 6667,
+    });
+    expect(
+      change({ host: 'h', port: 7000 }, (s) => {
+        const next = { ...s };
+        delete next['port'];
+        return next;
+      })
+    ).toEqual({ host: 'h' });
+  });
+
+  it('writes a list or a value whole, and a value replacing what was not an object', () => {
+    expect(change({ host: 'h' }, (s) => ({ ...s, tags: ['/play', '/go'] }))).toEqual({
+      host: 'h',
+      tags: ['/play', '/go'],
+    });
+    expect(change({ host: 'h', full: 'odd' }, (s) => ({ ...s, full: { gap: 1 } }))).toEqual({
+      host: 'h',
+      full: { gap: 1 },
+    });
   });
 });

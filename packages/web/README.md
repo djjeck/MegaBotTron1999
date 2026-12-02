@@ -159,11 +159,12 @@ the server that guards them.
   each field's description as its help, a connector's shared tuning (`commandIntervalS`,
   `unansweredAt`, `unansweredAtBy`, `liveGraceS`) folded under **Tuning**, and a connector not yet
   logged in told to log in first (D122); a new node's config starts filled with its schema's
-  defaults, and an opened node shows its unset ones filled in, written with its first change
-  (`defaults.ts`) (`SchemaForm.tsx`, `NodeDetails.tsx`), an enum whose schema labels its values
-  (`choices`, docs/bot-os.md D127) as radio buttons by those labels, a field shown only while a
-  sibling has the value its `shownWhen` names, and taken away when a change makes it not apply, a
-  sensitive one (docs/bot-os.md D124) said set or not, replaced typed unseen or cleared, never shown
+  defaults, and an opened node shows its unset ones filled in, a change writing only what the owner
+  changed, the defaults left alone kept implicit (docs/bot-os.md D218, `defaults.ts`)
+  (`SchemaForm.tsx`, `NodeDetails.tsx`), an enum whose schema labels its values (`choices`,
+  docs/bot-os.md D127) as radio buttons by those labels, a field shown only while a sibling has the
+  value its `shownWhen` names, and taken away when a change makes it not apply, a sensitive one
+  (docs/bot-os.md D124) said set or not, replaced typed unseen or cleared, never shown
   (`SensitiveField.tsx`), a list of strings or numbers as rows of plain fields with add (+) and
   remove buttons, and a record of plain values (the reactor's `when`) as rows of a key and a value,
   its type picked where several are allowed (`ListFields.tsx`); JSON is typed only for what none of

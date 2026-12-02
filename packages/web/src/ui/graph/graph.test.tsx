@@ -431,13 +431,10 @@ describe('GraphPage', () => {
     expect(await within(details).findByRole('button', { name: 'Clear stop' }, slow)).toBeDefined();
     const host = within(details).getByLabelText('host') as HTMLInputElement;
     fireEvent.change(host, { target: { value: 'other.test' } });
-    // Its defaults, shown filled in, are written with the first change.
+    // Its defaults are shown filled in; the change writes the key changed alone (D218).
     await waitFor(() =>
       expect(checked.at(-1)?.nodes[0]?.config).toEqual({
         host: 'other.test',
-        port: 6667,
-        tls: true,
-        channels: ['#a'],
       })
     );
   });

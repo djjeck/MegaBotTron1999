@@ -3,11 +3,12 @@
  * A node's live config keys in the editor (docs/bot-os.md D205, D217): marked in its config form,
  * and its panel saying when Apply puts what changed in force with no restart.
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { JsonSchema } from '#src/ui/api.ts';
+import type { GraphNode, JsonSchema, NodeView } from '#src/ui/api.ts';
 import { configChangeKinds, configChanges, isLive, liveMark, liveUnder } from './live-keys.ts';
-import { LiveNote } from './NodeDetails.tsx';
+import { LiveNote, NodeDetails } from './NodeDetails.tsx';
 import { SchemaForm } from './SchemaForm.tsx';
 
 afterEach(cleanup);
@@ -129,4 +130,79 @@ describe('live keys (D217)', () => {
     rerender(<LiveNote live={[]} saved={saved} draft={{ name: 'mall' }} />);
     expect(screen.queryByRole('note')).toBeNull();
   });
+
+  it('writes only what the owner changed: a first edit of a live key alone needs no restart', () => {
+    // Its schema has defaults: a first edit used to write them all, which restarted it (D218).
+    const schema: JsonSchema = {
+      type: 'object',
+      properties: {
+        paused: { type: 'boolean', default: false },
+        name: { type: 'string', default: 'shop' },
+        limits: {
+          type: 'object',
+          default: {},
+          properties: { cap: { type: 'number', default: 5 } },
+        },
+      },
+    };
+    const view: NodeView = {
+      id: 'drops',
+      plugin: 'drops',
+      description: 'Drops',
+      kinds: [],
+      configSchema: schema,
+      configLive: ['paused', 'limits.cap'],
+      inputs: {},
+      outputs: {},
+      interface: { reads: [], actions: [], commands: [] },
+      events: [],
+    };
+    const saved: GraphNode = { id: 'drops', plugin: 'drops', config: {} };
+    const written: unknown[] = [];
+    function Panel() {
+      const [node, setNode] = useState(saved);
+      return (
+        <NodeDetails
+          node={node}
+          view={view}
+          saved={saved}
+          problems={[]}
+          configErrors={{}}
+          settingErrors={{}}
+          groups={[]}
+          change={(change) => {
+            written.push(change.config);
+            setNode((n) => ({ ...n, ...change }));
+          }}
+          remove={() => {}}
+          kill={() => {}}
+          cleared={false}
+          clearStop={() => {}}
+        />
+      );
+    }
+    render(<Panel />);
+    // The defaults are shown, not written.
+    expect((screen.getByLabelText('name') as HTMLInputElement).value).toBe('shop');
+    fireEvent.click(screen.getByLabelText('paused'));
+    expect(written.at(-1)).toEqual({ paused: true });
+    expect(screen.getByRole('note').textContent).toBe(
+      'Only live keys changed (paused): Apply puts them in force with no restart.'
+    );
+    fireEvent.change(screen.getByLabelText('cap'), { target: { value: '7' } });
+    expect(written.at(-1)).toEqual({ paused: true, limits: { cap: 7 } });
+    expect(screen.getByRole('note').textContent).toBe(
+      'Only live keys changed (limits.cap, paused): Apply puts them in force with no restart.'
+    );
+    // A key the owner sets is written, and restarts it.
+    fireEvent.change(screen.getByLabelText('name'), { target: { value: 'mall' } });
+    expect(written.at(-1)).toEqual({ paused: true, limits: { cap: 7 }, name: 'mall' });
+    expect(screen.getByRole('note').textContent).toBe(
+      'Apply restarts the instance: name does not apply live.'
+    );
+    // Cleared, a field's key is taken out: its default applies again.
+    fireEvent.change(screen.getByLabelText('name'), { target: { value: '' } });
+    fireEvent.blur(screen.getByLabelText('name'));
+    expect(written.at(-1)).toEqual({ paused: true, limits: { cap: 7 } });
+  }, 15_000);
 });

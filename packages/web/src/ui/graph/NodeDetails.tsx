@@ -49,7 +49,7 @@ import { COLLECTION, CollectionRecords } from './Collection.tsx';
 import { ConnectorLogin } from './ConnectorLogin.tsx';
 import type { Ranked } from './Costs.tsx';
 import { CostLine } from './Costs.tsx';
-import { withDefaults } from './defaults.ts';
+import { ownerChanges, withDefaults } from './defaults.ts';
 import type { PortChange } from './draft.ts';
 import { edgeKey, endOf, instanceOf } from './draft.ts';
 import { FilesLimitField, NodeFiles } from './Files.tsx';
@@ -1117,9 +1117,18 @@ export function NodeDetails(props: {
           <SchemaForm
             legend="config"
             schema={picked === undefined ? view.configSchema : picked}
-            // Unset fields shown with their defaults, written with the first change (`defaults.ts`).
+            // Unset fields shown with their defaults; a change writes only what the owner changed,
+            // the defaults left implicit (`defaults.ts`, D218).
             value={withDefaults(view.configSchema, node.config)}
-            onChange={(config) => props.change({ config })}
+            onChange={(next) =>
+              props.change({
+                config: ownerChanges(
+                  node.config,
+                  withDefaults(view.configSchema, node.config),
+                  next
+                ),
+              })
+            }
             errors={props.configErrors}
             // The keys its plugin takes live (D205), marked (D217).
             live={view.configLive}

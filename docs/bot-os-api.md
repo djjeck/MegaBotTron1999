@@ -2718,41 +2718,44 @@ refused, the status saying why (bot-os.md D101). Each change of the draft is che
 the review, and counted in the map's bar beside the problems (`N warnings`), without keeping Apply
 from the draft. A node's config starts filled with its schema's defaults (nested objects within),
 written to the draft as if typed; a node opened shows the defaults of the fields its config leaves
-unset filled in, unmarked, and writes them with its first change, so that merely opening a node
-changes nothing. A field's description is its help. A connector's fields that every connector shares
-(`commandIntervalS`, `unansweredAt`, `unansweredAtBy`, `liveGraceS`) are drawn last, folded under
-**Tuning** (bot-os.md D122); a connector that logs in says, above its config while it is not logged
-in, to log in first, its chats being picked from those it sees once connected. A node selected shows
-its forms, editable, a list of strings or numbers as rows of plain fields (add, remove; an empty row
-written nowhere), a record of plain values as rows of a key and a value (its type picked where the
-schema allows several), **a player's commands as a checklist** (bot-os.md D137, D141, `configPlays`,
-`PlaysField.tsx`): a row per command of the readiness state its `state` edge binds (its
-`botCommands`, in its order), with a box (played or not; by default every command but an interactive
-one, and the config left unset while they stay so), a sentence saying what the player will do with
-it, composed from its mechanics and its policy (`plays.ts`: "a turn: played whenever the bot's rest
-is over", "played if /play is cooling down; ends its cool-down", "activated by “A chest appears!”,
-for 30 minutes: played while active", "played whenever ready, then cooling down for 24 hours",
-"needs you to answer: not played by default"), and, when played, its policy to pick: whenever ready,
-or if another command is cooling down; and its forms (bot-os.md D139, D140), one row per command
-whatever its aliases: each of its names (its own, then its `aliases`) bare (`/play`, which every bot
-in the group that declares it takes), then, where its edge sends to a group, each of them addressed
-to its bot in the same order (`/play@QuestBot`, its state's `botUsername`), each with its tick, all
-ticked by default (the entry's `forms` unset), the last one ticked kept, an unticked one never sent;
-a single form is not listed, and in its bot's private chat no addressed form is (but one its entry
-allows already). The sentence says how the form is chosen ("sent as the form that plays the most
-ready turns at once"; "sent as /play@QuestBot, which only @QuestBot takes"; "sent as /play, which
-every bot in the group that declares it takes"), with a note of what bare means in a group. Without
-a state edge, or a state that declares none, the list is typed as JSON, as it can be under **Edit as
-JSON**; and its chat-out edge follows it: each change of the draft sets that edge's `commands` to
-the forms it may send, in order, which its panel shows rather than a list of its own. JSON only for
-what these do not draw, and what each of its outputs carries, not its type, which the graph draws
-(bot-os.md D71): an events output, the event types its plugin registers in that namespace (`types`
-of its port in `GET /available`), each with its schema's description (§4.4) and its payload's JSON
-Schema (`schema`); a chat-out output that declares its commands, each with its spacing (bot-os.md
-D74); an interface output, its members' names, folded, opening on each one's signature (from its
-schemas: `actions.sent({ chat: string, id?: string, t: number })`, `state.bot() → string`) and help;
-another output, its port in words. An events edge, and the events input of the node it enters, show
-what it carries (#3): each event type with its payload's fields by dotted path and type
+unset filled in, unmarked, and a change writes only what the owner changed (bot-os.md D218): a
+default left alone stays implicit, a key set is written (to its default too), a field cleared takes
+its key out, and one key changed under an object writes that key alone; so that merely opening a
+node changes nothing. A field's description is its help. A connector's fields that every connector
+shares (`commandIntervalS`, `unansweredAt`, `unansweredAtBy`, `liveGraceS`) are drawn last, folded
+under **Tuning** (bot-os.md D122); a connector that logs in says, above its config while it is not
+logged in, to log in first, its chats being picked from those it sees once connected. A node
+selected shows its forms, editable, a list of strings or numbers as rows of plain fields (add,
+remove; an empty row written nowhere), a record of plain values as rows of a key and a value (its
+type picked where the schema allows several), **a player's commands as a checklist** (bot-os.md
+D137, D141, `configPlays`, `PlaysField.tsx`): a row per command of the readiness state its `state`
+edge binds (its `botCommands`, in its order), with a box (played or not; by default every command
+but an interactive one, and the config left unset while they stay so), a sentence saying what the
+player will do with it, composed from its mechanics and its policy (`plays.ts`: "a turn: played
+whenever the bot's rest is over", "played if /play is cooling down; ends its cool-down", "activated
+by “A chest appears!”, for 30 minutes: played while active", "played whenever ready, then cooling
+down for 24 hours", "needs you to answer: not played by default"), and, when played, its policy to
+pick: whenever ready, or if another command is cooling down; and its forms (bot-os.md D139, D140),
+one row per command whatever its aliases: each of its names (its own, then its `aliases`) bare
+(`/play`, which every bot in the group that declares it takes), then, where its edge sends to a
+group, each of them addressed to its bot in the same order (`/play@QuestBot`, its state's
+`botUsername`), each with its tick, all ticked by default (the entry's `forms` unset), the last one
+ticked kept, an unticked one never sent; a single form is not listed, and in its bot's private chat
+no addressed form is (but one its entry allows already). The sentence says how the form is chosen
+("sent as the form that plays the most ready turns at once"; "sent as /play@QuestBot, which only
+@QuestBot takes"; "sent as /play, which every bot in the group that declares it takes"), with a note
+of what bare means in a group. Without a state edge, or a state that declares none, the list is
+typed as JSON, as it can be under **Edit as JSON**; and its chat-out edge follows it: each change of
+the draft sets that edge's `commands` to the forms it may send, in order, which its panel shows
+rather than a list of its own. JSON only for what these do not draw, and what each of its outputs
+carries, not its type, which the graph draws (bot-os.md D71): an events output, the event types its
+plugin registers in that namespace (`types` of its port in `GET /available`), each with its schema's
+description (§4.4) and its payload's JSON Schema (`schema`); a chat-out output that declares its
+commands, each with its spacing (bot-os.md D74); an interface output, its members' names, folded,
+opening on each one's signature (from its schemas:
+`actions.sent({ chat: string, id?: string, t: number })`, `state.bot() → string`) and help; another
+output, its port in words. An events edge, and the events input of the node it enters, show what it
+carries (#3): each event type with its payload's fields by dotted path and type
 (`outcome.item?: string`), from its schema (`types[].schema`), so that a reaction's `when` and
 `send` paths are written against it, narrowed in the node's panel to the type its config names (the
 reactor's `on`); the edge's rhombus says it in its title, a line per type. An edge selected, what it
