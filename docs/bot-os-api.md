@@ -3105,7 +3105,10 @@ ctx.bus.subscribe('anthropic', (e) => {
   stopped), `no-key`, `refusal` (the model refused), `cut-short` (it reached `maxTokens`),
   `unreadable` (the answer did not fit its schema), `api-error`, `lost` (its request was not found
   as it was to run), `error` (anything else, and a job failed before D213). `JOB_ERROR_CODES` lists
-  them; `anthropic.ts` exports it, `JobError`, `isJobError` and the type `JobErrorCode`.
+  them. They are the core's (`@megabottron1999/core` exports `JobError`, `isJobError`,
+  `JOB_ERROR_CODES` and the type `JobErrorCode`), so that any plugin that runs jobs of its own (a
+  module's image node, say) throws and tells the same errors without importing the connector; none
+  names a service, and a cause none fits is `error`. `anthropic.ts` re-exports all four, as before.
 
   ```ts
   try {

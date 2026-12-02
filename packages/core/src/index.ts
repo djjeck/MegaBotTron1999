@@ -264,6 +264,7 @@ export {
   InstanceRegistry,
   ORPHAN_MS,
 } from './instance-registry.ts';
+export { isJobError, JOB_ERROR_CODES, JobError, type JobErrorCode } from './jobs.ts';
 export {
   CONFIG_REF,
   configJson,

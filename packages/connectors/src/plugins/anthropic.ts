@@ -37,6 +37,10 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
   type ActionCall,
   definePlugin,
+  isJobError,
+  JOB_ERROR_CODES,
+  JobError,
+  type JobErrorCode,
   LoginNeeded,
   type ManifestInput,
   type Media,
@@ -48,11 +52,7 @@ import { z } from 'zod';
 import { PARALLEL, PRIORITY } from './anthropic-flow.ts';
 import {
   flowView,
-  isJobError,
-  JOB_ERROR_CODES,
   JOB_STATES,
-  JobError,
-  type JobErrorCode,
   Jobs,
   jobView,
   RESTARTING,
@@ -76,7 +76,8 @@ import {
 /**
  * What a module bound to the connector uses of its internal files, re-exported so that it imports
  * this module alone: the priorities by convention (D211), why a `wait` rejects as the connector
- * stops (D209), and the job API's errors and their codes (D213).
+ * stops (D209), and the job API's errors and their codes (D213), the core's own, re-exported as
+ * before they moved there, so that a module importing them from here keeps working.
  */
 export { isJobError, JOB_ERROR_CODES, JobError, type JobErrorCode, PRIORITY, RESTARTING };
 

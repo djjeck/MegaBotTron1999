@@ -21,6 +21,9 @@
  */
 import {
   type Clock,
+  JOB_ERROR_CODES,
+  JobError,
+  type JobErrorCode,
   type Media,
   mediaOfFile,
   type Store,
@@ -45,56 +48,13 @@ export const ENDED_KEPT = 200;
 export const INTERRUPTED =
   'interrupted: the process stopped while its request was out; it may have been billed, and is not sent again';
 
-/**
- * What an error of the job API is (D213), stable where its message is words: a module branches on
- * `code`, never on the text.
- *
- * Thrown by a call (an `Error` of class `JobError`, its `code` one of these):
- * - `no-job`: `wait` for a job not kept (never submitted, or forgotten);
- * - `restarting`: `wait` as the connector stops (`RESTARTING`): wait again by the id once it runs;
- * - `refused`: `submit` refused the request before keeping it (images the API would refuse, a schema
- *   JSON Schema cannot hold): nothing kept or paid;
- * - `owner-only`: `hold` called by a node.
- *
- * A failed job's (its `code` beside its `error`, in its reads, its answer and `anthropic.failed`):
- * - `interrupted`: its request was out when the process stopped (`INTERRUPTED`), never sent again;
- * - `no-key`: its node has no API key (`NEEDS_KEY`);
- * - `refusal`: the model refused to answer;
- * - `cut-short`: the answer reached its `maxTokens`;
- * - `unreadable`: the answer did not fit its schema;
- * - `api-error`: the API answered an error (a key refused, an image too large, an overload…);
- * - `lost`: its request was not found in the store when it was to run;
- * - `error`: anything else (and a job failed before D213, whose entry kept no code).
+/*
+ * Its errors are the core's job errors (`JobError`, `JOB_ERROR_CODES`, D213), here: `no-job` and
+ * `restarting` (`RESTARTING`) from `wait`, `refused` from `submit` (images the API would refuse, a
+ * schema JSON Schema cannot hold), `owner-only` from `hold` called by a node; a failed job's
+ * `interrupted` (`INTERRUPTED`), `no-key` (`NEEDS_KEY`), `cut-short` (its `maxTokens`), and the rest
+ * as the core defines them.
  */
-export const JOB_ERROR_CODES = [
-  'no-job',
-  'restarting',
-  'refused',
-  'owner-only',
-  'interrupted',
-  'no-key',
-  'refusal',
-  'cut-short',
-  'unreadable',
-  'api-error',
-  'lost',
-  'error',
-] as const;
-export type JobErrorCode = (typeof JOB_ERROR_CODES)[number];
-
-/** An error the job API throws or rejects with (D213): its message, and its stable `code`. */
-export class JobError extends Error {
-  readonly code: JobErrorCode;
-  constructor(code: JobErrorCode, message: string) {
-    super(message);
-    this.name = 'JobError';
-    this.code = code;
-  }
-}
-
-/** Whether a value is an error of the job API, with its code (D213). */
-export const isJobError = (e: unknown): e is JobError =>
-  e instanceof Error && typeof (e as { code?: unknown }).code === 'string' && e.name === 'JobError';
 
 export const JOB_STATES = ['pending', 'running', 'done', 'failed'] as const;
 export type JobState = (typeof JOB_STATES)[number];
