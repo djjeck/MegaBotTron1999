@@ -12,6 +12,8 @@
  * - **An idempotency key:** a caller's `key` names its job; submitting the same key again, from the
  *   same node, answers the job kept under it, whatever its state, rather than a new paid call; a
  *   retry is a new key.
+ * - **Waited for** (D209): `wait` resolves with a job's end, and rejects as the connector stops, for
+ *   its caller to wait again by its id after the restart; no stop waits on a model.
  * - **When a pending job may start** is the policy's (`MayStart`): in phase 1 every job starts at
  *   once, as `ask` did; a spending cap, a hold or priorities decide it there later.
  */
@@ -21,6 +23,12 @@ import { z } from 'zod';
 
 /** The index document. */
 export const JOBS_DOC = 'jobs';
+/**
+ * Why a `wait` rejects as the connector stops (D209): it is not drained, and a restart is not held
+ * for it; the caller keeps the job's id and waits again once the connector runs.
+ */
+export const RESTARTING =
+  'restarting: the connector stopped before the job ended; wait for it again by its id once it runs';
 /** The jobs ended kept (with their answers), the newest; older ones are forgotten. */
 export const ENDED_KEPT = 200;
 /** Why a job whose request was out when the process stopped failed: it is not sent again. */
@@ -112,6 +120,9 @@ export const viewOf = (j: JobEntry): JobView => ({
   ...(j.error === undefined ? {} : { error: j.error }),
 });
 
+/** A job once ended, as `job` reads it and `wait` resolves with it: its answer as `result`. */
+export type Ended = JobView & { result?: RunResult['result'] };
+
 /** What a job's document holds: its request until it has run, then its answer. */
 interface JobDoc {
   request?: KeptRequest;
@@ -152,6 +163,11 @@ export class Jobs {
   readonly #schemas = new Map<string, z.ZodType>();
   /** The jobs interrupted by the last stop, told at `start`. */
   #interrupted: JobEntry[] = [];
+  /** The callers waiting for a job's end (D209), by its id; in this process only. */
+  readonly #waits = new Map<
+    string,
+    { resolve: (j: Ended) => void; reject: (e: Error) => void }[]
+  >();
   #started = false;
   #stopped = false;
 
@@ -171,15 +187,44 @@ export class Jobs {
     this.#started = true;
     for (const j of this.#interrupted) {
       this.#o.interrupted(j);
-      this.#o.ended(j);
+      this.#told(j);
     }
     this.#interrupted = [];
     this.#pump();
   }
 
-  /** Stopped: what a call answers after it is not written (the next start owns the store). */
+  /**
+   * Stopped: what a call answers after it is not written (the next start owns the store), and every
+   * wait rejected at once (D209), `RESTARTING`, rather than holding the stop.
+   */
   stop(): void {
     this.#stopped = true;
+    const waits = [...this.#waits.values()].flat();
+    this.#waits.clear();
+    for (const w of waits) w.reject(new Error(RESTARTING));
+  }
+
+  /**
+   * A job's end (D209): resolves with the job as `job` reads it once ended, its answer as `result`,
+   * at once for one ended already; rejects for a job not kept, and as the connector stops
+   * (`RESTARTING`), when the caller waits again after the restart, by the id it kept.
+   */
+  wait(id: string): Promise<Ended> {
+    const j = this.#jobs.find((x) => x.id === id);
+    if (j === undefined) return Promise.reject(new Error(`no job ${id} is kept`));
+    if (ended(j)) return Promise.resolve(this.job(id) as Ended);
+    if (this.#stopped) return Promise.reject(new Error(RESTARTING));
+    return new Promise((resolve, reject) => {
+      this.#waits.set(id, [...(this.#waits.get(id) ?? []), { resolve, reject }]);
+    });
+  }
+
+  /** A job ended: its event, and its waits resolved. */
+  #told(j: JobEntry): void {
+    this.#o.ended(j);
+    const waits = this.#waits.get(j.id) ?? [];
+    this.#waits.delete(j.id);
+    for (const w of waits) w.resolve(this.job(j.id) as Ended);
   }
 
   /**
@@ -229,7 +274,7 @@ export class Jobs {
   }
 
   /** A job and its answer once ended (`ask`'s), or null for one not kept. */
-  job(id: string): (JobView & { result?: RunResult['result'] }) | null {
+  job(id: string): Ended | null {
     const j = this.#jobs.find((x) => x.id === id);
     if (j === undefined) return null;
     const result = ended(j) ? this.#o.store.read<JobDoc>(docOf(id))?.result : undefined;
@@ -271,7 +316,7 @@ export class Jobs {
     if (request === undefined) {
       this.#end(j, { ok: false, error: 'its request was lost' });
       this.#save();
-      this.#o.ended(j);
+      this.#told(j);
       return;
     }
     this.#enter(j, 'running');
@@ -285,7 +330,7 @@ export class Jobs {
     if (this.#stopped) return;
     this.#end(j, ran.result, ran.usd);
     this.#save();
-    this.#o.ended(j);
+    this.#told(j);
     this.#pump();
   }
 

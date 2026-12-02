@@ -2989,13 +2989,28 @@ ctx.bus.subscribe('anthropic', (e) => {
   fails `interrupted: …`, and its caller decides. The ends are told once every node has started. The
   event is a nudge and the read the truth: a caller down when its job ended reads its job again at
   its start (submitting its key again gives back the id).
+- **`wait({ id })`** (bot-os.md D209), an action: a promise of the job's end, resolved with what
+  `job` reads once it ended (the job, `ask`'s answer as `result`), at once for one ended already; it
+  rejects for a job not kept, and **as the connector stops**, at once, with
+  `restarting: the connector stopped before the job ended; wait for it again by its id once it runs`
+  (`RESTARTING`): no stop or restart waits on a model. Keep the job's id, and call `wait` again once
+  the connector runs: the job is kept, and ends (run, or `interrupted` if it was out) as D207 says.
+  The events stay, for a caller that holds no wait open:
+
+  ```ts
+  const llm = ctx.use<{ actions: { submit: Submit; wait: Wait } }>('llm'); // members: actions.submit, actions.wait
+  const { id } = llm.actions.submit({ prompt, schema: Score, key: `score-${roll.id}` });
+  ctx.store.write(`waiting-${roll.id}`, { id }); // to wait again after a restart
+  const job = await llm.actions.wait({ id }); // rejects with RESTARTING as the connector stops
+  if (job.result?.ok === true) use(Score.parse(job.result.output));
+  ```
 
 **From `ask` to `submit`:** the request is the same. Give each job a key the caller can rebuild
 (what it is for: `ad-<item>-<rev>`), so that a restart of the caller, or a retry of its sweep, finds
 the job rather than paying again; keep what waits on a job in the caller's store, by its key; act on
-`anthropic.done`/`.failed` for your own node; and, at `ready`, read the jobs you still wait for. A
-reply a person waits for in the same turn (a command) answers that it is working, and sends the
-result when the job ends.
+`anthropic.done`/`.failed` for your own node, or `wait` for the job; and, at `ready`, read (or
+`wait` again for) the jobs you still wait for. A reply a person waits for in the same turn (a
+command) answers that it is working, and sends the result when the job ends.
 
 ### 4.14 From closures to the context
 
@@ -3416,13 +3431,13 @@ its bytes is for later.
   saved key was deleted says so. Its configuration holds the defaults of `ask` (§4.13): `model`
   (`claude-opus-5-5`), `maxTokens` (16000), `effort` (unset: the model's own) and `cacheTtl`. It
   offers `ask` as its interface's action, for the plugins an edge binds to it, and its jobs
-  (`submit`, its reads `job` and `jobs`, its events output telling `anthropic.done` and
-  `anthropic.failed`, kept in its store across a restart, §4.13, bot-os.md D207). A system prompt is
-  sent with a cache breakpoint, so calls that share one pay for it once; `cacheTtl` says how long it
-  stays cached: `5m` (the API's default) or `1h`, for calls more than five minutes apart (writing it
-  costs more, reading it the same), and a request may ask its own. **A model connector**
-  (`model: true`, §4.5, bot-os.md D117): it logs each call, whoever asked, as an `anthropic.call`
-  record,
+  (`submit`, `wait` for a job's end (D209), its reads `job` and `jobs`, its events output telling
+  `anthropic.done` and `anthropic.failed`, kept in its store across a restart, §4.13, bot-os.md
+  D207). A system prompt is sent with a cache breakpoint, so calls that share one pay for it once;
+  `cacheTtl` says how long it stays cached: `5m` (the API's default) or `1h`, for calls more than
+  five minutes apart (writing it costs more, reading it the same), and a request may ask its own.
+  **A model connector** (`model: true`, §4.5, bot-os.md D117): it logs each call, whoever asked, as
+  an `anthropic.call` record,
   `{ node, model, ok, error?, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens, usd, images?, imageBytes? }`
   (`node` the calling node, `(owner)` for the panel; `images` and `imageBytes`, the count and the
   bytes of the images it showed, D152; never the prompt, the images or the answer), its cost from

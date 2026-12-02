@@ -96,8 +96,9 @@ by their `file_id` in its store.
   it; its page until 0.1.80, docs/bot-os.md D177). Its jobs (`anthropic-jobs.ts`, docs/bot-os.md
   D207): `submit` answers a job id at once (an idempotency `key`, a `priority`, a `for`), the job
   kept in its store across a restart (one whose request was out then fails `interrupted`, never sent
-  twice), its end published (`anthropic.done`, `anthropic.failed`) and its answer read by `job`;
-  `jobs` reads the queue. `ask` stays until its callers have moved to them.
+  twice), its end published (`anthropic.done`, `anthropic.failed`), its answer read by `job`, or
+  waited for by `wait` (a promise that rejects as the connector stops, D209); `jobs` reads the
+  queue. `ask` stays until its callers have moved to them.
 
 None takes a Docker secret (docs/bot-os.md D189): each logs in from its node's panel. The `irc`
 connector takes its ZNC user's password there (`irc-login.ts`): checked by logging in to ZNC

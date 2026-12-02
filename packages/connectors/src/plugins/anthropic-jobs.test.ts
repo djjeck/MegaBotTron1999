@@ -13,6 +13,7 @@ import {
   type JobAnswer,
   NEEDS_KEY,
   type Submit,
+  type Wait,
 } from './anthropic.ts';
 import {
   ENDED_KEPT,
@@ -21,6 +22,7 @@ import {
   Jobs,
   JOBS_DOC,
   type JobView,
+  RESTARTING,
 } from './anthropic-jobs.ts';
 import { KEY_LOGIN_DOC, KEYRING_DOC } from './anthropic-login.ts';
 
@@ -91,6 +93,7 @@ type Heard = Record<string, unknown> & { type: string };
 function writerPlugin(heard: Heard[]) {
   let submit: Submit | undefined;
   let read: ((input: { id: string }) => JobAnswer | null) | undefined;
+  let wait: Wait | undefined;
   const plugin = definePlugin({
     manifest: {
       id: 'writer',
@@ -100,7 +103,7 @@ function writerPlugin(heard: Heard[]) {
         llm: {
           type: 'interface',
           plugin: 'anthropic',
-          members: ['actions.submit', 'state.job'],
+          members: ['actions.submit', 'actions.wait', 'state.job'],
         },
         'llm-events': { type: 'events', namespace: 'anthropic' },
       },
@@ -108,11 +111,12 @@ function writerPlugin(heard: Heard[]) {
     create: (ctx) => ({
       start() {
         const llm = ctx.use<{
-          actions: { submit: Submit };
+          actions: { submit: Submit; wait: Wait };
           state: { job: (input: { id: string }) => JobAnswer | null };
         }>('llm');
         submit = llm.actions.submit;
         read = llm.state.job;
+        wait = llm.actions.wait;
         ctx.bus.subscribe('anthropic', (e) => {
           heard.push(e as unknown as Heard);
         });
@@ -123,6 +127,7 @@ function writerPlugin(heard: Heard[]) {
     plugin,
     submit: (...a: Parameters<Submit>) => (submit as Submit)(...a),
     job: (id: string) => (read as (input: { id: string }) => JobAnswer | null)({ id }),
+    wait: (id: string) => (wait as Wait)({ id }),
   };
 }
 
@@ -360,6 +365,51 @@ describe('the anthropic connector’s jobs (D207)', () => {
     await second.core.stop();
   });
 
+  it('waits for a job’s end; a wait rejects as the connector stops, and is made again after the restart (D209)', async () => {
+    const dir = keyedDir();
+    const held: Pending[] = [];
+    const first = await started(dir, { client: () => fakeClient({ hold: held }) }, []);
+    const quick = first.writer.submit({ prompt: 'quick', key: 'quick' });
+    const slow = first.writer.submit({ prompt: 'slow', key: 'slow' });
+    const waited = first.writer.wait(quick.id);
+    const twice = [first.writer.wait(slow.id), first.writer.wait(slow.id)];
+    await settle();
+    expect(held).toHaveLength(2);
+    held[0]?.resolve({
+      model: 'claude-opus-5-5',
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: 'fast' }],
+      parsed_output: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+    // Resolved with the job as its read gives it once ended, its answer as result.
+    expect(await waited).toMatchObject({
+      id: quick.id,
+      state: 'done',
+      result: { ok: true, text: 'fast' },
+    });
+    // Ended already: at once.
+    expect(await first.writer.wait(quick.id)).toMatchObject({ id: quick.id, state: 'done' });
+    // A job not kept.
+    await expect(first.writer.wait('no-such-job')).rejects.toThrow('no job no-such-job is kept');
+    // The connector stops with the slow one out: every wait rejects at once, saying why.
+    await first.core.stop();
+    for (const w of twice) await expect(w).rejects.toThrow(RESTARTING);
+    // The caller kept its id, and waits again once the connector runs: the job was out, so it
+    // ended interrupted, not sent twice.
+    const second = await started(dir, { client: () => fakeClient() }, []);
+    expect(await second.writer.wait(slow.id)).toMatchObject({
+      id: slow.id,
+      state: 'failed',
+      error: INTERRUPTED,
+      result: { ok: false, error: INTERRUPTED },
+    });
+    // A job pending at the restart is waited for as it runs.
+    const next = second.writer.submit({ prompt: 'next' });
+    expect(await second.writer.wait(next.id)).toMatchObject({ state: 'done' });
+    await second.core.stop();
+  });
+
   it('reads its queue: pending by priority then age, the rest newest first', async () => {
     const heard: Heard[] = [];
     const { core, writer } = await started(
@@ -483,6 +533,8 @@ describe('Jobs, on their own', () => {
     finish?.();
     await settle();
     expect(ended).toEqual([]);
+    // A wait asked once stopped rejects at once.
+    await expect(jobs.wait(j.id)).rejects.toThrow(RESTARTING);
     expect(store.read<{ jobs: JobEntry[] }>(JOBS_DOC)?.jobs[0]).toMatchObject({
       id: j.id,
       state: 'running',

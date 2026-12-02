@@ -25,7 +25,8 @@
  * **Jobs** (bot-os.md D207, `anthropic-jobs.ts`), beside `ask`: `submit` takes `ask`'s request (and
  * a `key`, a `priority`, a `for`) and answers a job id at once; the connector runs it, keeps it in
  * its store across a restart, and publishes its end (`anthropic.done`, `anthropic.failed`), whose
- * answer the `job` read gives; `jobs` reads its queue. `ask` stays as it was until its callers move.
+ * answer the `job` read gives, or `wait` (D209) resolves with, rejecting as the connector stops;
+ * `jobs` reads its queue. `ask` stays as it was until its callers move.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
@@ -284,6 +285,12 @@ export type Submit = <T = unknown>(request: SubmitRequest<T>, call?: ActionCall)
 /** A job as the `job` read gives it, with `ask`'s answer once it ended (D207). */
 export type JobAnswer = z.infer<typeof jobView> & { result?: AskResult };
 
+/**
+ * `wait` (D209): a job's end, as `job` reads it once ended; rejects as the connector stops
+ * (`RESTARTING`), for the caller to wait again by its id once it runs, and for a job not kept.
+ */
+export type Wait = (input: { id: string }) => Promise<JobAnswer>;
+
 /** A job's end, its connector's events (D207): who asked, and its cost; never its answer. */
 const ending = {
   id: z.string(),
@@ -484,6 +491,11 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
               existing: z.boolean(),
             }),
           },
+          wait: {
+            help: 'Waits for a job’s end: the job as its read gives it once ended, ask’s answer as result; rejects as the connector stops (restarting: wait again by its id)',
+            input: z.object({ id: z.string() }),
+            output: jobView.extend({ result: askOutput.optional() }),
+          },
         },
       },
     },
@@ -618,7 +630,11 @@ export function anthropicPlugin(o: AnthropicPluginOptions = {}): Plugin {
               jobs.job(input.id) as JobAnswer | null,
             jobs: () => jobs.queue(),
           },
-          actions: { ask, submit },
+          actions: {
+            ask,
+            submit,
+            wait: (input: { id: string }) => jobs.wait(input.id) as Promise<JobAnswer>,
+          },
         },
         cost: () => ({ spend: ledger.spend() }),
         // Once every node has started, so that its callers hear them: a job pending when the process
