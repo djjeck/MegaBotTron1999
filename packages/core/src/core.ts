@@ -2363,6 +2363,8 @@ export class Core {
     const log = this.logger(id);
     // The messages its chat-in edges delivered to it, live: those it may react to (D232).
     const read = new ReadMarks(() => this.o.clock.now());
+    // Those an edge that allows replies delivered: those it may reply to (D233).
+    const answerable = new ReadMarks(() => this.o.clock.now());
     const own = this.bus.handle(
       id,
       entry.manifest,
@@ -2521,6 +2523,8 @@ export class Core {
         // It hears only the chats and the senders its edge reads (P6, D62), and nothing once it
         // is shut down (a cascade's, #29).
         const handle = handleOf(c, readFilter(bound[1]));
+        // Its edge allows replies unless it says not (D233).
+        const replies = bound[1].chat?.replies !== false;
         return {
           ...handle,
           // A reaction on this account, its reach the message itself if the node read it (D232).
@@ -2531,10 +2535,26 @@ export class Core {
               { react: emoji, message: m.id ?? '' },
               m.id !== undefined && read.has(c.account, m.chat, m.id)
             ),
+          // A text reply on this account, its reach the message if the node read it through an
+          // edge that allows replies (D233); refused, and logged so, through one that does not.
+          reply: (m, text) =>
+            this.outbox(c.account).replyTo(
+              id,
+              m.chat,
+              text,
+              m.id ?? '',
+              m.id !== undefined && answerable.has(c.account, m.chat, m.id),
+              replies
+                ? {}
+                : {
+                    refuse: `the chat-in edge ${bound[1].node}.${bound[1].port} → ${id}.${bound[0]} does not allow replies`,
+                  }
+            ),
           onMessage: (h) =>
             handle.onMessage((m) => {
               if (entry.up !== true) return;
               read.mark({ ...m, account: c.account });
+              if (replies) answerable.mark({ ...m, account: c.account });
               reading = m.own === true || m.playback ? undefined : m;
               heard = false;
               try {

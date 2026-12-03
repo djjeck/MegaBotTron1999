@@ -1,5 +1,6 @@
 import {
   type BusEvent,
+  type ChatInHandle,
   type ConnectorStatus,
   Core,
   type Inbound,
@@ -199,6 +200,8 @@ describe('the irc plugin in the core', () => {
       // A reaction to a message read (D232), which the outbox refuses for IRC (D231).
       'react',
       'reads',
+      // A reply to a message read (D233), which IRC's messages, with no ids, never allow.
+      'reply',
       'self',
       'selfId',
       'status',
@@ -207,6 +210,13 @@ describe('the irc plugin in the core', () => {
     // IRC has no ids (D167), so no one in its directory either.
     expect((got as { selfId(): string | undefined }).selfId()).toBeUndefined();
     expect((got as { person(x: string): unknown }).person('alice')).toBeUndefined();
+    // An IRC message has no id: a reply to one names no message, and is refused (D233).
+    await expect(
+      (got as ChatInHandle).reply({ chat: '#lobby', id: undefined }, 'noted')
+    ).resolves.toMatchObject({
+      outcome: 'refused',
+      reason: 'a reply names the message it answers',
+    });
     const connector = core.connector('irc');
     expect(connector?.account).toBe('irc:alice');
     expect(connector?.limits).toEqual({

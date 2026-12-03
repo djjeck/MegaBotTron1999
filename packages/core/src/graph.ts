@@ -17,7 +17,7 @@
  *   naming a port its node's manifest no longer declares at all (an upgrade dropped it) is stale:
  *   dropped from the graph, with a warning, and the rest runs (bot-os.md D154).
  * - A chat runs left to right (bot-os.md D60): a chat-in edge from a connector's output to a
- *   reader's input, with its `reads`; a chat-out edge from a sender's output to the connector's
+ *   reader's input, with its `reads` (and `replies: false` if its node may not reply, D233); a chat-out edge from a sender's output to the connector's
  *   input, with its `sends` and `commands`. A connector's chat-out input takes any number of edges;
  *   a sender's chat-out output, one, and a required one left unbound fails the start, as an input
  *   does.
@@ -158,6 +158,11 @@ export const graphSchema = z.strictObject({
          * who may ask (usernames or ids, `owner` the connector's owner, D109); none: anyone.
          */
         senders: z.array(z.string().min(1)).optional(),
+        /**
+         * A chat-in's: whether its node may reply, with text, to a message it delivered (D233);
+         * absent, it may.
+         */
+        replies: z.boolean().optional(),
         /** A chat-out's: the chats sent to, and the commands sent (first words). */
         sends: z.array(z.string().min(1)).optional(),
         commands: z.array(z.string().min(1)).optional(),
@@ -713,6 +718,10 @@ export function resolveGraph(
       problems.push(`${name}: only a chat-in edge carries reads`);
       continue;
     }
+    if (e.replies !== undefined && input.type !== 'chat-in') {
+      problems.push(`${name}: only a chat-in edge carries replies`);
+      continue;
+    }
     if (e.senders !== undefined && input.type !== 'chat-in' && input.type !== 'commands') {
       problems.push(`${name}: only a chat-in or a commands edge carries senders`);
       continue;
@@ -797,7 +806,11 @@ export function resolveGraph(
     }
     const written =
       input.type === 'chat-in'
-        ? { reads: e.reads ?? [], ...(e.senders === undefined ? {} : { senders: e.senders }) }
+        ? {
+            reads: e.reads ?? [],
+            ...(e.senders === undefined ? {} : { senders: e.senders }),
+            ...(e.replies === undefined ? {} : { replies: e.replies }),
+          }
         : input.type === 'chat-out'
           ? {
               sends: e.sends ?? [],

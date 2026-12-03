@@ -11,10 +11,11 @@ chats are read on the left of the graph (chat-in edges, to the parsers) and writ
 (chat-out edges, from the plugins that send), so a connector is drawn as two cards, in and out
 ([docs/bot-os.md](docs/bot-os.md) D60); a service connector, whose account has no chat (the
 `anthropic` connector), has no chat ports and is one card (D148). A chat-in edge reads some chats,
-or any its connector monitors, from some senders, or anyone (D62); the chats are picked from the
-lists the connectors give (D63). A node is enabled, disabled by the owner, stopped by exception (a
-safety stop, drift, the send-queue watchdog, the owner's kill), or inactive while a node it needs is
-down; a chat-out edge sends for real or as a dry run, logged as sent (D64).
+or any its connector monitors, from some senders, or anyone (D62), and allows its node to reply to
+the messages it reads, unless it says not (D233); the chats are picked from the lists the connectors
+give (D63). A node is enabled, disabled by the owner, stopped by exception (a safety stop, drift,
+the send-queue watchdog, the owner's kill), or inactive while a node it needs is down; a chat-out
+edge sends for real or as a dry run, logged as sent (D64).
 
 It knows no game. Games, and what plays them, are plugins on top of it.
 
@@ -291,6 +292,11 @@ export const greeter = definePlugin({
   send; both Telegram connectors react, `irc` refuses with why. A node reacts to a message it read
   through its chat-in handle (`ctx.connector(port).react(m, '👍')`, D232), in that message's chat
   with no chat-out edge naming it: a player's private chat too.
+- **Replies to a message read** (D233): a node replies with text to a message it read, through its
+  chat-in handle (`ctx.connector(port).reply(m, 'Got it.')`), in that message's chat and in reply to
+  it, with the same reach as a reaction, where its chat-in edge allows replies (`replies`, a box in
+  the edge's panel, ticked by default); both Telegram connectors send it as a reply, and `irc`,
+  whose messages have no id, never has one to answer.
 - **A message's photo** (D151): both Telegram connectors fetch the photo of a message on demand, for
   a plugin an edge binds to their node's interface (`actions.photo`): its bytes, of the largest
   size, at most 10 MiB; never with every message. A bot can fetch only the photos of the messages it

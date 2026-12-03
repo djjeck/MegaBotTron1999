@@ -42,7 +42,7 @@ export interface Logger {
 
 /**
  * A plugin's handle on the connector of one of its chat-in edges (§4.5): what it reads, and a
- * reaction to a message it read (bot-os.md D232).
+ * reaction or a text reply to a message it read (bot-os.md D232, D233).
  */
 export interface ChatInHandle extends ConnectorHandle {
   /**
@@ -55,6 +55,16 @@ export interface ChatInHandle extends ConnectorHandle {
    * photo needs an edge. A dry run when every chat-out edge of the node to this account is one.
    */
   react(message: { chat: string; id?: string | undefined }, emoji: string | null): QueuedSend;
+  /**
+   * Replies to `message` with `text`, on this handle's account, in the message's chat, as a reply
+   * to it where the network has replies (Telegram), queued through that account's outbox as
+   * `enqueue(chat, text, { replyTo: id })` is (the same checks, pace, dry run and log, bot-os.md
+   * D233). Its reach is a reaction's (D232), but by an edge that allows replies: a message the node
+   * read through such an edge on this account, live, in the last `READ_REACH_MS`, reaches its chat
+   * with no chat-out edge naming it; any other goes only where its chat-out edges send. Through an
+   * edge that says `replies: false`, refused. Only text: a photo or buttons need a chat-out edge.
+   */
+  reply(message: { chat: string; id?: string | undefined }, text: string): QueuedSend;
 }
 
 /** What the core gives a plugin; everything in it is bound to that plugin (§4). */
@@ -110,8 +120,8 @@ export interface PluginContext {
   readonly bus: BusHandle;
   /**
    * A handle on the connector its chat-in input `port` is bound to (§2.1, §4.5): it reads the
-   * chats the edge reads and tells the status; it sends nothing but a reaction to a message the
-   * node read (`react`, bot-os.md D232). `port` may also name the connector instance the edge
+   * chats the edge reads and tells the status; it sends nothing but a reaction or a text reply to
+   * a message the node read (`react`, `reply`, bot-os.md D232, D233). `port` may also name the connector instance the edge
    * binds. Refused if no edge binds one.
    */
   connector(port: string): ChatInHandle;

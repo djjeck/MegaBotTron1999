@@ -586,7 +586,7 @@ hears a namespace's events only through a port an edge binds.
 
 | Port type   | Output                                                                                                                          | Input                                                                                                                                                                                                                    |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `chat-in`   | `chat`: a connector's account, of its network (derived)                                                                         | `{ type: 'chat-in', network?, when?, sameAs? }` (declared); its edge carries the chats it `reads` and its `senders`                                                                                                      |
+| `chat-in`   | `chat`: a connector's account, of its network (derived)                                                                         | `{ type: 'chat-in', network?, when?, sameAs? }` (declared); its edge carries the chats it `reads`, its `senders` and `replies`                                                                                           |
 | `chat-out`  | `{ type: 'chat-out', network?, many?, owner?, single?, photos? }` (declared in `outputs`); its edge carries what it `sends`     | `chat`: a connector's account (derived), bound to any number of senders; their edges carry the chats sent to and `commands`                                                                                              |
 | `events`    | `events` (`<ns>-events` with more than one): each namespace it registers (derived)                                              | `{ type: 'events', namespace, types? }`, bound to any number of instances; it hears only theirs; `namespace` may be `{ config: key }`, or `{ edge: true }`: its one edge's (below, D156); `types`, those it needs (D183) |
 | `interface` | `interface`: its declared reads and actions (every plugin has one, derived)                                                     | `{ type: 'interface', plugin, members, kind? }`; none for a plugin it only needs started first; no `plugin`: a contract, of a node of its `kind`, its members' schemas its `contract` (D183)                             |
@@ -605,9 +605,10 @@ chat (`minIntervalS`, `{ "/inventory": 300 }`, by first word; a command not name
 (bot-os.md D150; an edge that names no command lets photos through as any text). **A reaction**
 (bot-os.md D231) runs no command: any edge to its chat lets it through, whatever its `commands`; and
 a reaction to a message the node read, through its chat-in handle, needs no chat-out edge at all
-(bot-os.md D232, §4.6). A chat-out output may **declare the commands it sends** (`commands`, by
-first word) and their spacing (`minIntervalS`), as a script node's do (bot-os.md D74): the check
-refuses an edge from it that allows another command, or any text
+(bot-os.md D232, §4.6); nor does a text reply to one, where its chat-in edge allows replies
+(bot-os.md D233). A chat-out output may **declare the commands it sends** (`commands`, by first
+word) and their spacing (`minIntervalS`), as a script node's do (bot-os.md D74): the check refuses
+an edge from it that allows another command, or any text
 (`node look: output port chat sends only /look: its edge allows /buy too`); a new edge drawn from it
 starts with them; and its queued sends are spaced by its declared intervals, its edge's own winning
 for a command it names. A connector has both, as one node (one account, one session); the editor
@@ -649,7 +650,11 @@ their username and another take it; a bot keeps its username, so it may stay nam
 the account's own messages; without `senders`, anyone. An edge written before has no `senders`, so
 it reads from anyone as it did: nothing converts. The edge field is `senders`, not `from`, since an
 edge's `from` is its output end. _Any chat from anyone_ is allowed, and the editor flags it as
-broad. Sending stays explicit: a chat-out edge lists its chats.
+broad. Sending stays explicit: a chat-out edge lists its chats. A chat-in edge also says whether its
+node may **reply**, with text, to a message it delivers (`replies`, bot-os.md D233, §4.6): absent,
+it may (the editor's box _It may reply to the messages it reads here_, ticked by default);
+`replies: false`, it may not. It belongs to a chat-in edge alone
+(`only a chat-in edge carries replies`).
 
 **A commands edge** (bot-os.md D109) runs from a connector's `commands` output to a plugin's
 `commands` input, derived from its manifest's `interface.commands` (a port declared under that name
@@ -879,8 +884,8 @@ needs no restart (the save answers `restart: false`). A node may set its level
 prints its `debug` lines, to follow it closely; `warning` prints only its warnings and errors. Set
 in its panel's Log level field; in force at a save, as its file space is, with no restart. An edge
 goes from `node.port` (or `node`, when one of its outputs fits) to `node.port`, with its type and,
-for a chat, what it carries: a chat-in its `reads` and `senders`, a chat-out its `sends` and
-`commands` (each carries only its own). The core checks it with zod and against the manifests at
+for a chat, what it carries: a chat-in its `reads`, `senders` and `replies`, a chat-out its `sends`
+and `commands` (each carries only its own). The core checks it with zod and against the manifests at
 load, and fails the start naming the node and the port: a plugin not in the image, a node twice, an
 instance named by two nodes or kept by another plugin
 (`node b: its instance tally is of the plugin other, not counter`), a setting the plugin does not
@@ -1794,9 +1799,11 @@ interface ConnectorHandle {
   onRename?(handler: (r: Rename) => void): () => void; // a known person seen under a new username (D167)
 }
 
-// ctx.connector(port): a reaction to a message the node read there, on this account (bot-os.md D232, §4.6)
+// ctx.connector(port): a reaction or a text reply to a message the node read there, on this account
+// (bot-os.md D232, D233, §4.6)
 interface ChatInHandle extends ConnectorHandle {
   react(message: { chat: string; id?: string }, emoji: string | null): QueuedSend;
+  reply(message: { chat: string; id?: string }, text: string): QueuedSend; // where its edge allows replies
 }
 
 interface Person {
@@ -2120,13 +2127,14 @@ whose account must be its node's (`ctx.account`; a test's fake connector, given 
 own, sits on a node that names it, as the dev kit's default graph does); `ConnectorBase` keeps the
 listeners and the status for the implementations. `ctx.connector(port)` gives a handle only on a
 connector a chat-in input of the plugin is bound to (a `ChatInHandle`: it reacts to a message the
-node read, D232, and sends nothing else), and the handle hears only the chats that edge `reads`
-(compared without case; any, for `"*"`) and the `senders` it names (anyone without; each an id or a
-username, `sentBy`; `me`, the account's own, `own` or its own id or name), as
-`hears(filter, message, { name, id })` matches them. A connector's node has a chat-in output,
-`chat`, which the readers' edges leave, and a chat-out input, `chat`, which the senders' edges reach
-(§2.1, bot-os.md D60); a service connector (`chat: false`, D148) has neither. The wiring reaches the
-full connector with `core.connector(id)`. The shell's connectors are in §5.
+node read, D232, replies to one with text where its edge allows replies, D233, and sends nothing
+else), and the handle hears only the chats that edge `reads` (compared without case; any, for `"*"`)
+and the `senders` it names (anyone without; each an id or a username, `sentBy`; `me`, the account's
+own, `own` or its own id or name), as `hears(filter, message, { name, id })` matches them. A
+connector's node has a chat-in output, `chat`, which the readers' edges leave, and a chat-out input,
+`chat`, which the senders' edges reach (§2.1, bot-os.md D60); a service connector (`chat: false`,
+D148) has neither. The wiring reaches the full connector with `core.connector(id)`. The shell's
+connectors are in §5.
 
 **A model connector** (bot-os.md D117): a connector whose manifest says `model: true` spends money
 on each call, so the editor marks its node with a coin (bot-os.md D180), and it accounts for its
@@ -2264,8 +2272,33 @@ ctx.connector('chat').onMessage((m) => {
 });
 ```
 
-Only a reaction: a text or a photo still needs a chat-out edge naming its chat (a command's answer,
-the commands edge that served it, D208).
+**A text reply to a message the node read** (bot-os.md D233), the same way:
+`ctx.connector(port).reply(m, text)` (`ChatInHandle.reply`) queues `text` to `m.chat` in reply to
+`m.id` (`replyTo`, D208: a Telegram reply to that message, sent all the same if it is gone) through
+the outbox of that handle's account, as `enqueue(m.chat, text, { replyTo: m.id })` does, and answers
+its `QueuedSend`. Its reach is a reaction's, by the message, with one more condition: the chat-in
+edge that delivered it allows replies. A chat-in edge does unless it says `replies: false` (§2.1;
+the editor's box _It may reply to the messages it reads here_, ticked by default); through one that
+says so, the reply is refused and logged
+(`the chat-in edge bot.chat → claims.chat does not allow replies`), and a message only such an edge
+delivered is not one the node may reply to. It is not limited to private chats: a reply goes to the
+chat of the message it answers, which the edge reads. Everything else is a text's: the node's state,
+a flood wait, the rate, the connection, the `core.send` log, a dry run as a reaction's, never
+coalesced (it answers its sender's message, D208); a reply to a message read reaches its chat
+whatever `commands` a chat-out edge to that chat names. With no message id it is refused
+(`a reply names the message it answers`): so on IRC, whose messages carry none (D167), every reply
+is.
+
+```ts
+// A forward recognised in a player's private chat: answered there, with no chat-out edge naming it.
+ctx.connector('chat').onMessage((m) => {
+  if (m.forward !== undefined && !m.playback)
+    void ctx.connector('chat').reply(m, 'Got it: your claim is recorded.');
+});
+```
+
+Only a reaction and a text reply: a photo, buttons or an unprompted text still need a chat-out edge
+naming its chat (a command's answer, the commands edge that served it, D208).
 
 As built (`packages/core/src/outbox.ts`): the checks run in a fixed order, each refusal with its
 reason: the caller's own refusal (`refuse`, for a game's grammar), the reach

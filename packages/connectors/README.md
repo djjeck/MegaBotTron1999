@@ -85,7 +85,9 @@ the outbox refuses them with why. Both react to a message through the outbox (`r
 message a node read, through its chat-in handle, D232), with one emoji or none to clear the
 account's reaction: `telegram-bot` with the Bot API's `setMessageReaction`, which lets a bot use
 only Telegram's standard reaction emoji (a chat may allow fewer); `telegram-user` with MTProto's
-`messages.sendReaction`, in a chat it monitors. An emoji the chat does not allow comes back as
+`messages.sendReaction`, in a chat it monitors. Both send a node's text reply to a message it read
+(its chat-in handle's `reply`, D233) as a Telegram reply to that message; `irc`'s messages have no
+id, so the outbox refuses a reply to one with why. An emoji the chat does not allow comes back as
 Telegram's `REACTION_INVALID`, a failed send the outbox reports and never retries. `irc` has no
 reactions, and the outbox refuses one with why. Both fetch a message's photo on demand (D151), for a
 plugin an edge binds to their node's interface (`actions.photo`, answering a `MediaResult`, D153:

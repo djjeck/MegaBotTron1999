@@ -59,6 +59,7 @@ const carried = (e: GraphEdge): string =>
     e.reads === '*' ? 'reads any chat' : '',
     Array.isArray(e.reads) && e.reads.length > 0 ? `reads ${e.reads.join(' ')}` : '',
     e.senders === undefined ? '' : `from ${e.senders.join(' ')}`,
+    e.replies === false ? 'no replies' : '',
     e.sends !== undefined && e.sends.length > 0 ? `sends ${e.sends.join(' ')}` : '',
     e.commands === undefined ? '' : `commands ${e.commands.join(' ')}`,
     e.minIntervalS === undefined

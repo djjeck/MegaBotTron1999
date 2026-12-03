@@ -51,7 +51,8 @@
  * IRC) refuse it at once; a network's refusal (an emoji the chat does not allow) is a failed send,
  * never retried. It is logged by its label (`[reaction ✅ to 42]`). A reaction through a node's
  * chat-in handle (`reactTo`, D232) reaches the chat of a message the node read, too, with no edge
- * naming it: the core vouches that it read it.
+ * naming it: the core vouches that it read it. So does a text reply through it (`replyTo`, D233),
+ * in reply to that message, when the edge that delivered it allows replies.
  *
  * **A send the network refuses** (bot-os.md D95), whichever way it went: a queued or immediate send
  * goes through the connector's `deliver` where it has one, so its answer comes back to the outbox
@@ -997,6 +998,36 @@ export class Outbox {
     return this.queue(plugin, chat, reaction, options, read);
   }
 
+  /**
+   * A text reply through a node's chat-in handle (bot-os.md D233): `text` queued to `chat` in reply
+   * to `message` (`replyTo`), as `enqueue` queues one, through the same checks; its reach by
+   * provenance as `reactTo`'s: `read`, the node read that message through an edge that allows
+   * replies, lets it through to that chat with no chat-out edge naming it. With no message to
+   * answer, it is refused.
+   */
+  replyTo(
+    plugin: string,
+    chat: string,
+    text: string,
+    message: string,
+    read: boolean,
+    options: QueueOptions = {}
+  ): QueuedSend {
+    return this.queue(
+      plugin,
+      chat,
+      text,
+      {
+        ...(message.trim() === '' && options.refuse === undefined
+          ? { refuse: 'a reply names the message it answers' }
+          : {}),
+        ...options,
+        replyTo: message,
+      },
+      read
+    );
+  }
+
   private queue(
     plugin: string,
     chat: string,
@@ -1402,8 +1433,9 @@ export class Outbox {
 
   /**
    * Why a send cannot go whatever the clock (the caller, the reach, the mode, a stop); or, when it
-   * may, whether it is a dry run. With the mode it is logged in. `read`, for a reaction through a
-   * chat-in handle (D232): whether its node read that message, which reaches its chat too.
+   * may, whether it is a dry run. With the mode it is logged in. `read`, for a reaction or a reply
+   * through a chat-in handle (D232, D233): whether its node read that message, which reaches its
+   * chat too.
    */
   private check(
     plugin: string,
@@ -1428,9 +1460,10 @@ export class Outbox {
           reaction !== undefined ||
           (photo === undefined ? r.commands.includes(word) : r.photos === true))
     );
-    // A reaction to a message its node read, in a chat no edge of it names (D232): a dry run when
-    // every edge of the node to this account is one, live otherwise (with none too).
-    const byRead = read === true && reaction !== undefined && through?.length === 0;
+    // A reaction to a message its node read, or a text reply to it (D232, D233), in a chat no edge
+    // of it lets it through to: a dry run when every edge of the node to this account is one, live
+    // otherwise (with none too). `read` is given only through a chat-in handle, never for a photo.
+    const byRead = read === true && photo === undefined && through?.length === 0;
     const dryRun = byRead
       ? (reaches as readonly Reach[]).length > 0 &&
         (reaches as readonly Reach[]).every((r) => r.dryRun === true)

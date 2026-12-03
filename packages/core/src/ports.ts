@@ -170,6 +170,11 @@ export const chatBindingSchema = z.strictObject({
    * it names commands; any, where it names none.
    */
   photos: z.boolean().optional(),
+  /**
+   * A chat-in edge's: whether its node may reply, with text, to a message it delivered (bot-os.md
+   * D233, the handle's `reply`). None: it may; `false`: it may not.
+   */
+  replies: z.boolean().optional(),
 });
 export type ChatBinding = z.output<typeof chatBindingSchema>;
 

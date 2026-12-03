@@ -385,6 +385,37 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
     expect(screen.getByText(/It reads the one chat its/u).textContent).toContain('chat output');
   });
 
+  it('lets a chat-in edge allow replies, ticked by default, and take them away (D233)', () => {
+    fakeCore({ routes: { 'GET /accounts/bot/surfaces?peers=1': [...listed([LOBBY])] } });
+    const change = vi.fn();
+    const edge: GraphEdge = { from: 'bot.chat', to: 'claims.chat', type: 'chat-in', reads: '*' };
+    const { rerender } = render(
+      <EdgeDetails
+        edge={edge}
+        problems={[]}
+        connector={{ id: 'bot', plugin: 'bot' }}
+        change={change}
+        remove={vi.fn()}
+      />
+    );
+    const replies = screen.getByLabelText('replies') as HTMLInputElement;
+    expect(replies.checked).toBe(true);
+    fireEvent.click(replies);
+    expect(change).toHaveBeenLastCalledWith({ replies: false });
+    rerender(
+      <EdgeDetails
+        edge={{ ...edge, replies: false }}
+        problems={[]}
+        connector={{ id: 'bot', plugin: 'bot' }}
+        change={change}
+        remove={vi.fn()}
+      />
+    );
+    expect((screen.getByLabelText('replies') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByLabelText('replies'));
+    expect(change).toHaveBeenLastCalledWith({ replies: undefined });
+  });
+
   it('sets a commands edge: its commands, its chats, every private chat, who may ask (D109)', async () => {
     fakeCore({ routes: { 'GET /accounts/bot/surfaces?peers=1': [...listed([LOBBY])] } });
     const change = vi.fn();

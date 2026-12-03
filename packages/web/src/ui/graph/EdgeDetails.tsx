@@ -2,7 +2,8 @@
  * The edge selected in the graph editor (D55): its two ends, its type, why the check refuses it,
  * and, for a chat, what it carries (bot-os-api.md §2.1, D60–D63), picked from its connector's
  * monitored chats (`Surfaces.tsx`): a chat-in edge, the chats it `reads` (or all of them, `'*'`)
- * and the `senders` it hears (anyone, or a list with `me`), any chat from anyone flagged as broad;
+ * and the `senders` it hears (anyone, or a list with `me`), any chat from anyone flagged as broad,
+ * and whether its node may reply to the messages it delivers (`replies`, ticked by default, D233);
  * a chat-out edge, those it `sends` to (among all its connector's chats: sending needs no
  * monitoring; an edge naming none from an output that tells the owner says it sends to the
  * connector's owner's chat, D97) and the `commands` sent (their first words), as rows, and
@@ -220,6 +221,18 @@ export function EdgeDetails(props: {
             value={edge.senders}
             set={(senders) => props.change({ senders })}
           />
+          <label className="block">
+            <input
+              type="checkbox"
+              aria-label="replies"
+              checked={edge.replies !== false}
+              onChange={(e) => props.change({ replies: e.target.checked ? undefined : false })}
+            />{' '}
+            It may reply to the messages it reads here{' '}
+            <span className="muted small">
+              (text, in their chat, as a reply to each: no chat-out edge needed)
+            </span>
+          </label>
         </section>
       ) : answers ? (
         <section>

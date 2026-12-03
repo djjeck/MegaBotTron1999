@@ -344,6 +344,7 @@ export type EdgeChange = {
     K in
       | 'reads'
       | 'senders'
+      | 'replies'
       | 'sends'
       | 'commands'
       | 'minIntervalS'
