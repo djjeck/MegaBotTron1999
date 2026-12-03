@@ -198,8 +198,8 @@ export interface GramClient {
   addEventHandler(handler: (event: RawDeletion) => Promise<void>, builder: DeletedMessage): void;
   /** A message's file, downloaded whole (a `Buffer`); a photo's size `thumb` (D151). */
   downloadMedia(message: never, params: { thumb?: never }): Promise<unknown>;
-  /** A raw request: the logout (`auth.logOut`). */
-  invoke?(request: Api.auth.LogOut): Promise<unknown>;
+  /** A raw request: the logout (`auth.logOut`), a reaction (`messages.sendReaction`, D231). */
+  invoke?(request: Api.auth.LogOut | Api.messages.SendReaction): Promise<unknown>;
 }
 
 /** A field of an entity GramJS returned, if it has one. */
@@ -774,6 +774,33 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
       this.own(chat, sent, caption);
       const id = photoId(sent.media);
       return { id: String(sent.id), ...(id === undefined ? {} : { photo: id }) };
+    } catch (e) {
+      const ms = floodMs(e);
+      throw ms === undefined ? e : new FloodWait(ms);
+    }
+  }
+
+  /**
+   * Reacts to message `message` in `chat`, a chat it monitors, with one emoji, or clears the
+   * account's reaction with `null`, by MTProto's `messages.sendReaction` (bot-os.md D231). An
+   * emoji the chat does not allow rejects with Telegram's words (`REACTION_INVALID`), a failed send
+   * the outbox reports and never retries; a flood wait becomes `FloodWait`.
+   */
+  async react(chat: string, message: string, emoji: string | null): Promise<void> {
+    const { client } = this.o;
+    if (!this.connected || client.invoke === undefined) throw new Error('not connected');
+    if (!this.monitors(chat)) throw new Error(`${chat} is not a chat of ${this.account}`);
+    const id = Number(message);
+    if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id))
+      throw new Error(`${message} is not a message id`);
+    try {
+      await client.invoke(
+        new Api.messages.SendReaction({
+          peer: (await this.peer(chat)) as Api.TypeEntityLike,
+          msgId: id,
+          reaction: emoji === null ? [] : [new Api.ReactionEmoji({ emoticon: emoji })],
+        })
+      );
     } catch (e) {
       const ms = floodMs(e);
       throw ms === undefined ? e : new FloodWait(ms);

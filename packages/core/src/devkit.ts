@@ -100,6 +100,8 @@ export interface FakeConnectorOptions {
   onSend?: (chat: string, text: string) => boolean;
   /** It cannot send photos, as IRC's (bot-os.md D150): it has no `deliverPhoto`. */
   noPhotos?: boolean;
+  /** It cannot react to messages, as IRC's (bot-os.md D231): it has no `react`. */
+  noReactions?: boolean;
   /** The chats the account administers (`isAdmin`). */
   admins?: readonly string[];
   /** The chats it can see (`surfaces`), in order; none: it cannot list them. */
@@ -131,13 +133,15 @@ export type Heard = Omit<Inbound, 'account' | 'network' | 'playback'> & { playba
  * A send the fake connector made: its text, with the buttons it carried (`SendOptions.buttons`) and
  * the message it answers (`replyTo`, D208); or a photo (bot-os.md D150), `text` its caption (`''` without one), with its `format`, the
  * message it answers (`replyTo`), and the id it was given (`id`, `'photo-<n>'` for bytes, the id
- * it was sent by otherwise).
+ * it was sent by otherwise); or a reaction (bot-os.md D231), `text` its emoji (`''` to clear), with
+ * the message it went on (`reactedTo`).
  */
 export interface FakeSent {
   chat: string;
   text: string;
   buttons?: Buttons;
   photo?: CommandPhoto;
+  reactedTo?: string;
   format?: TextFormat;
   replyTo?: string;
   id?: string;
@@ -156,6 +160,12 @@ export class FakeConnector extends ConnectorBase implements Connector {
     photo: CommandPhoto,
     options?: ConnectorPhotoOptions
   ) => Promise<{ id?: string; photo?: string }>;
+  /**
+   * Reacts to a message (bot-os.md D231): kept in `sent`, its emoji as its `text` (`''` to clear)
+   * and the message as `reactedTo`; refused as a send is (`onSend`). Absent when the test says it
+   * has none (`noReactions`).
+   */
+  readonly react?: (chat: string, message: string, emoji: string | null) => Promise<void>;
   private photos = 0;
   private readonly onSend: ((chat: string, text: string) => boolean) | undefined;
   private readonly admins: readonly string[];
@@ -195,6 +205,13 @@ export class FakeConnector extends ConnectorBase implements Connector {
           id,
         });
         return Promise.resolve({ id: `m${n}`, photo: id });
+      };
+    if (o.noReactions !== true)
+      this.react = (chat, message, emoji) => {
+        const text = emoji ?? '';
+        if (!(this.onSend?.(chat, text) ?? true)) return Promise.reject(new Error('not sent'));
+        this.sent.push({ chat, text, reactedTo: message });
+        return Promise.resolve();
       };
     if (o.photos !== undefined) {
       const given = new Map(o.photos.map((p) => [`${p.chat} ${p.message}`, p.photo]));

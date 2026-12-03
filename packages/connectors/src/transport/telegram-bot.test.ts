@@ -724,6 +724,43 @@ describe('TelegramBotConnector', () => {
     ).rejects.toBeInstanceOf(GrammyError);
   });
 
+  it('reacts with setMessageReaction, clears with none, and passes a refusal on (D231)', async () => {
+    const { c, stub } = connector();
+    await c.react('-100123', '41', '✅');
+    expect(stub.calls.at(-1)).toEqual({
+      method: 'setMessageReaction',
+      payload: { chat_id: -100123, message_id: 41, reaction: [{ type: 'emoji', emoji: '✅' }] },
+    });
+    await c.react('@lobby', '41', null);
+    expect(stub.calls.at(-1)?.payload).toEqual({
+      chat_id: '@lobby',
+      message_id: 41,
+      reaction: [],
+    });
+    const calls = stub.calls.length;
+    await expect(c.react('1', 'abc', '✅')).rejects.toThrow('abc is not a message id');
+    expect(stub.calls).toHaveLength(calls);
+    const refuse = (error_code: number, description: string, retry_after?: number) =>
+      (stub.bot.api.setMessageReaction = (() =>
+        Promise.reject(
+          new GrammyError(
+            'x',
+            {
+              ok: false,
+              error_code,
+              description,
+              ...(retry_after === undefined ? {} : { parameters: { retry_after } }),
+            },
+            'setMessageReaction',
+            {}
+          )
+        )) as unknown as typeof stub.bot.api.setMessageReaction);
+    refuse(400, 'Bad Request: REACTION_INVALID');
+    await expect(c.react('1', '41', '🦄')).rejects.toThrow('REACTION_INVALID');
+    refuse(429, 'Too Many Requests', 90);
+    await expect(c.react('1', '41', '✅')).rejects.toBeInstanceOf(FloodWait);
+  });
+
   it("turns Telegram's longer flood waits into the core's, and passes other errors on", async () => {
     const { c, stub } = connector();
     const fail = (e: Error) =>

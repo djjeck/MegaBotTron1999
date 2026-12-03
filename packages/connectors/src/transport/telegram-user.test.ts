@@ -204,6 +204,32 @@ describe('TelegramUserConnector', () => {
     expect(c.status()).toEqual({ state: 'closed', phase: 'needs login', detail: 'logged out' });
   });
 
+  it('reacts with messages.sendReaction, clears with none, in a chat it monitors (D231)', async () => {
+    const { c, f } = await connector();
+    await expect(c.react(GROUP, '41', '✅')).rejects.toThrow('not connected');
+    const sent: unknown[] = [];
+    let answer: () => Promise<unknown> = () => Promise.resolve(true);
+    f.client.invoke = (r) => (sent.push(r), answer());
+    await c.react(GROUP, '41', '✅');
+    await c.react(GROUP, '41', null);
+    const [first, second] = sent as Api.messages.SendReaction[];
+    expect(first).toBeInstanceOf(Api.messages.SendReaction);
+    expect(first?.peer).toEqual({ peer: Number(GROUP) });
+    expect(first?.msgId).toBe(41);
+    expect((first?.reaction?.[0] as Api.ReactionEmoji).emoticon).toBe('✅');
+    expect(second?.reaction).toEqual([]);
+    await expect(c.react('-100999', '41', '✅')).rejects.toThrow(
+      '-100999 is not a chat of telegram:alice'
+    );
+    await expect(c.react(GROUP, 'x', '✅')).rejects.toThrow('x is not a message id');
+    answer = () => Promise.reject(new Error('REACTION_INVALID'));
+    await expect(c.react(GROUP, '41', '🦄')).rejects.toThrow('REACTION_INVALID');
+    answer = () =>
+      Promise.reject(Object.assign(new Error('A wait of 30 seconds is required'), { seconds: 30 }));
+    await expect(c.react(GROUP, '41', '✅')).rejects.toBeInstanceOf(FloodWait);
+    expect(sent).toHaveLength(4);
+  });
+
   it('connects, fills the entity cache, then resolves its chats, once', async () => {
     const { c, f, logs } = await connector();
     expect(f.calls).toEqual(['connect', 'dialogs', `entity ${GROUP}`, 'entity @Quiz_bot', 'me']);

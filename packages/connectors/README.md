@@ -81,12 +81,18 @@ through the outbox (`deliverPhoto`, D150), with a caption, plain, Markdown or Te
 in reply to a message: `telegram-bot` with the Bot API's `sendPhoto`, answering the photo's
 `file_id`; `telegram-user` with GramJS's `sendFile`, answering
 `<id>:<access hash>:<file reference>`; each sends one again by the id it gave. `irc` sends none, and
-the outbox refuses them with why. Both fetch a message's photo on demand (D151), for a plugin an
-edge binds to their node's interface (`actions.photo`, answering a `MediaResult`, D153: its `media`,
-the largest size, at most 10 MiB; `null` for none; else why not): `telegram-user` fetches the
-message by its id (GramJS's `getMessages`, `downloadMedia`); `telegram-bot`, which the Bot API lets
-fetch no message by its id, only the photos of the messages it heard or sent, the latest 1000 kept
-by their `file_id` in its store.
+the outbox refuses them with why. Both react to a message through the outbox (`react`, D231), with
+one emoji or none to clear the account's reaction: `telegram-bot` with the Bot API's
+`setMessageReaction`, which lets a bot use only Telegram's standard reaction emoji (a chat may allow
+fewer); `telegram-user` with MTProto's `messages.sendReaction`, in a chat it monitors. An emoji the
+chat does not allow comes back as Telegram's `REACTION_INVALID`, a failed send the outbox reports
+and never retries. `irc` has no reactions, and the outbox refuses one with why. Both fetch a
+message's photo on demand (D151), for a plugin an edge binds to their node's interface
+(`actions.photo`, answering a `MediaResult`, D153: its `media`, the largest size, at most 10 MiB;
+`null` for none; else why not): `telegram-user` fetches the message by its id (GramJS's
+`getMessages`, `downloadMedia`); `telegram-bot`, which the Bot API lets fetch no message by its id,
+only the photos of the messages it heard or sent, the latest 1000 kept by their `file_id` in its
+store.
 
 - `anthropic`: the Claude API (the Anthropic SDK), whose jobs the plugins bound to it submit, with
   structured output by a zod schema, and images the model sees before the prompt's text (each a

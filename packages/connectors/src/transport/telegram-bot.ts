@@ -53,7 +53,13 @@ import {
   type TextFormat,
 } from '@megabottron1999/core';
 import { Bot, GrammyError } from 'grammy';
-import { type Chat, type Document, type Message, type UserFromGetMe } from 'grammy/types';
+import {
+  type Chat,
+  type Document,
+  type Message,
+  type ReactionType,
+  type UserFromGetMe,
+} from 'grammy/types';
 import { SeenLedger } from './seen-ledger.ts';
 import { captionOf, media, plainOf, telegramHtml } from './telegram-commands.ts';
 import { commandOf, type Denied, type DenyCount, type Gate } from './telegram-gate.ts';
@@ -869,6 +875,26 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
           this.o.log(`formatting refused, sending the caption plain: ${e.description}`);
         }
       return await send(caption === undefined ? undefined : plainOf(caption, format), undefined);
+    } catch (e) {
+      const ms = floodMs(e);
+      throw ms === undefined ? e : new FloodWait(ms);
+    }
+  }
+
+  /**
+   * Reacts to message `message` in `chat` with one emoji, or clears the bot's reaction with `null`,
+   * by `setMessageReaction` (bot-os.md D231). Telegram lets a bot use only its standard reaction
+   * emoji, and a chat may allow fewer: a refusal rejects with Telegram's words (`REACTION_INVALID`),
+   * a failed send the outbox reports and never retries; a 429 becomes `FloodWait`.
+   */
+  async react(chat: string, message: string, emoji: string | null): Promise<void> {
+    const id = Number(message);
+    if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id))
+      throw new Error(`${message} is not a message id`);
+    // grammY types the standard emoji as a union: the one asked for goes as given, Telegram judges.
+    const reaction = (emoji === null ? [] : [{ type: 'emoji', emoji }]) as ReactionType[];
+    try {
+      await this.bot.api.setMessageReaction(this.to(chat), id, reaction);
     } catch (e) {
       const ms = floodMs(e);
       throw ms === undefined ? e : new FloodWait(ms);

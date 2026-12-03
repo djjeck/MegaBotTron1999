@@ -540,6 +540,14 @@ export interface Connector extends ConnectorHandle {
     options?: ConnectorPhotoOptions
   ): Promise<{ id?: string; photo?: string }>;
   /**
+   * Reacts to message `message` (its network id) in `chat` with one emoji, or clears the account's
+   * reaction there with `null` (bot-os.md D231), and waits for the network's answer. Only the
+   * outbox calls it, through its checks; a connector without it cannot react (IRC, whose network
+   * has no reactions), and the outbox refuses a reaction with why. Rejects as `deliver` does: a
+   * reaction the network refuses (an emoji it does not allow there) is a failed send.
+   */
+  react?(chat: string, message: string, emoji: string | null): Promise<void>;
+  /**
    * Fetches the photo of message `message` in `chat`, a chat it monitors (bot-os.md D151): its
    * bytes, of the largest size the network has, as a `Media` (D153), its type read from the bytes
    * (`sniffMime`), and its size in pixels where the network says; null when the message has none. Rejects with why
