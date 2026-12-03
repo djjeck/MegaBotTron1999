@@ -288,7 +288,9 @@ export const greeter = definePlugin({
   names its commands lets photos through only when it, or its output, says `photos: true`.
 - **Reactions** (D231): an outbox reacts to a message with one emoji (`{ react: '✅', message }`),
   or clears its reaction (`react: null`), as it sends a text, through the same checks, logged as a
-  send; both Telegram connectors react, `irc` refuses with why.
+  send; both Telegram connectors react, `irc` refuses with why. A node reacts to a message it read
+  through its chat-in handle (`ctx.connector(port).react(m, '👍')`, D232), in that message's chat
+  with no chat-out edge naming it: a player's private chat too.
 - **A message's photo** (D151): both Telegram connectors fetch the photo of a message on demand, for
   a plugin an edge binds to their node's interface (`actions.photo`): its bytes, of the largest
   size, at most 10 MiB; never with every message. A bot can fetch only the photos of the messages it

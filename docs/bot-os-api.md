@@ -603,10 +603,11 @@ chat (`minIntervalS`, `{ "/inventory": 300 }`, by first word; a command not name
 `commandIntervalS`: §4.6, bot-os.md D73). **A photo** has no first word: an edge that names its
 `commands` lets none through unless it says `photos: true`, or its output declares `photos: true`
 (bot-os.md D150; an edge that names no command lets photos through as any text). **A reaction**
-(bot-os.md D231) runs no command: any edge to its chat lets it through, whatever its `commands`. A
-chat-out output may **declare the commands it sends** (`commands`, by first word) and their spacing
-(`minIntervalS`), as a script node's do (bot-os.md D74): the check refuses an edge from it that
-allows another command, or any text
+(bot-os.md D231) runs no command: any edge to its chat lets it through, whatever its `commands`; and
+a reaction to a message the node read, through its chat-in handle, needs no chat-out edge at all
+(bot-os.md D232, §4.6). A chat-out output may **declare the commands it sends** (`commands`, by
+first word) and their spacing (`minIntervalS`), as a script node's do (bot-os.md D74): the check
+refuses an edge from it that allows another command, or any text
 (`node look: output port chat sends only /look: its edge allows /buy too`); a new edge drawn from it
 starts with them; and its queued sends are spaced by its declared intervals, its edge's own winning
 for a command it names. A connector has both, as one node (one account, one session); the editor
@@ -1346,7 +1347,7 @@ interface PluginContext<Config, Settings> {
   bus: Bus; // §4.4
   config: Config; // validated (§2)
   settings: { kept(): Partial<Settings>; set(key, value): string | undefined }; // §2
-  connector(port: string): ConnectorHandle; // §4.5, a chat-in input an edge binds (§2.1)
+  connector(port: string): ChatInHandle; // §4.5, a chat-in input an edge binds (§2.1)
   outbox(port: string): Outbox; // §4.6, through a chat-out output's edge (a dry run if it is one)
   outboxes(port: string): Outbox[]; // §4.6, one per connector an output of several edges binds (D97)
   answer(to: ReplyAddress): Answer; // a late answer to its command, by its `Request.reply` (§2, D208)
@@ -1793,6 +1794,11 @@ interface ConnectorHandle {
   onRename?(handler: (r: Rename) => void): () => void; // a known person seen under a new username (D167)
 }
 
+// ctx.connector(port): a reaction to a message the node read there, on this account (bot-os.md D232, §4.6)
+interface ChatInHandle extends ConnectorHandle {
+  react(message: { chat: string; id?: string }, emoji: string | null): QueuedSend;
+}
+
 interface Person {
   id: string; // as Inbound.senderId gives it
   username?: string; // when last seen; none if they had none, or another took it since
@@ -2113,9 +2119,10 @@ As built (`packages/core/src/connector.ts`): a connector plugin's instance offer
 whose account must be its node's (`ctx.account`; a test's fake connector, given an account of its
 own, sits on a node that names it, as the dev kit's default graph does); `ConnectorBase` keeps the
 listeners and the status for the implementations. `ctx.connector(port)` gives a handle only on a
-connector a chat-in input of the plugin is bound to, and the handle hears only the chats that edge
-`reads` (compared without case; any, for `"*"`) and the `senders` it names (anyone without; each an
-id or a username, `sentBy`; `me`, the account's own, `own` or its own id or name), as
+connector a chat-in input of the plugin is bound to (a `ChatInHandle`: it reacts to a message the
+node read, D232, and sends nothing else), and the handle hears only the chats that edge `reads`
+(compared without case; any, for `"*"`) and the `senders` it names (anyone without; each an id or a
+username, `sentBy`; `me`, the account's own, `own` or its own id or name), as
 `hears(filter, message, { name, id })` matches them. A connector's node has a chat-in output,
 `chat`, which the readers' edges leave, and a chat-out input, `chat`, which the senders' edges reach
 (§2.1, bot-os.md D60); a service connector (`chat: false`, D148) has neither. The wiring reaches the
@@ -2234,6 +2241,31 @@ an emoji it refuses comes back as a send the network refused (§4.6, D95: `faile
 result's and its record's `text` is its label, `[reaction ✅ to <id>]` or
 `[reaction cleared on <id>]` (`reactionLabel`), and the record (`core.send`) names the message
 (`message`).
+
+**A reaction to a message the node read** (bot-os.md D232): a chat-out edge names its chats, and
+none can name every private chat a node reads (a chat-in edge reading `*`, the private chats told by
+`Inbound.private`). So the handle of a chat-in edge reacts too:
+`ctx.connector(port).react(m, emoji)` (`ChatInHandle.react`, `emoji` one, or `null` to clear) queues
+`{ react: emoji, message: m.id }` to `m.chat` through the outbox of that handle's account, the one
+that delivered it, as `enqueue` does, and answers its `QueuedSend`. Its reach is the message itself:
+one the core delivered to that node through a chat-in edge on that account, live (never played back,
+D83), in the last day (`READ_REACH_MS`; the latest `READ_REACH_MAX`, 5000, kept in memory, so a
+restart forgets them), reaches its chat with no chat-out edge naming it; any other goes only where
+its chat-out edges to that account send
+(`claims does not send to <chat>, nor read that message there in the last 24 h`). Everything else is
+a reaction's: the emoji, the node's state, a flood wait, the rate, the connection, the log. It is a
+dry run when every chat-out edge of the node to that account is one (`mode()`), live otherwise, with
+none too; through an edge that names the chat, that edge's.
+
+```ts
+// An accepted claim, in a player's private chat: no chat-out edge names it.
+ctx.connector('chat').onMessage((m) => {
+  if (m.private === true && !m.playback && accepted(m)) void ctx.connector('chat').react(m, '👍');
+});
+```
+
+Only a reaction: a text or a photo still needs a chat-out edge naming its chat (a command's answer,
+the commands edge that served it, D208).
 
 As built (`packages/core/src/outbox.ts`): the checks run in a fixed order, each refusal with its
 reason: the caller's own refusal (`refuse`, for a game's grammar), the reach

@@ -49,7 +49,9 @@
  * stop, a flood wait, the rate and the connection; no watchdog, no answer, no command's interval,
  * never coalesced. Not one emoji (`reactionRefusal`) and a connector that cannot react (no `react`,
  * IRC) refuse it at once; a network's refusal (an emoji the chat does not allow) is a failed send,
- * never retried. It is logged by its label (`[reaction ✅ to 42]`).
+ * never retried. It is logged by its label (`[reaction ✅ to 42]`). A reaction through a node's
+ * chat-in handle (`reactTo`, D232) reaches the chat of a message the node read, too, with no edge
+ * naming it: the core vouches that it read it.
  *
  * **A send the network refuses** (bot-os.md D95), whichever way it went: a queued or immediate send
  * goes through the connector's `deliver` where it has one, so its answer comes back to the outbox
@@ -74,6 +76,7 @@ import { type Buttons, type CommandPhoto, photoLabel, photoRefusal } from './com
 import { type Connector } from './connector.ts';
 import { htmlToPlain } from './html.ts';
 import { type Notice } from './notices.ts';
+import { READ_REACH_MS } from './read-marks.ts';
 
 /**
  * How a sender's send goes (bot-os.md D64): `dry-run` when every edge that lets it through is a dry
@@ -553,6 +556,8 @@ interface Member {
   id: number;
   plugin: string;
   options: SendOptions;
+  /** A reaction through its node's chat-in handle (D232): whether the node read that message. */
+  read?: boolean;
   cancel?: CancelWhen;
   deadline?: number;
   intervalMs: number;
@@ -972,6 +977,33 @@ export class Outbox {
    * or a reaction (D231) is never coalesced, and waits for no command's interval.
    */
   enqueue(plugin: string, chat: string, message: Outgoing, options: QueueOptions = {}): QueuedSend {
+    return this.queue(plugin, chat, message, options, undefined);
+  }
+
+  /**
+   * A reaction through a node's chat-in handle (bot-os.md D232): queued as `enqueue` queues one,
+   * through the same checks, but its reach is also by provenance: `read`, the core saw that node
+   * read the message (live, through a chat-in edge, on this account), lets it through to that chat
+   * with no chat-out edge naming it. It is then a dry run when every chat-out edge of the node to
+   * this account is one (`mode()`), live otherwise, as with none. A text or a photo has no such path.
+   */
+  reactTo(
+    plugin: string,
+    chat: string,
+    reaction: ReactionSend,
+    read: boolean,
+    options: QueueOptions = {}
+  ): QueuedSend {
+    return this.queue(plugin, chat, reaction, options, read);
+  }
+
+  private queue(
+    plugin: string,
+    chat: string,
+    message: Outgoing,
+    options: QueueOptions,
+    read: boolean | undefined
+  ): QueuedSend {
     const text = textOf(message);
     const rich = typeof message === 'string' ? undefined : message;
     const { cancel, ...sendOptions } = options;
@@ -982,6 +1014,7 @@ export class Outbox {
       id,
       plugin,
       options: sendOptions,
+      ...(read === undefined ? {} : { read }),
       ...(cancel === undefined ? {} : { cancel }),
       intervalMs: 0,
       status: 'waiting',
@@ -1002,7 +1035,7 @@ export class Outbox {
       then: (onDone, onFail) => result.then(onDone, onFail),
     };
     // What can never go now waits for nothing: refused at once.
-    const v = this.check(plugin, chat, message, sendOptions);
+    const v = this.check(plugin, chat, message, sendOptions, read);
     if ('refused' in v) {
       this.log(plugin, chat, sendOptions, v.refused, v.mode, [], message);
       member.settle(v.refused);
@@ -1220,7 +1253,7 @@ export class Outbox {
   /** Whether a waiting send would go live for any of its nodes now (not only as a dry run). */
   private goesLive(w: Waiting): boolean {
     return w.members.some((m) => {
-      const v = this.check(m.plugin, w.chat, w.rich ?? w.text, m.options);
+      const v = this.check(m.plugin, w.chat, w.rich ?? w.text, m.options, m.read);
       return !('refused' in v) && !v.dryRun;
     });
   }
@@ -1245,7 +1278,7 @@ export class Outbox {
           w.chat,
           m.options,
           refused,
-          this.check(m.plugin, w.chat, message, m.options).mode,
+          this.check(m.plugin, w.chat, message, m.options, m.read).mode,
           [],
           message
         );
@@ -1266,7 +1299,7 @@ export class Outbox {
     const message = w.rich ?? w.text;
     const going: { m: Member; dryRun: boolean; mode: SendMode }[] = [];
     for (const m of w.members) {
-      const v = this.check(m.plugin, w.chat, message, m.options);
+      const v = this.check(m.plugin, w.chat, message, m.options, m.read);
       // A live share of a node its watchdog pauses now (D93) is refused, as a stop's would be.
       const refused =
         'refused' in v
@@ -1369,13 +1402,15 @@ export class Outbox {
 
   /**
    * Why a send cannot go whatever the clock (the caller, the reach, the mode, a stop); or, when it
-   * may, whether it is a dry run. With the mode it is logged in.
+   * may, whether it is a dry run. With the mode it is logged in. `read`, for a reaction through a
+   * chat-in handle (D232): whether its node read that message, which reaches its chat too.
    */
   private check(
     plugin: string,
     chat: string,
     message: Outgoing,
-    options: SendOptions
+    options: SendOptions,
+    read?: boolean
   ): ({ refused: SendResult } | { dryRun: boolean }) & { mode: SendMode } {
     const text = textOf(message);
     const photo = photoOf(message);
@@ -1393,17 +1428,26 @@ export class Outbox {
           reaction !== undefined ||
           (photo === undefined ? r.commands.includes(word) : r.photos === true))
     );
-    const dryRun =
-      through !== undefined && through.length > 0 && through.every((r) => r.dryRun === true);
+    // A reaction to a message its node read, in a chat no edge of it names (D232): a dry run when
+    // every edge of the node to this account is one, live otherwise (with none too).
+    const byRead = read === true && reaction !== undefined && through?.length === 0;
+    const dryRun = byRead
+      ? (reaches as readonly Reach[]).length > 0 &&
+        (reaches as readonly Reach[]).every((r) => r.dryRun === true)
+      : through !== undefined && through.length > 0 && through.every((r) => r.dryRun === true);
     const mode: SendMode = dryRun ? 'dry-run' : 'live';
     const refuse = (reason: string) => ({
       refused: { text, outcome: 'refused' as const, reason },
       mode,
     });
     if (options.refuse !== undefined) return refuse(options.refuse);
-    if (reaches !== undefined) {
+    if (reaches !== undefined && !byRead) {
       if (!reaches.some((r) => r.sends.includes(chat)))
-        return refuse(`${plugin} does not send to ${chat}`);
+        return refuse(
+          read === false
+            ? `${plugin} does not send to ${chat}, nor read that message there in the last ${READ_REACH_MS / 3_600_000} h`
+            : `${plugin} does not send to ${chat}`
+        );
       if (through?.length === 0)
         return refuse(
           photo === undefined

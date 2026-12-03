@@ -517,6 +517,7 @@ export {
 } from './people.ts';
 export {
   type ActionCall,
+  type ChatInHandle,
   definePlugin,
   type EventQuery,
   type Instance,
@@ -565,6 +566,7 @@ export {
   type ReactionTrace,
   valueAt,
 } from './react.ts';
+export { READ_REACH_MAX, READ_REACH_MS } from './read-marks.ts';
 export { type Render, resvgRender, type SvgToPngOptions } from './render.ts';
 export { all, from, type Matcher, mentioning, replyTo, waitFor, within } from './replies.ts';
 export { MAX_DELAY_MS, type Scheduler, type Timer, type TimerOptions } from './scheduler.ts';

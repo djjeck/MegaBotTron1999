@@ -124,6 +124,7 @@ import {
 } from './plugin.ts';
 import { type InputPort, optionalMembers, OWNER } from './ports.ts';
 import { holds } from './react.ts';
+import { ReadMarks } from './read-marks.ts';
 import { type Render, resvgRender } from './render.ts';
 import { type KeptTimer, PluginScheduler } from './scheduler.ts';
 import { SealedStore } from './sealed-store.ts';
@@ -2360,6 +2361,8 @@ export class Core {
     // Handed back once: a crash before the next stop must not restore it a second time.
     kept.backend.delete(RESTORE);
     const log = this.logger(id);
+    // The messages its chat-in edges delivered to it, live: those it may react to (D232).
+    const read = new ReadMarks(() => this.o.clock.now());
     const own = this.bus.handle(
       id,
       entry.manifest,
@@ -2520,9 +2523,18 @@ export class Core {
         const handle = handleOf(c, readFilter(bound[1]));
         return {
           ...handle,
+          // A reaction on this account, its reach the message itself if the node read it (D232).
+          react: (m, emoji) =>
+            this.outbox(c.account).reactTo(
+              id,
+              m.chat,
+              { react: emoji, message: m.id ?? '' },
+              m.id !== undefined && read.has(c.account, m.chat, m.id)
+            ),
           onMessage: (h) =>
             handle.onMessage((m) => {
               if (entry.up !== true) return;
+              read.mark({ ...m, account: c.account });
               reading = m.own === true || m.playback ? undefined : m;
               heard = false;
               try {

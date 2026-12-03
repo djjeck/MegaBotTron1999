@@ -18,7 +18,7 @@ import { type LogCursor, type LogEntry, type LogTail } from './event-log.ts';
 import { type Login } from './login.ts';
 import { type ManifestInput } from './manifest.ts';
 import { type Level, type NoticeOptions, type NoticesHandle } from './notices.ts';
-import { type OutboxHandle } from './outbox.ts';
+import { type OutboxHandle, type QueuedSend } from './outbox.ts';
 import { type PeopleReader } from './people.ts';
 import { type Render } from './render.ts';
 import { type Scheduler } from './scheduler.ts';
@@ -38,6 +38,23 @@ export interface Logger {
   info(line: string): void;
   warn(line: string): void;
   error(line: string): void;
+}
+
+/**
+ * A plugin's handle on the connector of one of its chat-in edges (§4.5): what it reads, and a
+ * reaction to a message it read (bot-os.md D232).
+ */
+export interface ChatInHandle extends ConnectorHandle {
+  /**
+   * Reacts to `message` with one emoji, or clears the account's reaction (`null`), on this
+   * handle's account, in the message's chat, queued through that account's outbox as
+   * `enqueue(chat, { react, message: id })` is (D231: the same checks, pace, dry run and log). Its
+   * reach is the message itself: one the node read through a chat-in edge on this account, live
+   * (not played back, D83), in the last `READ_REACH_MS`, reaches its chat with no chat-out edge
+   * naming it; any other goes only where its chat-out edges send. Only a reaction: a text or a
+   * photo needs an edge. A dry run when every chat-out edge of the node to this account is one.
+   */
+  react(message: { chat: string; id?: string | undefined }, emoji: string | null): QueuedSend;
 }
 
 /** What the core gives a plugin; everything in it is bound to that plugin (§4). */
@@ -93,10 +110,11 @@ export interface PluginContext {
   readonly bus: BusHandle;
   /**
    * A handle on the connector its chat-in input `port` is bound to (§2.1, §4.5): it reads the
-   * chats the edge reads and tells the status, it cannot send. `port` may also name the connector
-   * instance the edge binds. Refused if no edge binds one.
+   * chats the edge reads and tells the status; it sends nothing but a reaction to a message the
+   * node read (`react`, bot-os.md D232). `port` may also name the connector instance the edge
+   * binds. Refused if no edge binds one.
    */
-  connector(port: string): ConnectorHandle;
+  connector(port: string): ChatInHandle;
   /**
    * Its way out through the outbox of the account its chat-out output `port` is bound to (§4.6):
    * within what the edge sends to and the commands it allows, a dry run when the edge is one

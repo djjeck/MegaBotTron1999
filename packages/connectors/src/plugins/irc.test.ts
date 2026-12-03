@@ -196,6 +196,8 @@ describe('the irc plugin in the core', () => {
       'onRename',
       'onStatus',
       'person',
+      // A reaction to a message read (D232), which the outbox refuses for IRC (D231).
+      'react',
       'reads',
       'self',
       'selfId',
