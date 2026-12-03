@@ -174,12 +174,14 @@ export {
   behind,
   EventLog as CoreEventLog,
   dayOf,
+  type EventIndexView,
   type EventReader,
   type LogCursor,
   type LogEntry,
   type LogPosition,
   type LogTail,
   MemoryEventLog,
+  type TypeMatch,
 } from './event-log.ts';
 export {
   type Binding,

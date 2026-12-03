@@ -17,13 +17,15 @@
  * of `GET /status`): its whole and its phases. The calls other nodes made of its interface
  * (`called`, D228), a state's queries and actions, in a **Called** column, each caller on hover;
  * its own timers' callbacks (`timers`), part of its handlers' time, on the Cost cell's hover; and
- * above the table, the event loop's delay over the last minute (`eventLoop`).
+ * above the table, the event loop's delay over the last minute (`eventLoop`), and the event log's
+ * index (`eventLog`, D229): its records and memory, and the lines it keeps.
  */
 import { useState } from 'react';
 import type {
   BootTimes,
   CalledCost,
   DispatchCost,
+  EventIndexView,
   LoopDelayView,
   NodeCost,
   PluginControl,
@@ -286,6 +288,23 @@ export function loopText(l: LoopDelayView | undefined): string {
   return `Event loop, ${span}: half the time ${ms(l.p50)} late or less, 99% ${ms(l.p99)}, the longest ${ms(l.max)}.`;
 }
 
+/** Bytes in words: `3.6 MB`, `12 KB`. */
+const size = (b: number): string =>
+  b >= 1_000_000 ? `${(b / 1_000_000).toFixed(1)} MB` : `${Math.round(b / 1000)} KB`;
+
+/**
+ * The event log's index in words (D229): `Event log index: 170940 records of 34 types over 42
+ * days, 3.8 MB, its first scan 0.20 s; the lines of 3 types kept, 1.2 MB of 16.8 MB.`; before its
+ * first scan, that it has none yet; empty without one.
+ */
+export function logIndexText(v: EventIndexView | undefined): string {
+  if (v === undefined) return '';
+  if (!v.built) return 'Event log index: not built yet (at the first read of the log).';
+  const scan = v.scanMs === undefined ? '' : `, its first scan ${ms(v.scanMs)}`;
+  const kept = `the lines of ${v.cached.types} type${v.cached.types === 1 ? '' : 's'} kept, ${size(v.cached.bytes)} of ${size(v.cached.limit)}`;
+  return `Event log index: ${v.records} records of ${v.types} types over ${v.days} days, ${size(v.bytes)}${scan}; ${kept}.`;
+}
+
 /**
  * How the instance started in words (D226): `Started in 21.6 s, 0.60 s after the process began:
  * packages 0.40 s, modules 1.20 s, graph 0.10 s, nodes 19.8 s, ready 0.30 s.`; empty before it has.
@@ -379,6 +398,8 @@ export function CostTable(props: {
   boot?: BootTimes;
   /** The event loop's delay over a recent window (D228), from `GET /status`. */
   eventLoop?: LoopDelayView;
+  /** The event log's index (D229), from `GET /status`. */
+  eventLog?: EventIndexView;
 }) {
   const [sort, setSort] = useState<{ key: Key; down: boolean }>({ key: 'costMs', down: true });
   const ranked = ranking(props.plugins);
@@ -405,6 +426,9 @@ export function CostTable(props: {
       {bootText(props.boot) === '' ? null : <p className="small">{bootText(props.boot)}</p>}
       {loopText(props.eventLoop) === '' ? null : (
         <p className="small">{loopText(props.eventLoop)}</p>
+      )}
+      {logIndexText(props.eventLog) === '' ? null : (
+        <p className="small">{logIndexText(props.eventLog)}</p>
       )}
       <div className="table-scroll">
         <table aria-label="nodes by cost">

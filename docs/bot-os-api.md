@@ -1587,24 +1587,30 @@ wake.
   records in time order, of the namespaces it registers, of its plugin's id, and of those its events
   inputs consume (asking for another is refused, naming what it reads): one type (`dice.roll`), one
   namespace (`dice`), or all of them; from `since` (the log's first day without) to `until` (now
-  without). **Not for state** (bot-os.md D224): `read` reads the log's files, the whole log without
-  `since` (hundreds of milliseconds on the main thread for a log of tens of megabytes); state
-  derived from the log is a fold kept in the store (`foldLog`, below), and `read` is for a window
-  that is itself the question (a digest of a day), never in a read, an action, a timer or a handler
-  of each event, never in place of state. **Each read is counted** (bot-os.md D225): its time and
-  the records it read, in the node's cost (§4.11), a read from the log's first day (no `since`, or
-  one at or before it) as `logScans` and one over a window as `logReads`; and a read from the first
-  day while the node runs, outside its start (its `create`, `start` and `ready`), logs a warning on
-  its log, once per node, pointing to D224. **Replay belongs to the parsers** (bot-os.md D62): a
-  parser resumes from its own records (what it parsed: its store, or its events read back through
-  its fold), never by re-reading the chat. What was said while the instance was down is the
-  connector's to deliver, once, as missed messages (§4.5). It reads the instance's log
-  (`CoreOptions.events`); the dev kit's is in memory (§4.10); without one it reads nothing. **By
-  instance:** it reads its own instance's records of its own namespaces, and, of a namespace an
-  events input consumes, those of the instances its edges bind, as the bus would have delivered
-  them; so two instances of one plugin (a player per bot) never read each other's. `all: true` reads
-  every instance's. A record with no `instance` (the core's own, or one written before records
-  carried one) belongs to no instance, and every reader of its namespace reads it.
+  without). **Through an index** (bot-os.md D229): the log keeps, in memory, where each record of
+  each type sits in its day files (built by one scan at the first read, never at boot, then kept up
+  to date by its writes and by a `stat` of each file at each read), so a read reads and parses only
+  the lines of the types it asks for, a window found by binary search; the lines of a small type
+  read whole are kept (an LRU of 16 MiB), each read parsing its own. **Not for state** (bot-os.md
+  D224): without `since`, `read` still reads every record of its types (a whole-log read of every
+  type is as costly as the log: hundreds of milliseconds on the main thread for tens of megabytes);
+  state derived from the log is a fold kept in the store (`foldLog`, below), and `read` is for a
+  window that is itself the question (a digest of a day), never in a read, an action, a timer or a
+  handler of each event, never in place of state. **Each read is counted** (bot-os.md D225): its
+  time and the records of the types it asked for (before the filter by instance), in the node's cost
+  (§4.11), a read from the log's first day (no `since`, or one at or before it) as `logScans` and
+  one over a window as `logReads`; and a read from the first day while the node runs, outside its
+  start (its `create`, `start` and `ready`), logs a warning on its log, once per node, pointing to
+  D224. **Replay belongs to the parsers** (bot-os.md D62): a parser resumes from its own records
+  (what it parsed: its store, or its events read back through its fold), never by re-reading the
+  chat. What was said while the instance was down is the connector's to deliver, once, as missed
+  messages (§4.5). It reads the instance's log (`CoreOptions.events`); the dev kit's is in memory
+  (§4.10); without one it reads nothing. **By instance:** it reads its own instance's records of its
+  own namespaces, and, of a namespace an events input consumes, those of the instances its edges
+  bind, as the bus would have delivered them; so two instances of one plugin (a player per bot)
+  never read each other's. `all: true` reads every instance's. A record with no `instance` (the
+  core's own, or one written before records carried one) belongs to no instance, and every reader of
+  its namespace reads it.
 
 **A cursor into the log** (bot-os.md D72), for a reader that resumes where it left the log (the
 state plugins, §5). A record goes to the file of its own time's UTC day, so one of an old time (a
@@ -1617,10 +1623,12 @@ is read from its start. `ctx.events.after(cursor, { types? })` gives what was wr
 cursor (`{ entries: [{ entry, at }], cursor }`): each day's file from the cursor, whole lines only
 (a line a crash cut short is passed; the log starts its next write on a new line), in the order
 written, the days merged by time; filtered as `read` filters (its types or namespaces, its
-instances); and the cursor past everything read, kept or not. Files only grow, so a cursor stays
-true across restarts; a file found shorter than it (a backup put back) is not read again. A reader
-that subscribes and reads after its cursor in one synchronous step misses nothing and reads nothing
-twice: what was published before is in the log, what comes after is heard live.
+instances), only the lines of its types read, through the index (D229), so that a fold's rebuild
+from the whole log reads its own types alone; and the cursor past everything, kept or not, each day
+at the end of its last whole line. Files only grow, so a cursor stays true across restarts; a file
+found shorter than it (a backup put back) is not read again. A reader that subscribes and reads
+after its cursor in one synchronous step misses nothing and reads nothing twice: what was published
+before is in the log, what comes after is heard live.
 
 **A fold of the log** (bot-os.md D224): state a plugin derives from the log (a tally, a table, a
 player's last moves) is a pure reducer over the types it chooses, kept with its cursor in one
@@ -2617,30 +2625,30 @@ control API, the web UI and later the agents, whose grants will be subsets of it
   (`ctx.events.read`, §4.4) from its first day and over a window, once it made one: their `calls`,
   their time (`ms`, the log's files read and their records filtered, on the core's main thread, part
   of the handler's or the read's time that made them) and the longest (`maxMs`), and the `records`
-  they read before the filter; and `start` (bot-os.md D226), its last start: each phase the core ran
-  of it, `migrate` (its store's migrations), `create`, `start` and `ready`, each
-  `{ at, ms, syncMs }` (when it began, in milliseconds since the process started; its time to its
-  end, awaited parts included; and its synchronous part, until the call returned), a phase it has
-  not (no `start` of its own) absent, and `ms`, the phases' time together, what it held the next
-  nodes' starts up; and `storeIo` (bot-os.md D226), its calls to its store (`ctx.store`, its
-  connector's sealed one through it), by kind once it made one: `read`, `write`, `remove`, `names`,
-  `files.read`, `files.write`, `files.delete`, `files.list`, `files.info` and `files.limit`, each
-  `{ calls, ms, maxMs }` (each call synchronous, its time the main thread's), with the `bytes` of
-  the files read or written and the `items` the lists returned; and `called` (bot-os.md D228), the
-  calls other nodes made of its interface through `ctx.use` (a state's queries, its reads and
-  actions), once one did: `{ calls, ms, maxMs, by }`, their synchronous time (an action's awaited
-  part not), on the caller's turn of the main thread and so part of the caller's cost already, and
-  `by`, the same by caller's node id; and `timers` (bot-os.md D228), its own timers' callbacks
-  (`ctx.clock.setTimeout`), once one fired: `{ calls, ms, maxMs }`, counted in `dispatch` too, as a
-  handler's. Each node's panel in the editor says its own, and the editor's **Costs** side sheet
-  (`#/resources` opens it, bot-os.md D111) lists the nodes by cost, a worker's CPU or else its
-  handlers' time, plus its reads' time, most first, sortable by any column (its reads one, a model's
-  spend another, its **Log scans**, the whole-log reads with the windowed ones after them, another;
-  its **Start**, each phase on hover; its **Store I/O**, each kind on hover; its **Called**, each
-  caller on hover), the top three marked with their share, and above them how the instance started
-  (`boot.times`) and the event loop's delay over the last minute (`eventLoop`). The timing costs
-  about 0.16 µs a handler call, about 0.1 µs a store call (bot-os.md D226) and about 0.08 µs a call
-  of another node's interface (D228).
+  of the types they asked for, before the filter by instance (bot-os.md D229); and `start`
+  (bot-os.md D226), its last start: each phase the core ran of it, `migrate` (its store's
+  migrations), `create`, `start` and `ready`, each `{ at, ms, syncMs }` (when it began, in
+  milliseconds since the process started; its time to its end, awaited parts included; and its
+  synchronous part, until the call returned), a phase it has not (no `start` of its own) absent, and
+  `ms`, the phases' time together, what it held the next nodes' starts up; and `storeIo` (bot-os.md
+  D226), its calls to its store (`ctx.store`, its connector's sealed one through it), by kind once
+  it made one: `read`, `write`, `remove`, `names`, `files.read`, `files.write`, `files.delete`,
+  `files.list`, `files.info` and `files.limit`, each `{ calls, ms, maxMs }` (each call synchronous,
+  its time the main thread's), with the `bytes` of the files read or written and the `items` the
+  lists returned; and `called` (bot-os.md D228), the calls other nodes made of its interface through
+  `ctx.use` (a state's queries, its reads and actions), once one did: `{ calls, ms, maxMs, by }`,
+  their synchronous time (an action's awaited part not), on the caller's turn of the main thread and
+  so part of the caller's cost already, and `by`, the same by caller's node id; and `timers`
+  (bot-os.md D228), its own timers' callbacks (`ctx.clock.setTimeout`), once one fired:
+  `{ calls, ms, maxMs }`, counted in `dispatch` too, as a handler's. Each node's panel in the editor
+  says its own, and the editor's **Costs** side sheet (`#/resources` opens it, bot-os.md D111) lists
+  the nodes by cost, a worker's CPU or else its handlers' time, plus its reads' time, most first,
+  sortable by any column (its reads one, a model's spend another, its **Log scans**, the whole-log
+  reads with the windowed ones after them, another; its **Start**, each phase on hover; its **Store
+  I/O**, each kind on hover; its **Called**, each caller on hover), the top three marked with their
+  share, and above them how the instance started (`boot.times`) and the event loop's delay over the
+  last minute (`eventLoop`). The timing costs about 0.16 µs a handler call, about 0.1 µs a store
+  call (bot-os.md D226) and about 0.08 µs a call of another node's interface (D228).
 - **The owner's changes:** a declared read (`read`) and a declared action (`act`), whose input is
   checked against the action's schema (an error names the field) and which the plugin refuses by
   throwing, with why; a node's stop cleared (`clearStop`), for the next start. No control raises a
@@ -2681,26 +2689,29 @@ its config (`ChatSurface.home`, a `telegram-bot`'s `home`, bot-os.md D105), else
 each phase took, D226; and `eventLoop`, `{ p50, p99, max, mean, windowMs }`, the event loop's delay
 in milliseconds over the last whole minute, or the first so far, from Node's `monitorEventLoopDelay`
 sampling every 20 ms: how late the main thread came back to its timers, what every handler, read and
-page request waited, bot-os.md D228; absent where the entry point does not watch it);
-`GET /instance` (off or on, the release it runs as `version` and the commit its image was built from
-as `commit`, absent when unknown, the process's uptime, Node's version and memory, the plugins and
-the accounts counted by state); `GET /accounts`;
-`GET /accounts/<id>/surfaces?search=&limit=50&peers=1` (a connector's surfaces, §4.5:
-`{ running, listed, surfaces, peers? }`, `running` false until it runs, `listed` false for a
-connector that cannot list its chats, 409 with why when it cannot tell now, such as not connected,
-404 for a node that is not a connector; with `peers=1`, `peers`: for each other running connector of
-its network, the chats it lists for the same query that this one does not by any name, nor its own
-account's chat (a chat with itself), bot-os.md D96); `GET /accounts/<id>/people?search=&limit=200`
-(the people its directory knows, §4.5, bot-os.md D167: `{ running, people }`, most recently seen
-first, a search matching an id, or a part of a username or a name; none from a connector that keeps
-no directory; 404 for a node that is not a connector); `POST /people/resolve` `{ ids }` (the graph's
-people, §4.5, bot-os.md D206: `{ people: { <id>: Person } }`, each id, a text or a whole number, or
-a username, that some running connector has seen, as the one that saw them last knows them, the
-others left out; at most 1000 ids, 400 for a body that is no list of them); `GET /drift`;
-`GET /files` (every store that keeps files, bot-os.md D203:
-`[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`, `store` an
-instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the plugin,
-none for an instance no node uses; read whatever the nodes' state);
+page request waited, bot-os.md D228; absent where the entry point does not watch it; and `eventLog`,
+the event log's index, bot-os.md D229:
+`{ built, scanMs?, records, types, days, bytes, cached: { types, bytes, limit } }`, whether its
+first scan has run and how long it took, the records, types and days it holds, its arrays' bytes,
+and the lines it keeps of the types read lately, to watch it grow with the log); `GET /instance`
+(off or on, the release it runs as `version` and the commit its image was built from as `commit`,
+absent when unknown, the process's uptime, Node's version and memory, the plugins and the accounts
+counted by state); `GET /accounts`; `GET /accounts/<id>/surfaces?search=&limit=50&peers=1` (a
+connector's surfaces, §4.5: `{ running, listed, surfaces, peers? }`, `running` false until it runs,
+`listed` false for a connector that cannot list its chats, 409 with why when it cannot tell now,
+such as not connected, 404 for a node that is not a connector; with `peers=1`, `peers`: for each
+other running connector of its network, the chats it lists for the same query that this one does not
+by any name, nor its own account's chat (a chat with itself), bot-os.md D96);
+`GET /accounts/<id>/people?search=&limit=200` (the people its directory knows, §4.5, bot-os.md D167:
+`{ running, people }`, most recently seen first, a search matching an id, or a part of a username or
+a name; none from a connector that keeps no directory; 404 for a node that is not a connector);
+`POST /people/resolve` `{ ids }` (the graph's people, §4.5, bot-os.md D206:
+`{ people: { <id>: Person } }`, each id, a text or a whole number, or a username, that some running
+connector has seen, as the one that saw them last knows them, the others left out; at most 1000 ids,
+400 for a body that is no list of them); `GET /drift`; `GET /files` (every store that keeps files,
+bot-os.md D203: `[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`,
+`store` an instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the
+plugin, none for an instance no node uses; read whatever the nodes' state);
 `GET /events?limit=100&type=<prefix>&hours=24&level=<level>` (the event log's latest records, newest
 first, those at `level` or above, bot-os.md D204; every level without); `POST /off`, `/on`, `/kill`;
 `GET` and `POST /settings`; `GET /graph` and `GET /graph/view` (§4.12); `POST /plugins/<id>/kill`

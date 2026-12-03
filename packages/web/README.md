@@ -255,7 +255,8 @@ the server that guards them.
   last start, **Start**, and its calls to its store, **Store I/O**, each phase or kind on hover,
   with how the instance started above the table, D226; the calls other nodes made of its interface,
   **Called**, each caller on hover, its own timers on its cost's hover, and the event loop's delay
-  over the last minute above the table, D228; and a model connector's money over the last 24 hours,
+  over the last minute above the table, D228; the event log's index, its records and memory and the
+  lines it keeps, above the table too, D229; and a model connector's money over the last 24 hours,
   docs/bot-os.md D117), each node's name selecting it. Under it, the **Files** tab opens every
   node's files (`FilesTable` in `Files.tsx`, docs/bot-os.md D203, from `GET /files`, read as it
   opens): a row per file, its node (or the plugin whose nodes share it, or `(no node)`), its name

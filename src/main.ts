@@ -230,7 +230,7 @@ const controlApi = controlHandler({
   settings: core.settings,
   // Its sensitive config values hidden (D124), its secrets redacted.
   graph: () => secrets.redactDeep(core.hideSensitive(core.graph())),
-  records: (from, to) => events.recordsSince(from, to),
+  records: (from, to, match) => events.recordsSince(from, to, match),
   available: () => core.available(),
   instances: () => core.instances(),
   graphFile: graphFileControls(graphFile, core, (v) => secrets.redactDeep(v)),

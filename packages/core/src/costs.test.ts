@@ -162,7 +162,8 @@ describe('the reads of the event log (D225)', () => {
     await kit.start();
     const scans = () => kit.core.cost('dice')?.logScans;
     expect(scans()?.calls).toBe(2);
-    expect(scans()?.records).toBeGreaterThanOrEqual(6);
+    // The records of the types it asked for, read through the index (D229): other.thing is not.
+    expect(scans()?.records).toBe(4);
     expect(kit.core.cost('dice')?.logReads).toBeUndefined();
     const warned = () => lines.filter((l) => l.includes('read the whole event log'));
     expect(warned()).toEqual([]);

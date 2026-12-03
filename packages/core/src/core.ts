@@ -621,6 +621,7 @@ export class Core {
       held: () => this.held(),
       boot: () => this.boot(),
       eventLoop: () => this.o.loopDelay?.(),
+      eventLog: () => this.o.events?.index?.(),
       files: (id) => {
         const instance = this.entries.get(id)?.node.instance;
         return instance === undefined ? undefined : this.stores.internal(instance).files;
@@ -2627,14 +2628,19 @@ export class Core {
    * `since` (the log's first day) to `until` (now).
    */
   private readEvents(entry: Entry, o: EventQuery = {}): LogEntry[] {
-    const keep = this.logFilter(entry, o.type === undefined ? undefined : [o.type], o.all);
+    const { asked, keep } = this.logFilter(
+      entry,
+      o.type === undefined ? undefined : [o.type],
+      o.all
+    );
     const log = this.o.events;
     if (log === undefined) return [];
     const start = performance.now();
     const until = o.until ?? this.o.clock.now();
     const first = log.firstDay();
     const since = o.since ?? first ?? until;
-    const records = log.recordsSince(since, until);
+    // Only the types it asks for, through the log's index (D229).
+    const records = log.recordsSince(since, until, asked);
     const out = records.filter(keep).map((r) => withoutLevel(r));
     const ms = performance.now() - start;
     // From the log's first day (D225): counted apart, and, outside its start, warned of once.
@@ -2664,10 +2670,10 @@ export class Core {
    * the cursor as it was.
    */
   private tailEvents(entry: Entry, cursor: LogCursor, wanted?: readonly string[]): LogTail {
-    const keep = this.logFilter(entry, wanted, false);
+    const { asked, keep } = this.logFilter(entry, wanted, false);
     const log = this.o.events;
     if (log === undefined) return { entries: [], cursor: { ...cursor } };
-    const tail = log.after(cursor);
+    const tail = log.after(cursor, asked);
     return {
       entries: tail.entries
         .filter((e) => keep(e.entry))
@@ -2680,13 +2686,14 @@ export class Core {
    * Which of the log's records an instance reads (§4.4): of the types or namespaces `wanted`, each
    * one it may read (refused otherwise, naming what it reads), or of all it may read; and, but with
    * `all`, only those its own instance wrote of its own namespaces and those of the nodes its
-   * events inputs bind, as the bus delivers them.
+   * events inputs bind, as the bus delivers them. As a test of a type (`asked`), for the log's
+   * index to read only those (D229), and of a record (`keep`).
    */
   private logFilter(
     entry: Entry,
     wanted: readonly string[] | undefined,
     all: boolean | undefined
-  ): (r: LogEntry) => boolean {
+  ): { asked: (type: string) => boolean; keep: (r: LogEntry) => boolean } {
     const { manifest, node } = entry;
     const readable = new Set([
       ...manifest.games.registers,
@@ -2725,7 +2732,7 @@ export class Core {
       wanted === undefined
         ? readable.has(nsOf(type))
         : wanted.some((w) => type === w || (!w.includes('.') && nsOf(type) === w));
-    return (r) => asked(r.type) && mine(r);
+    return { asked, keep: (r) => asked(r.type) && mine(r) };
   }
 
   /**

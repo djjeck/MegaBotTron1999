@@ -17,6 +17,7 @@ import type {
   DiffLine,
   DispatchCost,
   DriftCounts,
+  EventIndexView,
   EventTypeView,
   FileStoreView,
   FilesUsage,
@@ -96,6 +97,7 @@ export type {
   DiffLine,
   DispatchCost,
   DriftCounts,
+  EventIndexView,
   EventTypeView,
   FileStoreView,
   FilesUsage,
@@ -195,6 +197,8 @@ export interface Status {
   boot?: BootControl;
   /** The event loop's delay over a recent window (D228). */
   eventLoop?: LoopDelayView;
+  /** The event log's index (D229): its size, to watch it grow with the log. */
+  eventLog?: EventIndexView;
 }
 
 /** The saved graph, as `GET /graph/file` gives it (docs/bot-os-api.md §2.3). */

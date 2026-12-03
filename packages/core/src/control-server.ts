@@ -364,8 +364,11 @@ export interface ControlOptions {
   settings: SettingsRegistry;
   /** The graph the instance runs (`core.graph()`), its secrets redacted. */
   graph?: () => Graph | undefined;
-  /** The event log's records from `from` to `to`, in time order (`EventLog.recordsSince`). */
-  records?: (from: number, to: number) => LogEntry[];
+  /**
+   * The event log's records from `from` to `to` of the types `match` takes, in time order
+   * (`EventLog.recordsSince`, through its index, D229).
+   */
+  records?: (from: number, to: number, match: (type: string) => boolean) => LogEntry[];
   /** The time now, for the event log's span. */
   now?: () => number;
   /** The plugins the instance offers (`core.available()`). */
@@ -651,8 +654,8 @@ export function controlHandler(
         const level = parseLevel(url.searchParams.get('level') ?? undefined) ?? 'debug';
         const now = (o.now ?? Date.now)();
         const records = o
-          .records(now - hours * HOUR, now)
-          .filter((r) => r.type.startsWith(type) && atLeast(levelOfRecord(r), level));
+          .records(now - hours * HOUR, now, (t) => t.startsWith(type))
+          .filter((r) => atLeast(levelOfRecord(r), level));
         return reply(200, records.slice(-limit).reverse());
       }
       if (!post && route === '/graph' && o.graph !== undefined)

@@ -28,6 +28,7 @@ import { type Buttons } from './commands.ts';
 import { type ConnectorStatus, type Surface, type SurfaceQuery } from './connector.ts';
 import { type BootTimes, type NodeCost } from './costs.ts';
 import { type DriftCounts } from './drift.ts';
+import { type EventIndexView } from './event-index.ts';
 import { type LoginState } from './login.ts';
 import { type LoopDelayView } from './loop-delay.ts';
 import { type Manifest } from './manifest.ts';
@@ -130,6 +131,8 @@ export interface ControlsHost {
   boot?(): BootControl;
   /** The event loop's delay over a recent window (D228); none from a host that does not watch it. */
   eventLoop?(): LoopDelayView | undefined;
+  /** The event log's index (D229): its size, to watch it grow; none from a log without one. */
+  eventLog?(): EventIndexView | undefined;
   /** A node's files (D149), read from its instance's store whatever its state; none: no node. */
   files?(id: string): NodeFiles | undefined;
   /** How much an instance's files may take when its node sets no total of its own (D201). */
@@ -388,10 +391,12 @@ export class Controls {
     plugins: PluginControl[];
     boot?: BootControl;
     eventLoop?: LoopDelayView;
+    eventLog?: EventIndexView;
   } {
     const current = this.host.settings.current();
     const boot = this.host.boot?.();
     const eventLoop = this.host.eventLoop?.();
+    const eventLog = this.host.eventLog?.();
     const held = (this.host.held?.() ?? []).map((h): PluginControl => ({
       id: h.id,
       plugin: h.plugin,
@@ -408,6 +413,7 @@ export class Controls {
       off: this.offNow,
       ...(boot === undefined ? {} : { boot }),
       ...(eventLoop === undefined ? {} : { eventLoop }),
+      ...(eventLog === undefined ? {} : { eventLog }),
       plugins: [
         ...this.running(current),
         ...held.filter((h) => !this.host.nodes().some((n) => n.id === h.id)),

@@ -13,6 +13,7 @@ import {
   CostTable,
   ioDetail,
   ioText,
+  logIndexText,
   loopText,
   ranking,
   readsText,
@@ -331,6 +332,29 @@ describe('the calls of a node by others, its timers and the event loop (D228)', 
     expect(loopText({ ...loop, windowMs: 20_000 })).toContain('the last 20.00 s');
     expect(loopText(undefined)).toBe('');
     expect(costRows([node('none')])[0]).toMatchObject({ calledCalls: 0, calledMs: 0 });
+  });
+
+  it('says the event log’s index above the table (D229)', () => {
+    const index = {
+      built: true,
+      scanMs: 200,
+      records: 170_940,
+      types: 34,
+      days: 42,
+      bytes: 3_800_000,
+      cached: { types: 1, bytes: 20_000, limit: 16_777_216 },
+    };
+    expect(logIndexText(index)).toBe(
+      'Event log index: 170940 records of 34 types over 42 days, 3.8 MB, its first scan 200.0 ms; the lines of 1 type kept, 20 KB of 16.8 MB.'
+    );
+    const { scanMs: _, ...unscanned } = index;
+    expect(logIndexText({ ...unscanned, cached: { ...index.cached, types: 2 } })).toContain(
+      'over 42 days, 3.8 MB; the lines of 2 types kept'
+    );
+    expect(logIndexText({ ...index, built: false })).toContain('not built yet');
+    expect(logIndexText(undefined)).toBe('');
+    render(<CostTable plugins={plugins} select={() => {}} eventLog={index} />);
+    expect(document.body.textContent).toContain('Event log index: 170940 records');
   });
 
   it('shows the calls in a column, the timers on hover and the event loop above the table', () => {

@@ -87,7 +87,9 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
   check against the read's schemas.
 - `src/state-view.ts`: a node's state as the owner sees it (its schema, freshness and pins,
   docs/bot-os.md D72), for the state plugins and the web UI's viewer; `src/event-log.ts` keeps a
-  cursor into the log (a length read per day file) for a reader that resumes where it left it.
+  cursor into the log (a length read per day file) for a reader that resumes where it left it;
+- `src/event-index.ts`: the event log's index (docs/bot-os.md D229), where each record of each type
+  sits in the day files, built at the first read, so that a read reads only its types' lines.
 - `src/log-fold.ts`: `foldLog(ctx, spec)`, state derived from the event log kept as a fold in a
   plugin's store (`{ version, state, cursor, updatedAt }`), caught up from its cursor and heard live
   in one step, each event applied once across restarts, rebuilt once when its reducer's version

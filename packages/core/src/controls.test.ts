@@ -687,9 +687,9 @@ describe('controlServer', () => {
     server = controlServer({
       controls: core.controls,
       settings: core.settings,
-      records: (from, to) => {
+      records: (from, to, match) => {
         spans.push([from, to]);
-        return records;
+        return records.filter((r) => match(r.type));
       },
       now: () => 10 * 3_600_000,
       build: { version: '1.2.3', commit: 'abcdef0123456789' },

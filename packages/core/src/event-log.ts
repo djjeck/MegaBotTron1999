@@ -8,19 +8,23 @@
  * published late) is appended to an old day's file. A place in the log is therefore a day's: a
  * reader's cursor says how far into each day file it has read (bot-os.md D72), never one count
  * across the log.
+ *
+ * Read through an index (bot-os.md D229, `event-index.ts`): built at the first read, it gives the
+ * lines of the types a read wants, so that only theirs are read and parsed.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  DAY_FILE,
+  DAY_MS,
+  EventIndex,
+  type EventIndexOptions,
+  type EventIndexView,
+  type LogEntry,
+  type TypeMatch,
+} from './event-index.ts';
 
-/** A record as the log holds it. */
-export interface LogEntry {
-  type: string;
-  t: number;
-  [field: string]: unknown;
-}
-
-const DAY = /^events-(\d{4}-\d{2}-\d{2})\.jsonl$/u;
-const DAY_MS = 86_400_000;
+export { type EventIndexView, type LogEntry, type TypeMatch } from './event-index.ts';
 
 /**
  * Where a record sits in the log (bot-os.md D72): its day file (`2026-11-12`, the UTC day of its
@@ -48,16 +52,19 @@ export interface LogTail {
 
 /** The event log, read back: what a plugin's `ctx.events` reads (§4.4). */
 export interface EventReader {
-  /** Every record from `since` to `until`, in time order. */
-  recordsSince(since: number, until: number): LogEntry[];
+  /** Every record from `since` to `until` of the types `match` takes (all without), in time order. */
+  recordsSince(since: number, until: number, match?: TypeMatch): LogEntry[];
   /** The start of the first day logged, or undefined for an empty log. */
   firstDay(): number | undefined;
   /**
-   * Every record written after `cursor` (bot-os.md D72): each day file's from where the cursor
-   * left it (from its start, for a day it does not name), in the order written, the days merged by
-   * time; and the cursor past them, each day at the end of its last whole line.
+   * Every record written after `cursor` (bot-os.md D72) of the types `match` takes (all without):
+   * each day file's from where the cursor left it (from its start, for a day it does not name), in
+   * the order written, the days merged by time; and the cursor past everything, each day at the
+   * end of its last whole line, the records of other types passed too.
    */
-  after(cursor: LogCursor): LogTail;
+  after(cursor: LogCursor, match?: TypeMatch): LogTail;
+  /** Its index (D229), for `GET /status`; none for a log without one. */
+  index?(): EventIndexView;
 }
 
 /** The UTC day of a time, as the log's files name it. */
@@ -113,8 +120,10 @@ export class MemoryEventLog implements EventReader {
     return { day, end: list.length };
   }
 
-  recordsSince(since: number, until: number): LogEntry[] {
-    return this.records.filter((r) => r.t >= since && r.t <= until).sort((a, b) => a.t - b.t);
+  recordsSince(since: number, until: number, match?: TypeMatch): LogEntry[] {
+    return this.records
+      .filter((r) => r.t >= since && r.t <= until && (match === undefined || match(r.type)))
+      .sort((a, b) => a.t - b.t);
   }
 
   firstDay(): number | undefined {
@@ -122,13 +131,16 @@ export class MemoryEventLog implements EventReader {
     return Number.isFinite(first) ? first - (first % DAY_MS) : undefined;
   }
 
-  after(cursor: LogCursor): LogTail {
+  after(cursor: LogCursor, match?: TypeMatch): LogTail {
     const next: LogCursor = { ...cursor };
     const days = [...this.days.keys()].sort().map((day) => {
       const list = this.days.get(day) as LogEntry[];
       const from = Math.min(cursor[day] ?? 0, list.length);
       next[day] = list.length;
-      return list.slice(from).map((entry, i) => ({ entry, at: { day, end: from + i + 1 } }));
+      return list
+        .slice(from)
+        .map((entry, i) => ({ entry, at: { day, end: from + i + 1 } }))
+        .filter((p) => match === undefined || match(p.entry.type));
     });
     return { entries: merge(days), cursor: next };
   }
@@ -138,10 +150,12 @@ export class EventLog implements EventReader {
   readonly dir: string;
   /** The files this process has written to, each known to end with a whole line. */
   private readonly whole = new Set<string>();
+  private readonly indexed: EventIndex;
 
-  constructor(dir: string) {
+  constructor(dir: string, options: EventIndexOptions = {}) {
     this.dir = dir;
     fs.mkdirSync(dir, { recursive: true });
+    this.indexed = new EventIndex(dir, options);
   }
 
   /** The file a record of time `t` goes to. */
@@ -156,18 +170,21 @@ export class EventLog implements EventReader {
   /**
    * Appends a record; where it sits: its day, and its file's length with it. A file a crash left
    * with half a line gets a line break first, so that the half line stays one unreadable line of
-   * its own and the record a whole one.
+   * its own and the record a whole one. The index (D229), once built, takes the record as written.
    */
   write<R extends { type: string; t: number }>(record: R): LogPosition {
     const day = dayOf(record.t);
     const file = this.fileOf(day);
-    let line = `${JSON.stringify(record)}\n`;
+    const json = JSON.stringify(record);
+    let line = `${json}\n`;
     if (!this.whole.has(file)) {
       this.whole.add(file);
       if (!endsWhole(file)) line = `\n${line}`;
     }
     fs.appendFileSync(file, line);
-    return { day, end: fs.statSync(file).size };
+    const stat = fs.statSync(file);
+    this.indexed.wrote(day, stat.size - Buffer.byteLength(line), json, stat);
+    return { day, end: stat.size };
   }
 
   /** The start of the first day logged, or undefined for an empty log. */
@@ -176,74 +193,34 @@ export class EventLog implements EventReader {
     return first === undefined ? undefined : Date.parse(`${first}T00:00:00Z`);
   }
 
-  /** Every record from `since` to `until`, in time order. */
-  recordsSince(since: number, until: number): LogEntry[] {
-    const out: LogEntry[] = [];
-    for (let day = since - (since % DAY_MS); day <= until; day += DAY_MS) {
-      const file = this.fileFor(day);
-      if (!fs.existsSync(file)) continue;
-      for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-        const r = parse(line);
-        if (r !== undefined && r.t >= since && r.t <= until) out.push(r);
-      }
-    }
-    return out.sort((a, b) => a.t - b.t);
+  /**
+   * Every record from `since` to `until` of the types `match` takes (all without), in time order:
+   * of the day files from `since`'s day to `until`'s, as the index gives them.
+   */
+  recordsSince(since: number, until: number, match?: TypeMatch): LogEntry[] {
+    return this.indexed.records(since, until, match);
   }
 
-  after(cursor: LogCursor): LogTail {
-    const next: LogCursor = { ...cursor };
-    const days = this.days().map((day) => {
-      const file = this.fileOf(day);
-      const size = fs.statSync(file).size;
-      // A file shorter than the cursor was replaced (a backup put back by hand): what it holds up
-      // to its length counts as read, so that nothing of it is read twice.
-      const from = Math.min(cursor[day] ?? 0, size);
-      next[day] = from;
-      const out: Placed[] = [];
-      if (size === from) return out;
-      const bytes = Buffer.alloc(size - from);
-      const fd = fs.openSync(file, 'r');
-      try {
-        fs.readSync(fd, bytes, 0, bytes.length, from);
-      } finally {
-        fs.closeSync(fd);
-      }
-      // Whole lines only: a line not ended yet is read once it is.
-      let start = 0;
-      for (let nl = bytes.indexOf(10); nl >= 0; nl = bytes.indexOf(10, start)) {
-        const r = parse(bytes.subarray(start, nl).toString('utf8'));
-        start = nl + 1;
-        next[day] = from + start;
-        if (r !== undefined) out.push({ entry: r, at: { day, end: from + start } });
-      }
-      return out;
-    });
-    return { entries: merge(days), cursor: next };
+  after(cursor: LogCursor, match?: TypeMatch): LogTail {
+    const tail = this.indexed.after(cursor, match);
+    const days = tail.days.map(({ day, entries }) =>
+      entries.map(({ entry, end }): Placed => ({ entry, at: { day, end } }))
+    );
+    return { entries: merge(days), cursor: tail.cursor };
+  }
+
+  index(): EventIndexView {
+    return this.indexed.view();
   }
 
   /** The days logged, in order. */
   private days(): string[] {
     return fs
       .readdirSync(this.dir)
-      .map((f) => DAY.exec(f)?.[1])
+      .map((f) => DAY_FILE.exec(f)?.[1])
       .filter((d) => d !== undefined)
       .sort();
   }
-}
-
-/** A line of the log as a record; undefined for an empty line, or one cut short by a crash. */
-function parse(line: string): LogEntry | undefined {
-  if (line === '') return undefined;
-  let r: { type?: unknown; t?: unknown } & Record<string, unknown>;
-  try {
-    r = JSON.parse(line) as typeof r;
-  } catch {
-    // A line cut short by a crash: the rest of the log still counts.
-    return undefined;
-  }
-  return typeof r.type === 'string' && typeof r.t === 'number'
-    ? { ...r, type: r.type, t: r.t }
-    : undefined;
 }
 
 /** Whether a file is missing, empty, or ends with a line break. */
