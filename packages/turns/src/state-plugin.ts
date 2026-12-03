@@ -26,8 +26,9 @@
  *   is checked against its schema and published after the state is kept, with its event's time;
  *   kept nowhere, so a crash before it loses it, and the catch-up at start makes none.
  * - **Offers** its interface: `state.get({ path? })`, `state.freshness({ section? })` and the
- *   spec's queries; and its view, for the node panel's generic viewer and its card's line, from
- *   its node's `pin` (`config.pin`, dotted paths drawn first).
+ *   spec's queries, each run on the live state and its answer copied (bot-os.md D227); and its
+ *   view, for the node panel's generic viewer and its card's line, from its node's `pin`
+ *   (`config.pin`, dotted paths drawn first).
  * - **Keeps a bot's commands' readiness** when its spec says so (`readiness`, bot-os.md D141): a
  *   section `readiness`, reduced from its parser's events by the reusable `ReadinessModel`
  *   (`src/readiness.ts`) before the spec's own reducer sees the state, which may fold more facts
@@ -77,7 +78,13 @@ import {
  */
 export type Mark = 'snapshot' | 'delta' | 'uncertain';
 
-/** A named query of a state: a pure function of it, offered as a read of its interface. */
+/**
+ * A named query of a state: a pure function of it, offered as a read of its interface. It is handed
+ * the live state, never a copy (bot-os.md D227), so it must not change it; its answer is copied
+ * for its caller. It runs on its caller's turn of the main thread: keep it cheap, and when callers
+ * need a set (every recipe of a player), offer one query that answers for the set rather than one
+ * they call per item (docs/plugin-guide.md, rules 2.5 to 2.7).
+ */
 export interface StateQuery<S> {
   help: string;
   /** Its input, an object whose fields are its arguments; none: it takes none. */
@@ -193,6 +200,13 @@ const OWN_EVENTS = new Set(['changed', 'refused']);
 const EVENT_NAME = /^[a-z][A-Za-z0-9]*$/u;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * A query's answer as it crosses to its caller (D227): an object or a list copied, so that a
+ * caller that changes it cannot change the live state through it; a plain value as it is.
+ */
+const answer = (v: unknown): unknown =>
+  typeof v === 'object' && v !== null ? structuredClone(v) : v;
 
 const stampSchema = z.object({ t: z.number(), event: z.string() });
 const freshnessSchema = z.object({
@@ -520,7 +534,11 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
       /** The player's contract (D141): the readiness now, and a send handed to its parser. */
       const readiness = (m: ReadinessModel): ReadinessInterface => ({
         state: {
-          ready: () => m.ready(fold.state[READINESS_SECTION] as ReadinessState, ctx.clock.now()),
+          // Its answer copied, as a query's (D227): it holds parts of the live state.
+          ready: () =>
+            answer(
+              m.ready(fold.state[READINESS_SECTION] as ReadinessState, ctx.clock.now())
+            ) as ReturnType<ReadinessModel['ready']>,
           commands: () => structuredClone(m.declared),
           bot: () => m.bot,
         },
@@ -553,10 +571,12 @@ export function statePlugin<S extends Record<string, unknown>>(spec: StateSpec<S
               input.section === undefined
                 ? structuredClone(freshness)
                 : structuredClone(freshness[input.section] ?? { deltas: 0, uncertain: 0 }),
+            // Each query runs on the live state, never a copy of it (D227): a state and its queries
+            // are one module's code. What crosses to the caller is the answer, copied.
             ...Object.fromEntries(
               queries.map(([name, q]) => [
                 name,
-                (input?: unknown) => q.run(structuredClone(fold.state), (input ?? {}) as never),
+                (input?: unknown) => answer(q.run(fold.state, (input ?? {}) as never)),
               ])
             ),
             ...contract?.state,

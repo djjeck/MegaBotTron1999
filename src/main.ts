@@ -30,6 +30,7 @@ import {
   healthServer,
   KEY_SECRET,
   loadModules,
+  LoopDelay,
   moduleControls,
   type ModulesLoad,
   ModuleStore,
@@ -97,8 +98,13 @@ const clock = wallClock();
 // The instance's composition, saved in the volume (D50): read at load, edited by the owner.
 const graphFile = new GraphFile(dataDir, () => clock.now());
 
+// The event loop's delay over the last minute (D228), for GET /status and the editor's Costs.
+const loopDelay = new LoopDelay();
+loopDelay.start();
+
 const core = new Core({
   clock,
+  loopDelay: () => loopDelay.view(),
   // The release and commit, for the owner's start notice (owner-notice, docs/bot-os.md D92).
   build,
   dataDir,
@@ -293,6 +299,7 @@ const end = shutdown({
   stop: (why) => core.stop(why),
   close: () => {
     gitModules.stop();
+    loopDelay.stop();
     control.close();
     healthy?.close();
     web?.close();

@@ -6,7 +6,8 @@
  * page or a view of it (D172: `GET /plugins/<id>/state/<read>`, each timed with its answer's
  * serialization, its bytes counted); and its reads of the event log (`ctx.events.read`, D225), those
  * from the log's first day apart from those over a window; and its last start, each phase the core
- * ran of it and when, and its calls to its store, documents and files (D226). Time is the process's
+ * ran of it and when, and its calls to its store, documents and files (D226); the calls other nodes
+ * make of its interface, and its own timers' callbacks (D228). Time is the process's
  * own (`performance.now()`, from the process's start), real time, never a plugin's clock: the dev
  * kit's is virtual. Kept in memory, from the start.
  */
@@ -147,6 +148,22 @@ export interface BootTimes {
   ms?: number;
 }
 
+/** Calls of a node's interface by one caller (D228): how many, their time, the longest. */
+export interface CallCost {
+  calls: number;
+  /** Their time, synchronous parts only (an action's awaited part is not), in milliseconds. */
+  ms: number;
+  maxMs: number;
+}
+
+/**
+ * The calls other nodes made of a node's interface (D228), its reads (a state's queries) and its
+ * actions, through `ctx.use`: all of them, and by caller.
+ */
+export interface CalledCost extends CallCost {
+  by: Record<string, CallCost>;
+}
+
 /** A node's cost, as `GET /status` gives it (`PluginControl.cost`). */
 export interface NodeCost {
   dispatch: DispatchCost;
@@ -163,6 +180,16 @@ export interface NodeCost {
   start?: StartCost;
   /** Its calls to its store (D226), documents and files; none until one. */
   storeIo?: StoreIoCost;
+  /**
+   * The calls other nodes made of its interface (D228), its time on their turn, theirs to wait
+   * for; part of the callers' time already. None until one.
+   */
+  called?: CalledCost;
+  /**
+   * Its own timers' callbacks (`ctx.clock.setTimeout`, D228): part of `dispatch` already, told
+   * apart. None until one fires.
+   */
+  timers?: DispatchCost;
   own?: OwnCost;
 }
 
@@ -174,6 +201,8 @@ export class Costs {
   private readonly windowsByNode = new Map<string, LogReadCost>();
   private readonly startsByNode = new Map<string, { [P in StartPhase]?: PhaseTime }>();
   private readonly ioByNode = new Map<string, StoreIoCost>();
+  private readonly calledByNode = new Map<string, CalledCost>();
+  private readonly timersByNode = new Map<string, DispatchCost>();
 
   /**
    * Runs `fn`, a phase of `node`'s start (D226), and keeps its time: when it began, its synchronous
@@ -326,13 +355,60 @@ export class Costs {
     try {
       return fn();
     } finally {
+      add(this.byNode, node, performance.now() - start);
+    }
+  }
+
+  /**
+   * Runs `fn`, a callback of a timer `node` set on its own clock (D228), and counts its time as
+   * a handler's, and apart; what it returns.
+   */
+  timer<T>(node: string, fn: () => T): T {
+    const start = performance.now();
+    try {
+      return fn();
+    } finally {
       const ms = performance.now() - start;
-      let c = this.byNode.get(node);
-      if (c === undefined) this.byNode.set(node, (c = { calls: 0, ms: 0, maxMs: 0 }));
+      add(this.byNode, node, ms);
+      add(this.timersByNode, node, ms);
+    }
+  }
+
+  /** A node's own timers' callbacks so far (D228): undefined before the first. */
+  timers(node: string): DispatchCost | undefined {
+    const c = this.timersByNode.get(node);
+    return c === undefined ? undefined : { ...c };
+  }
+
+  /**
+   * Runs `fn`, a member of `node`'s interface that `caller` called (D228), and counts its
+   * synchronous time, all together and by caller; what it returns.
+   */
+  called<T>(node: string, caller: string, fn: () => T): T {
+    const start = performance.now();
+    try {
+      return fn();
+    } finally {
+      const ms = performance.now() - start;
+      let c = this.calledByNode.get(node);
+      if (c === undefined) this.calledByNode.set(node, (c = { calls: 0, ms: 0, maxMs: 0, by: {} }));
       c.calls += 1;
       c.ms += ms;
       if (ms > c.maxMs) c.maxMs = ms;
+      const b = (c.by[caller] ??= { calls: 0, ms: 0, maxMs: 0 });
+      b.calls += 1;
+      b.ms += ms;
+      if (ms > b.maxMs) b.maxMs = ms;
     }
+  }
+
+  /** The calls of `node`'s interface by other nodes so far (D228): undefined before the first. */
+  calledOf(node: string): CalledCost | undefined {
+    const c = this.calledByNode.get(node);
+    if (c === undefined) return undefined;
+    const by: Record<string, CallCost> = {};
+    for (const [k, v] of Object.entries(c.by)) by[k] = { ...v };
+    return { calls: c.calls, ms: c.ms, maxMs: c.maxMs, by };
   }
 
   /** A node's, so far: none yet, all zero. */
@@ -340,4 +416,13 @@ export class Costs {
     const c = this.byNode.get(node);
     return c === undefined ? { calls: 0, ms: 0, maxMs: 0 } : { ...c };
   }
+}
+
+/** Adds a call of `ms` to `node`'s count in `by`. */
+function add(by: Map<string, DispatchCost>, node: string, ms: number): void {
+  let c = by.get(node);
+  if (c === undefined) by.set(node, (c = { calls: 0, ms: 0, maxMs: 0 }));
+  c.calls += 1;
+  c.ms += ms;
+  if (ms > c.maxMs) c.maxMs = ms;
 }

@@ -130,6 +130,8 @@ export {
 } from './core.ts';
 export {
   type BootTimes,
+  type CallCost,
+  type CalledCost,
   Costs,
   type DispatchCost,
   type IoCost,
@@ -317,6 +319,12 @@ export {
   type LoginStep,
   NEEDS_LOGIN,
 } from './login.ts';
+export {
+  type DelayHistogram,
+  LoopDelay,
+  type LoopDelayOptions,
+  type LoopDelayView,
+} from './loop-delay.ts';
 export {
   type BotCommand,
   type ConfigWarnings,

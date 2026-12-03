@@ -253,10 +253,12 @@ the server that guards them.
   spent running its code or else the time in its handlers, sortable by any column, the top three
   marked; the reads served of it, D172; its reads of the whole event log, **Log scans**, D225; its
   last start, **Start**, and its calls to its store, **Store I/O**, each phase or kind on hover,
-  with how the instance started above the table, D226; and a model connector's money over the last
-  24 hours, docs/bot-os.md D117), each node's name selecting it. Under it, the **Files** tab opens
-  every node's files (`FilesTable` in `Files.tsx`, docs/bot-os.md D203, from `GET /files`, read as
-  it opens): a row per file, its node (or the plugin whose nodes share it, or `(no node)`), its name
+  with how the instance started above the table, D226; the calls other nodes made of its interface,
+  **Called**, each caller on hover, its own timers on its cost's hover, and the event loop's delay
+  over the last minute above the table, D228; and a model connector's money over the last 24 hours,
+  docs/bot-os.md D117), each node's name selecting it. Under it, the **Files** tab opens every
+  node's files (`FilesTable` in `Files.tsx`, docs/bot-os.md D203, from `GET /files`, read as it
+  opens): a row per file, its node (or the plugin whose nodes share it, or `(no node)`), its name
   and type, its size and when it was written, largest first, sortable by any column, each node's
   name selecting it and a node's own file a download. **A model connector** (its manifest's `model`,
   D117) has a coin on its card (D180), so that the owner watches it; what it spent shows on its card

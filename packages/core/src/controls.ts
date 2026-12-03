@@ -29,6 +29,7 @@ import { type ConnectorStatus, type Surface, type SurfaceQuery } from './connect
 import { type BootTimes, type NodeCost } from './costs.ts';
 import { type DriftCounts } from './drift.ts';
 import { type LoginState } from './login.ts';
+import { type LoopDelayView } from './loop-delay.ts';
 import { type Manifest } from './manifest.ts';
 import { type ModuleWidgetFile, WIDGET_API, type WidgetCatalog } from './module-widget.ts';
 import { type CoalescedView, type QueueEntryView } from './outbox.ts';
@@ -127,6 +128,8 @@ export interface ControlsHost {
   held?(): HeldControl[];
   /** Where the instance's start is, and what failed to load (D143). */
   boot?(): BootControl;
+  /** The event loop's delay over a recent window (D228); none from a host that does not watch it. */
+  eventLoop?(): LoopDelayView | undefined;
   /** A node's files (D149), read from its instance's store whatever its state; none: no node. */
   files?(id: string): NodeFiles | undefined;
   /** How much an instance's files may take when its node sets no total of its own (D201). */
@@ -380,9 +383,15 @@ export class Controls {
    * The instance and each plugin, in load order, then the nodes held for their plugin (D143); and
    * where the start is.
    */
-  status(): { off: boolean; plugins: PluginControl[]; boot?: BootControl } {
+  status(): {
+    off: boolean;
+    plugins: PluginControl[];
+    boot?: BootControl;
+    eventLoop?: LoopDelayView;
+  } {
     const current = this.host.settings.current();
     const boot = this.host.boot?.();
+    const eventLoop = this.host.eventLoop?.();
     const held = (this.host.held?.() ?? []).map((h): PluginControl => ({
       id: h.id,
       plugin: h.plugin,
@@ -398,6 +407,7 @@ export class Controls {
     return {
       off: this.offNow,
       ...(boot === undefined ? {} : { boot }),
+      ...(eventLoop === undefined ? {} : { eventLoop }),
       plugins: [
         ...this.running(current),
         ...held.filter((h) => !this.host.nodes().some((n) => n.id === h.id)),

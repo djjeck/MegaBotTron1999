@@ -324,3 +324,97 @@ describe('a node’s calls to its store (D226)', () => {
     await kit.stop();
   });
 });
+
+describe('the calls of a node by others, and its own timers (D228)', () => {
+  it('counts each call by its caller, and each timer apart and among its handlers', () => {
+    const c = new Costs();
+    expect(c.calledOf('a')).toBeUndefined();
+    expect(c.timers('a')).toBeUndefined();
+    expect(c.called('a', 'b', () => 5)).toBe(5);
+    expect(() =>
+      c.called('a', 'c', () => {
+        throw new Error('no');
+      })
+    ).toThrow('no');
+    c.called('a', 'b', () => 1);
+    const called = c.calledOf('a');
+    expect(called?.calls).toBe(3);
+    expect(called?.by['b']?.calls).toBe(2);
+    expect(called?.by['c']?.calls).toBe(1);
+    expect(called?.ms).toBeGreaterThanOrEqual(called?.maxMs ?? Infinity);
+    expect(c.timer('a', () => 'fired')).toBe('fired');
+    expect(c.timers('a')?.calls).toBe(1);
+    expect(c.of('a').calls).toBe(1);
+  });
+
+  it('is in each node’s cost: the calls of its interface, by caller, and its clock’s timers', async () => {
+    let shop: PluginContext | undefined;
+    const kit = new DevKit({
+      graph: {
+        version: 2,
+        nodes: [
+          { id: 'store', plugin: 'store' },
+          { id: 'shop', plugin: 'shop' },
+        ],
+        edges: [{ from: 'store', to: 'shop.store' }],
+      },
+      plugins: [
+        definePlugin({
+          manifest: {
+            id: 'store',
+            kinds: ['state'],
+            description: 'Keeps prices',
+            interface: {
+              state: { price: { help: 'A price', input: z.object({}), output: z.number() } },
+              actions: { restock: { help: 'Restocks', input: z.object({}) } },
+            },
+          },
+          create: () => ({
+            interface: { state: { price: () => 3 }, actions: { restock: () => undefined } },
+          }),
+        }),
+        definePlugin({
+          manifest: {
+            id: 'shop',
+            kinds: ['actor'],
+            description: 'Asks for prices',
+            inputs: {
+              store: {
+                type: 'interface',
+                plugin: 'store',
+                members: ['state.price', 'actions.restock'],
+              },
+            },
+          },
+          create: (c) => {
+            shop = c;
+            return {};
+          },
+        }),
+      ],
+    });
+    await kit.start();
+    const store = shop?.use<{
+      state: { price(i: object): number };
+      actions: { restock(i?: unknown): unknown };
+    }>('store');
+    expect(store?.state.price({})).toBe(3);
+    store?.state.price({});
+    await store?.actions.restock();
+    // Its own timers, on the clock its context gives it.
+    let fired = 0;
+    shop?.clock.setTimeout(() => (fired += 1), 10);
+    const cleared = shop?.clock.setTimeout(() => (fired += 10), 10);
+    shop?.clock.clearTimeout(cleared);
+    expect(shop?.clock.now()).toBe(kit.clock.now());
+    kit.runUntil(kit.clock.now() + 20);
+    expect(fired).toBe(1);
+    const cost = kit.core.cost('store');
+    expect(cost?.called?.calls).toBe(3);
+    expect(cost?.called?.by['shop']?.calls).toBe(3);
+    expect(kit.core.cost('shop')?.called).toBeUndefined();
+    expect(kit.core.cost('shop')?.timers?.calls).toBe(1);
+    expect(kit.core.cost('shop')?.dispatch.calls).toBe(1);
+    await kit.stop();
+  });
+});

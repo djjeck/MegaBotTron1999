@@ -6,16 +6,20 @@ import type { Ranked } from './Costs.tsx';
 import {
   bootText,
   bytes,
+  calledDetail,
+  calledText,
   CostLine,
   costRows,
   CostTable,
   ioDetail,
   ioText,
+  loopText,
   ranking,
   readsText,
   scansText,
   startedAt,
   startText,
+  timersText,
 } from './Costs.tsx';
 
 afterEach(() => {
@@ -150,6 +154,9 @@ describe('the nodes by cost (D77)', () => {
       ioCalls: 0,
       ioMs: 0,
       ioMaxMs: 0,
+      calledCalls: 0,
+      calledMs: 0,
+      calledMaxMs: 0,
     });
     expect(rows.find((r) => r.id === 'quiet')).toMatchObject({ costMs: 0, calls: 0, avgMs: 0 });
   });
@@ -280,5 +287,70 @@ describe('a node’s start and its store calls (D226)', () => {
     render(<CostLine cost={ranking([node('bare')]).get('bare') as Ranked} />);
     expect(document.body.textContent).not.toContain('started in');
     expect(document.body.textContent).not.toContain('its store');
+  });
+});
+
+describe('the calls of a node by others, its timers and the event loop (D228)', () => {
+  const called = {
+    calls: 3400,
+    ms: 820,
+    maxMs: 9,
+    by: {
+      shop: { calls: 900, ms: 400, maxMs: 6 },
+      market: { calls: 2500, ms: 420, maxMs: 9 },
+    },
+  };
+  const timers = { calls: 60, ms: 12, maxMs: 1 };
+  const plugins = [
+    node('state', { dispatch: { calls: 10, ms: 1, maxMs: 1 }, called }),
+    node('shop', { dispatch: { calls: 70, ms: 15, maxMs: 1 }, timers }),
+  ];
+  const loop = { p50: 0.2, p99: 12, max: 1700, mean: 1, windowMs: 60_000 };
+
+  it('says each in words', () => {
+    const [row] = costRows(plugins);
+    expect(row).toMatchObject({ calledCalls: 3400, calledMs: 820, calledMaxMs: 9 });
+    expect(calledText(row!)).toBe('3400 calls, 820.0 ms, at most 9.0 ms');
+    expect(calledText({ calledCalls: 1, calledMs: 1, calledMaxMs: 1 })).toBe(
+      '1 call, 1.0 ms, at most 1.0 ms'
+    );
+    expect(calledDetail(called).split('\n')).toEqual([
+      'market: 2500 calls, 420.0 ms, at most 9.0 ms',
+      'shop: 900 calls, 400.0 ms, at most 6.0 ms',
+    ]);
+    expect(calledDetail({ ...called, by: { a: { calls: 1, ms: 1, maxMs: 1 } } })).toBe(
+      'a: 1 call, 1.0 ms, at most 1.0 ms'
+    );
+    expect(timersText(timers)).toBe('its timers: 60 calls, 12.0 ms, at most 1.0 ms');
+    expect(timersText({ calls: 1, ms: 1, maxMs: 1 })).toBe(
+      'its timers: 1 call, 1.0 ms, at most 1.0 ms'
+    );
+    expect(loopText(loop)).toBe(
+      'Event loop, the last minute: half the time 0.20 ms late or less, 99% 12.0 ms, the longest 1.70 s.'
+    );
+    expect(loopText({ ...loop, windowMs: 20_000 })).toContain('the last 20.00 s');
+    expect(loopText(undefined)).toBe('');
+    expect(costRows([node('none')])[0]).toMatchObject({ calledCalls: 0, calledMs: 0 });
+  });
+
+  it('shows the calls in a column, the timers on hover and the event loop above the table', () => {
+    render(<CostTable plugins={plugins} select={() => {}} eventLoop={loop} />);
+    expect(document.body.textContent).toContain('Event loop, the last minute');
+    const table = screen.getByRole('table', { name: 'nodes by cost' });
+    expect(table.textContent).toContain('3400 calls, 820.0 ms, at most 9.0 ms');
+    expect(within(table).getByTitle(/^market: 2500 calls/u)).toBeDefined();
+    expect(within(table).getByTitle(timersText(timers))).toBeDefined();
+    fireEvent.click(within(table).getByRole('button', { name: 'Called' }));
+    expect(within(table).getAllByRole('row')[1]?.querySelector('code')?.textContent).toBe('state');
+    cleanup();
+    render(<CostTable plugins={plugins} select={() => {}} />);
+    expect(document.body.textContent).not.toContain('Event loop');
+    cleanup();
+    render(<CostLine cost={ranking(plugins).get('state') as Ranked} />);
+    expect(document.body.textContent).toContain('called by others: 3400 calls');
+    cleanup();
+    render(<CostLine cost={ranking(plugins).get('shop') as Ranked} />);
+    expect(document.body.textContent).toContain('its timers: 60 calls');
+    expect(document.body.textContent).not.toContain('called by others');
   });
 });

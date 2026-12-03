@@ -112,6 +112,8 @@ function questState(
     reduce?: (s: QuestState, e: BusEvent) => QuestState;
     announce?: (before: QuestState, after: QuestState, e: BusEvent) => Announcement[];
     version?: number;
+    /** The states its `inventory` query was handed, in order. */
+    seen?: QuestState[];
   } = {}
 ): Plugin {
   return statePlugin<QuestState>({
@@ -168,6 +170,14 @@ function questState(
         help: 'The item held most',
         output: z.string().optional(),
         run: (s) => [...s.inventory.items].sort((a, b) => b.count - a.count)[0]?.name,
+      },
+      inventory: {
+        help: 'The inventory, whole: a subtree of the state itself',
+        output: z.unknown(),
+        run: (s) => {
+          more.seen?.push(s);
+          return s.inventory;
+        },
       },
     },
   });
@@ -302,6 +312,38 @@ describe('statePlugin', () => {
         .find((x) => x.node === 'quest-state')
         ?.lines.map((l) => l.text)
     ).toEqual(['5 events applied']);
+    await run.core.stop();
+  });
+
+  it('runs a query on the live state, never a copy, and copies its answer (D227)', async () => {
+    const seen: QuestState[] = [];
+    const run = await boot({ plugins: [questParser(), questState({ seen })] });
+    await run.emit('quest.inventory', { items: [{ name: 'rope', count: 2 }], gold: 40 });
+    const first = run.read('inventory') as QuestState['inventory'];
+    run.read('inventory');
+    // Two calls, one state: handed the same object, not a copy made for each.
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe(seen[0]);
+    // The answer is a copy: a caller that changes it changes nothing kept.
+    expect(first).not.toBe(seen[0]?.inventory);
+    first.gold = 0;
+    first.items.push({ name: 'stolen', count: 9 });
+    expect(run.read('get', { path: 'inventory' })).toEqual({
+      items: [{ name: 'rope', count: 2 }],
+      gold: 40,
+    });
+    // Never a stale state: an event applied, the next query sees it at once.
+    await run.emit('quest.gain', { name: 'lamp' });
+    expect(run.read('inventory')).toEqual({
+      items: [
+        { name: 'rope', count: 2 },
+        { name: 'lamp', count: 1 },
+      ],
+      gold: 40,
+    });
+    expect(seen[2]).not.toBe(seen[0]);
+    // A plain answer as it is.
+    expect(run.read('count', { name: 'lamp' })).toBe(1);
     await run.core.stop();
   });
 

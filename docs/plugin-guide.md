@@ -92,6 +92,53 @@ again ([D210](bot-os.md), §4.13).
 **2.4 Tell the shell when your reads change without a write or an event: `ctx.changed()`.** A view
 asks them again within about half a second ([D173](bot-os.md), §4).
 
+**2.5 A reader asks once, not once per item; and keeps an answer derived from another node's state
+until that state changes, not recomputing it on every tick or read.** A call of another node's
+interface (`ctx.use`) runs on your turn of the one main thread, so a loop of per-item queries, made
+again on a timer, by several nodes, multiplies into the thread held for seconds: on a live instance
+a per-recipe query called for every recipe, per player, from five nodes every minute held it about
+1.7 s five times a minute, and pages timed out ([D227](bot-os.md)). Ask for the set in one call, and
+recompute what you derive from it when its node says it changed (a state plugin's `<id>.changed`,
+its `updatedAt`), not when your timer fires. The shell counts each node's calls of its interface by
+others in its cost, the **Called** column of the editor's Costs, each caller on hover
+([D228](bot-os.md), §4.11).
+
+```ts
+// Don't: one query per item, again at every tick.
+onTimer() {
+  const state = ctx.use<Quest>('state').state;
+  for (const player of players)
+    for (const name of recipeNames)
+      if (state.recipe({ name, player })?.lacks.length === 0) ready.add(`${player}:${name}`);
+}
+
+// Do: one query for the set, kept until the state says it changed.
+let ready: Set<string> | undefined;
+ctx.bus.subscribe('quest-state.changed', (e) => {
+  if ((e['sections'] as string[]).includes('recipes')) ready = undefined;
+});
+const readyNow = (): Set<string> =>
+  (ready ??= new Set(
+    players.flatMap((player) =>
+      ctx
+        .use<Quest>('state')
+        .state.recipes({ player })
+        .flatMap((r) => (r.lacks.length === 0 ? [`${player}:${r.name}`] : []))
+    )
+  ));
+```
+
+**2.6 A state query is called synchronously, on its caller's turn of the main thread: keep it cheap,
+and offer one that answers for a set when callers need a set.** If callers need every recipe of a
+player, a `recipes({ player })` that walks them once beats a `recipe({ name, player })` they call
+for each; offer both when both are asked ([D227](bot-os.md), §5).
+
+**2.7 A query is handed the live state, never a copy: it must not change it; the shell copies its
+answer.** The state and its queries are your module's own code, so the shell does not guard the
+state from them with a copy of the whole state per call (about 10 ms a copy of an 800 KB state);
+what crosses to another node is the answer, and the shell copies that, so that a caller that changes
+what it got changes nothing kept ([D227](bot-os.md), §5).
+
 ## 3. What survives a restart
 
 **3.1 Write what must survive to your store as it changes.** That survives a crash too; the store's

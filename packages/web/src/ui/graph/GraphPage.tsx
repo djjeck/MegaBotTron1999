@@ -2141,6 +2141,7 @@ export function GraphPage({
             plugins={status.data?.plugins ?? []}
             select={selectNode}
             {...(status.data?.boot?.times === undefined ? {} : { boot: status.data.boot.times })}
+            {...(status.data?.eventLoop === undefined ? {} : { eventLoop: status.data.eventLoop })}
           />
         </aside>
       </div>

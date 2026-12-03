@@ -14,11 +14,17 @@
  * (`logReads`) beside them, muted. Its last start (`start`, D226), each phase the core ran of it,
  * in a **Start** column, and its calls to its store (`storeIo`, D226), documents and files, in a
  * **Store I/O** one, each kind on hover; and above the table, how the instance started (`boot.times`
- * of `GET /status`): its whole and its phases.
+ * of `GET /status`): its whole and its phases. The calls other nodes made of its interface
+ * (`called`, D228), a state's queries and actions, in a **Called** column, each caller on hover;
+ * its own timers' callbacks (`timers`), part of its handlers' time, on the Cost cell's hover; and
+ * above the table, the event loop's delay over the last minute (`eventLoop`).
  */
 import { useState } from 'react';
 import type {
   BootTimes,
+  CalledCost,
+  DispatchCost,
+  LoopDelayView,
   NodeCost,
   PluginControl,
   Spend,
@@ -59,6 +65,13 @@ export interface CostRow {
   ioMs: number;
   ioMaxMs: number;
   io?: StoreIoCost;
+  /** The calls other nodes made of its interface (D228): how many, their time, the longest; by whom. */
+  calledCalls: number;
+  calledMs: number;
+  calledMaxMs: number;
+  called?: CalledCost;
+  /** Its own timers' callbacks (D228), part of its handlers' time. */
+  timers?: DispatchCost;
   /** A model connector's money over the last 24 hours (D117). */
   spend?: Spend;
 }
@@ -93,6 +106,11 @@ export function costRows(plugins: readonly PluginControl[]): CostRow[] {
       startMs: c.start?.ms ?? 0,
       ...(c.start === undefined ? {} : { start: c.start }),
       ...ioOf(c.storeIo),
+      calledCalls: c.called?.calls ?? 0,
+      calledMs: c.called?.ms ?? 0,
+      calledMaxMs: c.called?.maxMs ?? 0,
+      ...(c.called === undefined ? {} : { called: c.called }),
+      ...(c.timers === undefined ? {} : { timers: c.timers }),
       ...(own?.spend === undefined ? {} : { spend: own.spend }),
     };
   });
@@ -155,7 +173,9 @@ export function CostLine({ cost }: { cost: Ranked }) {
         {row.reads === 0 ? '' : ` · ${readsText(row)}`}
         {scansText(row) === '' ? '' : ` · ${scansText(row)}`}
         {row.start === undefined ? '' : ` · started in ${startText(row.start)}`}
-        {row.ioCalls === 0 ? '' : ` · its store: ${ioText(row)}`}; since the start
+        {row.ioCalls === 0 ? '' : ` · its store: ${ioText(row)}`}
+        {row.calledCalls === 0 ? '' : ` · called by others: ${calledText(row)}`}
+        {row.timers === undefined ? '' : ` · ${timersText(row.timers)}`}; since the start
       </span>
       {row.spend === undefined ? null : (
         <>
@@ -235,6 +255,37 @@ export function ioDetail(io: StoreIoCost): string {
     .join('\n');
 }
 
+/** The calls of a node's interface by others in words (D228): `3400 calls, 820 ms, at most 9.0 ms`. */
+export function calledText(r: Pick<CostRow, 'calledCalls' | 'calledMs' | 'calledMaxMs'>): string {
+  return `${r.calledCalls} call${r.calledCalls === 1 ? '' : 's'}, ${ms(r.calledMs)}, at most ${ms(r.calledMaxMs)}`;
+}
+
+/** Each caller of a node's interface, a line each, most time first (D228): `shop: 900 calls, 400 ms, at most 6.0 ms`. */
+export function calledDetail(c: CalledCost): string {
+  return Object.entries(c.by)
+    .sort(([, a], [, b]) => b.ms - a.ms)
+    .map(
+      ([caller, x]) =>
+        `${caller}: ${x.calls} call${x.calls === 1 ? '' : 's'}, ${ms(x.ms)}, at most ${ms(x.maxMs)}`
+    )
+    .join('\n');
+}
+
+/** A node's own timers in words (D228): `its timers: 60 calls, 12.0 ms, at most 1.0 ms`. */
+export function timersText(t: DispatchCost): string {
+  return `its timers: ${t.calls} call${t.calls === 1 ? '' : 's'}, ${ms(t.ms)}, at most ${ms(t.maxMs)}`;
+}
+
+/**
+ * The event loop's delay in words (D228): `Event loop, the last minute: half the time 0.20 ms
+ * late or less, 99% 12.0 ms, the longest 1.70 s.`; empty without one.
+ */
+export function loopText(l: LoopDelayView | undefined): string {
+  if (l === undefined) return '';
+  const span = l.windowMs >= 59_000 ? 'the last minute' : `the last ${ms(l.windowMs)}`;
+  return `Event loop, ${span}: half the time ${ms(l.p50)} late or less, 99% ${ms(l.p99)}, the longest ${ms(l.max)}.`;
+}
+
 /**
  * How the instance started in words (D226): `Started in 21.6 s, 0.60 s after the process began:
  * packages 0.40 s, modules 1.20 s, graph 0.10 s, nodes 19.8 s, ready 0.30 s.`; empty before it has.
@@ -259,7 +310,18 @@ export function spent(s: Spend): string {
   return `${usd}, ${calls}${s.unpriced === 0 ? '' : ` (${s.unpriced} of no price, cost unknown)`}`;
 }
 
-type Key = Exclude<keyof CostRow, 'state' | 'start' | 'io' | 'ioCalls' | 'ioMaxMs'>;
+type Key = Exclude<
+  keyof CostRow,
+  | 'state'
+  | 'start'
+  | 'io'
+  | 'ioCalls'
+  | 'ioMaxMs'
+  | 'called'
+  | 'calledCalls'
+  | 'calledMaxMs'
+  | 'timers'
+>;
 const COLUMNS: { key: Key; title: string; help: string }[] = [
   { key: 'id', title: 'Node', help: 'The node, and its plugin' },
   { key: 'runs', title: 'Runs', help: 'In a worker thread of its own (a script), or in process' },
@@ -288,6 +350,11 @@ const COLUMNS: { key: Key; title: string; help: string }[] = [
     title: 'Store I/O',
     help: 'Its calls to its store, documents and files: how many, their time (the main thread’s), the longest; each kind on hover',
   },
+  {
+    key: 'calledMs',
+    title: 'Called',
+    help: 'The calls other nodes made of its interface (a state’s queries, its actions): how many, their time (the main thread’s, on the caller’s turn, part of the caller’s cost already), the longest; each caller on hover. Many calls here: a caller that asks once per item, or recomputes on every tick',
+  },
   { key: 'calls', title: 'Calls', help: 'Its handlers’ calls' },
   { key: 'avgMs', title: 'Avg', help: 'A call’s time, on average' },
   { key: 'maxMs', title: 'Max', help: 'The longest call' },
@@ -310,6 +377,8 @@ export function CostTable(props: {
   select: (id: string) => void;
   /** How the instance started (D226), from `GET /status`. */
   boot?: BootTimes;
+  /** The event loop's delay over a recent window (D228), from `GET /status`. */
+  eventLoop?: LoopDelayView;
 }) {
   const [sort, setSort] = useState<{ key: Key; down: boolean }>({ key: 'costMs', down: true });
   const ranked = ranking(props.plugins);
@@ -334,6 +403,9 @@ export function CostTable(props: {
         should be a fold. The top three are marked.
       </p>
       {bootText(props.boot) === '' ? null : <p className="small">{bootText(props.boot)}</p>}
+      {loopText(props.eventLoop) === '' ? null : (
+        <p className="small">{loopText(props.eventLoop)}</p>
+      )}
       <div className="table-scroll">
         <table aria-label="nodes by cost">
           <thead>
@@ -390,7 +462,7 @@ export function CostTable(props: {
                     )}
                   </td>
                   <td>{r.runs}</td>
-                  <td>
+                  <td title={r.timers === undefined ? undefined : timersText(r.timers)}>
                     <span className="cost-bar" aria-hidden="true">
                       <span style={{ width: `${Math.round(share * 100)}%` }} />
                     </span>{' '}
@@ -406,6 +478,9 @@ export function CostTable(props: {
                   </td>
                   <td title={r.io === undefined ? undefined : ioDetail(r.io)}>
                     {r.ioCalls === 0 ? '' : ioText(r)}
+                  </td>
+                  <td title={r.called === undefined ? undefined : calledDetail(r.called)}>
+                    {r.calledCalls === 0 ? '' : calledText(r)}
                   </td>
                   <td>{r.calls}</td>
                   <td>{ms(r.avgMs)}</td>

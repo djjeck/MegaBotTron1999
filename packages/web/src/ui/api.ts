@@ -9,10 +9,13 @@ import type {
   BootControl,
   BootTimes,
   BotCommand,
+  CallCost,
+  CalledCost,
   CoalescedView,
   ConfigChatView,
   Detail,
   DiffLine,
+  DispatchCost,
   DriftCounts,
   EventTypeView,
   FileStoreView,
@@ -34,6 +37,7 @@ import type {
   LogEntry,
   LoginAction,
   LoginState,
+  LoopDelayView,
   MemberView,
   ModuleCandidate,
   ModulesReport,
@@ -84,10 +88,13 @@ export type {
   BootControl,
   BootTimes,
   BotCommand,
+  CallCost,
+  CalledCost,
   CoalescedView,
   ConfigChatView,
   Detail,
   DiffLine,
+  DispatchCost,
   DriftCounts,
   EventTypeView,
   FileStoreView,
@@ -109,6 +116,7 @@ export type {
   LogEntry,
   LoginAction,
   LoginState,
+  LoopDelayView,
   MemberView,
   ModuleCandidate,
   ModulesReport,
@@ -185,6 +193,8 @@ export interface Status {
   plugins: PluginControl[];
   graph?: { refused: GraphProblem[] };
   boot?: BootControl;
+  /** The event loop's delay over a recent window (D228). */
+  eventLoop?: LoopDelayView;
 }
 
 /** The saved graph, as `GET /graph/file` gives it (docs/bot-os-api.md §2.3). */

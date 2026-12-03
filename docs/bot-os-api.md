@@ -144,9 +144,14 @@ other is running. An action is called with its input and, as its second argument
 (`ActionCall`, bot-os.md D117), which the core adds and the caller neither passes nor forges:
 `{ node }`, the node whose interface input the call came through, or `{}` for the owner's controls
 (the panel's actions, `POST /plugins/<id>/actions/<name>`); a model connector logs each call by it.
-A read may declare an `input`, a zod object whose fields are its arguments (bot-os.md D72): its
-function is called with it (`state.get({ path: 'inventory.items' })`), the owner's controls parse it
-against the schema, and the control API takes it from the query
+A call through `ctx.use` runs synchronously on the caller's turn of the main thread; the core counts
+it, its synchronous part, in the answering node's cost by caller (`called`, bot-os.md D228, §4.11),
+and nothing is copied on the way: a state plugin copies its own answers (§5, D227). A caller asks
+once, not once per item, and keeps what it derives until the other's state changes
+([plugin-guide.md](plugin-guide.md#2-reads-actions-and-the-main-thread), rules 2.5 to 2.7). A read
+may declare an `input`, a zod object whose fields are its arguments (bot-os.md D72): its function is
+called with it (`state.get({ path: 'inventory.items' })`), the owner's controls parse it against the
+schema, and the control API takes it from the query
 (`GET /plugins/<id>/state/get?path=inventory.items`); a read without one is called with none. A
 member a plugin no longer offers may be named in `interface.removed`, with what replaces it
 (bot-os.md D210: `{ 'actions.ask': 'submit a job (actions.submit) and wait for its end …' }`): the
@@ -2621,14 +2626,21 @@ control API, the web UI and later the agents, whose grants will be subsets of it
   connector's sealed one through it), by kind once it made one: `read`, `write`, `remove`, `names`,
   `files.read`, `files.write`, `files.delete`, `files.list`, `files.info` and `files.limit`, each
   `{ calls, ms, maxMs }` (each call synchronous, its time the main thread's), with the `bytes` of
-  the files read or written and the `items` the lists returned. Each node's panel in the editor says
-  its own, and the editor's **Costs** side sheet (`#/resources` opens it, bot-os.md D111) lists the
-  nodes by cost, a worker's CPU or else its handlers' time, plus its reads' time, most first,
-  sortable by any column (its reads one, a model's spend another, its **Log scans**, the whole-log
-  reads with the windowed ones after them, another; its **Start**, each phase on hover; its **Store
-  I/O**, each kind on hover), the top three marked with their share, and above them how the instance
-  started (`boot.times`). The timing costs about 0.16 µs a handler call, and about 0.1 µs a store
-  call (bot-os.md D226).
+  the files read or written and the `items` the lists returned; and `called` (bot-os.md D228), the
+  calls other nodes made of its interface through `ctx.use` (a state's queries, its reads and
+  actions), once one did: `{ calls, ms, maxMs, by }`, their synchronous time (an action's awaited
+  part not), on the caller's turn of the main thread and so part of the caller's cost already, and
+  `by`, the same by caller's node id; and `timers` (bot-os.md D228), its own timers' callbacks
+  (`ctx.clock.setTimeout`), once one fired: `{ calls, ms, maxMs }`, counted in `dispatch` too, as a
+  handler's. Each node's panel in the editor says its own, and the editor's **Costs** side sheet
+  (`#/resources` opens it, bot-os.md D111) lists the nodes by cost, a worker's CPU or else its
+  handlers' time, plus its reads' time, most first, sortable by any column (its reads one, a model's
+  spend another, its **Log scans**, the whole-log reads with the windowed ones after them, another;
+  its **Start**, each phase on hover; its **Store I/O**, each kind on hover; its **Called**, each
+  caller on hover), the top three marked with their share, and above them how the instance started
+  (`boot.times`) and the event loop's delay over the last minute (`eventLoop`). The timing costs
+  about 0.16 µs a handler call, about 0.1 µs a store call (bot-os.md D226) and about 0.08 µs a call
+  of another node's interface (D228).
 - **The owner's changes:** a declared read (`read`) and a declared action (`act`), whose input is
   checked against the action's schema (an error names the field) and which the plugin refuses by
   throwing, with why; a node's stop cleared (`clearStop`), for the next start. No control raises a
@@ -2666,9 +2678,13 @@ its config (`ChatSurface.home`, a `telegram-bot`'s `home`, bot-os.md D105), else
 (`controlHandler`) that the entry point serves twice: on the container's loopback (`CONTROL_PORT`,
 8081), and under `/api/` on the web UI's listener, only behind its login. `GET /status` (with
 `boot`, `{ phase, failures, times? }`: where the start is, what failed to load, D143, and how long
-each phase took, D226); `GET /instance` (off or on, the release it runs as `version` and the commit
-its image was built from as `commit`, absent when unknown, the process's uptime, Node's version and
-memory, the plugins and the accounts counted by state); `GET /accounts`;
+each phase took, D226; and `eventLoop`, `{ p50, p99, max, mean, windowMs }`, the event loop's delay
+in milliseconds over the last whole minute, or the first so far, from Node's `monitorEventLoopDelay`
+sampling every 20 ms: how late the main thread came back to its timers, what every handler, read and
+page request waited, bot-os.md D228; absent where the entry point does not watch it);
+`GET /instance` (off or on, the release it runs as `version` and the commit its image was built from
+as `commit`, absent when unknown, the process's uptime, Node's version and memory, the plugins and
+the accounts counted by state); `GET /accounts`;
 `GET /accounts/<id>/surfaces?search=&limit=50&peers=1` (a connector's surfaces, §4.5:
 `{ running, listed, surfaces, peers? }`, `running` false until it runs, `listed` false for a
 connector that cannot list its chats, 409 with why when it cannot tell now, such as not connected,
@@ -4336,9 +4352,16 @@ its bytes is for later.
     applied all the same), then published, in order, with its event's time, once the state is kept
     and its `<id>.changed` announced. They are kept nowhere: a crash between the write and them
     loses them, and a restart never publishes them again.
-  - **Its interface:** `state.get({ path? })` (the state, or the value at a dotted path: a copy),
-    `state.freshness({ section? })` and the spec's queries (each given a copy of the state), each
-    with its `help` and schemas, which the panel lists (bot-os.md D71).
+  - **Its interface:** `state.get({ path? })` (the state, or the value at a dotted path: a copy of
+    it), `state.freshness({ section? })` and the spec's queries, each with its `help` and schemas,
+    which the panel lists (bot-os.md D71). **A query runs on the live state, never a copy of it**
+    (bot-os.md D227): it must not change it; **its answer is copied** (an object or a list, a plain
+    value as it is), so that a caller that changes what it got changes nothing kept. A query runs
+    synchronously, on its caller's turn of the main thread: keep it cheap, and offer one that
+    answers for a set (all of a player's recipes) when callers need a set, rather than one they call
+    per item; a caller asks once, and keeps an answer until the state changes (`<id>.changed`), not
+    recomputing it on every tick
+    ([plugin-guide.md](plugin-guide.md#2-reads-actions-and-the-main-thread), rules 2.5 to 2.7).
   - **Its node's config:** `pin`, dotted paths of the state (each checked against the schema) drawn
     first in its panel; the first two make the line on its card (`2 Items · Gold: 40`: a list or a
     map counted, a value shown, each by its schema's description).

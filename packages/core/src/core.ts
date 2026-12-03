@@ -97,6 +97,7 @@ import {
   LineCollapser,
   withoutLevel,
 } from './log-levels.ts';
+import { type LoopDelayView } from './loop-delay.ts';
 import { type Manifest, parseManifest } from './manifest.ts';
 import { type Media } from './media.ts';
 import { type ModuleWidgetFile } from './module-widget.ts';
@@ -225,6 +226,11 @@ export interface CoreOptions {
    * `debug` follows every node closely. Records at `info` and above are kept whatever it is.
    */
   logLevel?: Level;
+  /**
+   * The instance's event-loop delay over a recent window (D228), for `GET /status`: the entry
+   * point's `LoopDelay`; none in tests.
+   */
+  loopDelay?: () => LoopDelayView | undefined;
   /**
    * How long the process log counts a node's repeated line before it prints its count (D204):
    * 10 minutes by default; 0 prints every line as it comes (the dev kit's, for its tests).
@@ -614,6 +620,7 @@ export class Core {
         this.o.record?.({ type: 'core.login', t: this.o.clock.now(), ...fields }),
       held: () => this.held(),
       boot: () => this.boot(),
+      eventLoop: () => this.o.loopDelay?.(),
       files: (id) => {
         const instance = this.entries.get(id)?.node.instance;
         return instance === undefined ? undefined : this.stores.internal(instance).files;
@@ -858,6 +865,8 @@ export class Core {
     const logReads = this.costs.logReads(id, false);
     const start = this.costs.start(id);
     const storeIo = this.costs.storeIo(id);
+    const called = this.costs.calledOf(id);
+    const timers = this.costs.timers(id);
     return {
       dispatch: this.costs.of(id),
       ...(reads === undefined ? {} : { reads }),
@@ -865,6 +874,8 @@ export class Core {
       ...(logReads === undefined ? {} : { logReads }),
       ...(start === undefined ? {} : { start }),
       ...(storeIo === undefined ? {} : { storeIo }),
+      ...(called === undefined ? {} : { called }),
+      ...(timers === undefined ? {} : { timers }),
       ...(own === undefined ? {} : { own }),
     };
   }
@@ -2460,7 +2471,12 @@ export class Core {
     return {
       id,
       log,
-      clock: this.o.clock,
+      // Its timers' callbacks counted in its cost (D228), as its handlers are.
+      clock: {
+        now: () => this.o.clock.now(),
+        setTimeout: (fn, ms) => this.o.clock.setTimeout(() => this.costs.timer(id, fn), ms),
+        clearTimeout: (handle) => this.o.clock.clearTimeout(handle),
+      },
       people: this.people,
       // Its calls counted in its cost (D226).
       store: this.costs.timedStore(id, this.stores.open(node.instance)),
@@ -2807,7 +2823,8 @@ export class Core {
       e.instance?.interface ?? {},
       input.members,
       entry.id,
-      optionalMembers(input)
+      optionalMembers(input),
+      this.costs
     );
   }
 
@@ -3055,13 +3072,15 @@ function sourcesOf(node: ResolvedNode): Map<string, Set<string>> {
  * The members of a plugin's interface that another, `caller`, uses, and only those: each action
  * told who calls it (`ActionCall`, D117), whatever the caller passes beyond its input. A member its
  * contract marks optional (D214) and the plugin does not offer is left out: absent, `undefined`.
+ * Each call is timed as one of `id`'s, by `caller` (D228): its synchronous part.
  */
 function interfaceOf(
   id: string,
   offered: PluginInterface,
   members: readonly string[],
   caller: string,
-  optional: readonly string[] = []
+  optional: readonly string[],
+  costs: Costs
 ): PluginInterface {
   const out: { state: Record<string, () => unknown>; actions: Record<string, unknown> } = {
     state: {},
@@ -3077,8 +3096,12 @@ function interfaceOf(
     }
     out[part][name] =
       part === 'actions'
-        ? (input: unknown) => (fn as (input: unknown, call: ActionCall) => unknown)(input, call)
-        : fn;
+        ? (input: unknown) =>
+            costs.called(id, caller, () =>
+              (fn as (input: unknown, call: ActionCall) => unknown)(input, call)
+            )
+        : (...args: unknown[]) =>
+            costs.called(id, caller, () => (fn as (...a: unknown[]) => unknown)(...args));
   }
   return out as PluginInterface;
 }
