@@ -81,6 +81,40 @@ export interface InboundMedia {
 }
 
 /**
+ * Where a forwarded message came from (bot-os.md D230), as the network says: Telegram's
+ * `forward_origin` (the Bot API's `MessageOrigin`), MTProto's forward header. Its origin is the
+ * original message's, kept through every re-forward: it proves who first said it and when, not
+ * who received it first nor who forwarded it on.
+ */
+export interface InboundForward {
+  /**
+   * Who said it: a user (`user`), a user who hides their account in forwards (`hidden_user`, by
+   * name alone), a group on its own behalf (`chat`, an anonymous admin), a channel (`channel`).
+   */
+  kind: 'user' | 'hidden_user' | 'chat' | 'channel';
+  /** When the original was sent, in milliseconds. */
+  time: number;
+  /**
+   * The original sender's id, in the Bot API's decimal form as `Inbound.senderId` (D167): a user's
+   * or a bot's, a group's or a channel's (`-100…`). None for a `hidden_user`.
+   */
+  senderId?: string;
+  /** The original sender's username, without `@`, where it has one and the network gives it. */
+  senderUsername?: string;
+  /**
+   * The original sender's display name: a user's first and last names, a `hidden_user`'s name as
+   * Telegram shows it, a group's or a channel's title; where the network gives it.
+   */
+  senderName?: string;
+  /** Whether the original sender is a bot, where the network says (a `user`'s). */
+  senderBot?: boolean;
+  /** The original's id in its channel (a `channel`'s), where the network gives it. */
+  messageId?: string;
+  /** The signature of the post's author, in a channel or a group's anonymous admin's. */
+  signature?: string;
+}
+
+/**
  * How old a message delivered by a connector's catch-up may be and still count as news, in
  * seconds (bot-os.md D83): from its own time to its delivery. Older, it is played back (history);
  * a quick restart so costs nothing.
@@ -218,6 +252,12 @@ export interface Inbound {
    * `''` without one.
    */
   media?: InboundMedia;
+  /**
+   * Where it was forwarded from, if it is a forward (D230): the original's sender and time, as the
+   * network says. Absent for a message typed (or copied) here, and where the connector cannot tell.
+   * The sender fields above are still who forwarded it.
+   */
+  forward?: InboundForward;
   /**
    * An edit of the message `id` (bot-os.md D144): when it was edited, in milliseconds; `text` is
    * its text now, `time` still when it was sent. Only `onEdit` hears it, never `onMessage`.

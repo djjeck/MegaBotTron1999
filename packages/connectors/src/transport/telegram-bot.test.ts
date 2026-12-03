@@ -7,6 +7,7 @@ import {
   adminIn,
   createBot,
   downloadFile,
+  forwardOf,
   mediaOf,
   MEMBER_UNREACHABLE,
   PHOTO_UNKNOWN,
@@ -381,6 +382,37 @@ describe('TelegramBotConnector', () => {
     expect(heard.map((m) => [m.text, m.media])).toEqual([
       ['', { kind: 'sticker', emoji: '😂' }],
       ['look', { kind: 'photo' }],
+    ]);
+  });
+
+  it('says where a forward came from, and nothing for a message typed here (D230)', async () => {
+    const { c, stub } = connector();
+    const heard: Inbound[] = [];
+    c.onMessage((m) => heard.push(m));
+    const forwarded = (text: string, origin?: Record<string, unknown>) => {
+      const u = stub.command(5, 5, text) as unknown as { message: Record<string, unknown> };
+      if (origin !== undefined) u.message['forward_origin'] = origin;
+      return u as unknown as ReturnType<typeof stub.command>;
+    };
+    const quest = { id: 42, is_bot: true, first_name: 'Quest', username: 'QuestBot' };
+    await stub.bot.handleUpdate(
+      forwarded('You found the key', { type: 'user', date: 7, sender_user: quest })
+    );
+    await stub.bot.handleUpdate(forwarded('You found the key'));
+    expect(heard.map((m) => [m.text, m.senderId, m.forward])).toEqual([
+      [
+        'You found the key',
+        '5',
+        {
+          kind: 'user',
+          time: 7000,
+          senderId: '42',
+          senderUsername: 'QuestBot',
+          senderName: 'Quest',
+          senderBot: true,
+        },
+      ],
+      ['You found the key', '5', undefined],
     ]);
   });
 
@@ -1094,6 +1126,61 @@ describe('adminIn', () => {
     expect(stub.calls.at(-1)).toMatchObject({
       method: 'getChatMember',
       payload: { chat_id: -100, user_id: 1 },
+    });
+  });
+});
+
+describe('forwardOf (D230)', () => {
+  const of = (origin?: Record<string, unknown>) =>
+    forwardOf((origin === undefined ? {} : { forward_origin: origin }) as never);
+
+  it('reads each kind of origin, its time in ms', () => {
+    expect(of()).toBeUndefined();
+    expect(
+      of({ type: 'user', date: 1, sender_user: { id: 7, is_bot: false, first_name: 'alice' } })
+    ).toEqual({ kind: 'user', time: 1000, senderId: '7', senderName: 'alice', senderBot: false });
+    expect(of({ type: 'hidden_user', date: 2, sender_user_name: 'Bob B.' })).toEqual({
+      kind: 'hidden_user',
+      time: 2000,
+      senderName: 'Bob B.',
+    });
+    expect(of({ type: 'hidden_user', date: 2, sender_user_name: ' ' })).toEqual({
+      kind: 'hidden_user',
+      time: 2000,
+    });
+    expect(
+      of({
+        type: 'chat',
+        date: 3,
+        sender_chat: { id: -1009, type: 'supergroup', title: 'Lobby', username: 'lobby' },
+        author_signature: 'admin',
+      })
+    ).toEqual({
+      kind: 'chat',
+      time: 3000,
+      senderId: '-1009',
+      senderUsername: 'lobby',
+      senderName: 'Lobby',
+      signature: 'admin',
+    });
+    expect(of({ type: 'chat', date: 3, sender_chat: { id: -8, type: 'group' } })).toEqual({
+      kind: 'chat',
+      time: 3000,
+      senderId: '-8',
+    });
+    expect(
+      of({
+        type: 'channel',
+        date: 4,
+        chat: { id: -1005, type: 'channel', title: 'News' },
+        message_id: 12,
+      })
+    ).toEqual({
+      kind: 'channel',
+      time: 4000,
+      senderId: '-1005',
+      senderName: 'News',
+      messageId: '12',
     });
   });
 });

@@ -41,6 +41,7 @@ import {
   type ConnectorSendOptions,
   FloodWait,
   type InboundDocument,
+  type InboundForward,
   type InboundMedia,
   LIVE_GRACE_S,
   type Media,
@@ -207,6 +208,48 @@ export function mediaOf(m: Message): InboundMedia | undefined {
   if (m.paid_media !== undefined || m.invoice !== undefined || m.giveaway !== undefined)
     return { kind: 'other' };
   return undefined;
+}
+
+/**
+ * Where a forwarded message came from (D230), from the Bot API's `forward_origin`: none for a
+ * message that is not a forward.
+ */
+export function forwardOf(m: Pick<Message, 'forward_origin'>): InboundForward | undefined {
+  const o = m.forward_origin;
+  if (o === undefined) return undefined;
+  const time = o.date * 1000;
+  switch (o.type) {
+    case 'user':
+      return {
+        kind: 'user',
+        time,
+        senderId: String(o.sender_user.id),
+        ...opt('senderUsername', o.sender_user.username),
+        ...opt('senderName', joined(o.sender_user.first_name, o.sender_user.last_name)),
+        senderBot: o.sender_user.is_bot,
+      };
+    case 'hidden_user':
+      return { kind: 'hidden_user', time, ...opt('senderName', joined(o.sender_user_name)) };
+    case 'chat':
+      return {
+        kind: 'chat',
+        time,
+        senderId: String(o.sender_chat.id),
+        ...opt('senderUsername', o.sender_chat.username),
+        ...opt('senderName', joined(o.sender_chat.title)),
+        ...opt('signature', o.author_signature),
+      };
+    case 'channel':
+      return {
+        kind: 'channel',
+        time,
+        senderId: String(o.chat.id),
+        ...opt('senderUsername', o.chat.username),
+        ...opt('senderName', joined(o.chat.title)),
+        messageId: String(o.message_id),
+        ...opt('signature', o.author_signature),
+      };
+  }
 }
 
 /** The store's document of the chats the bot has seen, by id. */
@@ -461,6 +504,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
       const document =
         heard && m.document !== undefined ? await this.document(m.document) : undefined;
       const media = heard ? mediaOf(m) : undefined;
+      const forward = heard ? forwardOf(m) : undefined;
       // A file or other media without a caption has no text: its text is then '' (D161).
       const text =
         m.text ?? m.caption ?? (document === undefined && media === undefined ? undefined : '');
@@ -487,6 +531,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
             ...(missed ? { missed } : {}),
             ...(document === undefined ? {} : { document }),
             ...(media === undefined ? {} : { media }),
+            ...(forward === undefined ? {} : { forward }),
           });
         } catch (e) {
           this.o.log(`a listener failed on message ${m.message_id}: ${String(e)}`);

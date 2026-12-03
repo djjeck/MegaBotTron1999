@@ -1711,6 +1711,7 @@ interface Inbound {
   own?: boolean; // sent by the account itself, from any of its devices
   document?: InboundDocument; // the file it carries; `text` is then its caption ('' without one)
   media?: InboundMedia; // what it carries besides text (D161); `text` is then its caption ('' without one)
+  forward?: InboundForward; // a forward's origin (bot-os.md D230); absent when typed here or unknown
   edited?: number; // an edit of message `id` (bot-os.md D144): when, ms; `text` its text now
   buttons?: readonly (readonly string[])[]; // its inline buttons' labels, by row; [] none; absent unknown (D145)
 }
@@ -1745,6 +1746,19 @@ interface InboundMedia {
   emoji?: string; // a sticker's, a die's
   title?: string; // a poll's question, an audio's performer and title, a venue's, a game's, a contact's name
   options?: readonly string[]; // a poll's answers
+}
+
+interface InboundForward {
+  // where a forward came from (bot-os.md D230): the original's, kept through every re-forward;
+  // the Inbound's own sender fields are still who forwarded it
+  kind: 'user' | 'hidden_user' | 'chat' | 'channel'; // a user, one hiding their account, a group as itself, a channel
+  time: number; // when the original was sent, ms
+  senderId?: string; // the original sender's id, decimal as Inbound.senderId (a chat's -100…); none for hidden_user
+  senderUsername?: string; // without @, where it has one and the network gives it
+  senderName?: string; // a user's first and last names, a hidden_user's name, a chat's title
+  senderBot?: boolean; // a user's, where the network says
+  messageId?: string; // a channel post's id in its channel
+  signature?: string; // a channel post's or a group's anonymous admin's author signature
 }
 
 interface Surface {

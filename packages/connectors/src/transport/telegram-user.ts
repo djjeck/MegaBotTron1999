@@ -50,6 +50,7 @@ import {
   FloodWait,
   type Inbound,
   type InboundDocument,
+  type InboundForward,
   type InboundMedia,
   LIVE_GRACE_S,
   type Media,
@@ -112,6 +113,11 @@ export interface RawMessage {
    * `PhotoCachedSize`…; read defensively, and only by `photo` (D151).
    */
   media?: unknown;
+  /**
+   * Its forward header, if it is a forward (GramJS's `MessageFwdHeader`: `fromId`, a peer, or
+   * `fromName` alone; `date`; a channel post's `channelPost` and `postAuthor`), read defensively.
+   */
+  fwdFrom?: unknown;
   getSender(): Promise<unknown>;
   getChat(): Promise<unknown>;
 }
@@ -241,6 +247,43 @@ function senderOf(entity: unknown): { senderName?: string; senderBot?: boolean }
   const name =
     text('title') || [text('firstName'), text('lastName')].filter((n) => n !== '').join(' ');
   return { ...(name === '' ? {} : { senderName: name }), senderBot: field(entity, 'bot') === true };
+}
+
+/**
+ * Where a forwarded message came from (D230), from MTProto's forward header: its kind, its time
+ * and the original sender's id, a channel post's id and signature, a hidden user's name. The
+ * header names a peer by its id alone, so no username, name or bot flag for the others. None for
+ * a message that is not a forward.
+ */
+export function forwardOf(m: Pick<RawMessage, 'fwdFrom'>): InboundForward | undefined {
+  const h = m.fwdFrom;
+  if (typeof h !== 'object' || h === null) return undefined;
+  const { fromId, fromName, date, channelPost, postAuthor } = h as Record<string, unknown>;
+  if (typeof date !== 'number') return undefined;
+  const time = date * 1000;
+  const signature =
+    typeof postAuthor === 'string' && postAuthor !== '' ? { signature: postAuthor } : {};
+  const peer =
+    typeof fromId === 'object' && fromId !== null ? (fromId as Record<string, unknown>) : {};
+  const id = (v: unknown): string | undefined =>
+    v !== undefined && v !== null && /^\d+$/u.test(String(v)) ? String(v) : undefined;
+  const user = id(peer.userId);
+  if (user !== undefined) return { kind: 'user', time, senderId: user };
+  const channel = id(peer.channelId);
+  const chat = id(peer.chatId);
+  const group =
+    channel === undefined ? (chat === undefined ? undefined : `-${chat}`) : `-100${channel}`;
+  if (group !== undefined)
+    return {
+      kind: typeof channelPost === 'number' ? 'channel' : 'chat',
+      time,
+      senderId: group,
+      ...(typeof channelPost === 'number' ? { messageId: String(channelPost) } : {}),
+      ...signature,
+    };
+  if (typeof fromName === 'string' && fromName !== '')
+    return { kind: 'hidden_user', time, senderName: fromName };
+  return undefined;
 }
 
 /**
@@ -1351,6 +1394,7 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
     const replyTo = m.replyTo?.replyToMsgId;
     const document = await this.document(m);
     const media = mediaOf(m);
+    const forward = forwardOf(m);
     const aliases = this.namesOf(chat).slice(1);
     return {
       chat,
@@ -1367,6 +1411,7 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
       own: m.out === true,
       ...(document === undefined ? {} : { document }),
       ...(media === undefined ? {} : { media }),
+      ...(forward === undefined ? {} : { forward }),
       ...buttonsOf(m),
     };
   }

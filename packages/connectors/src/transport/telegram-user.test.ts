@@ -18,6 +18,7 @@ import {
   CATCH_UP_RETRY_MAX_MS,
   createTelegramClient,
   DIALOGS_TTL_MS,
+  forwardOf,
   GAP_LOOK_MS,
   type GramClient,
   LAST_SEEN_DOC,
@@ -471,6 +472,19 @@ describe('TelegramUserConnector', () => {
     expect(messages.map((m) => [m.text, m.media, m.document?.name])).toEqual([
       ['', { kind: 'sticker', emoji: '😂' }, 'sticker.webp'],
       ['hi', undefined, undefined],
+    ]);
+  });
+
+  it('says where a forward came from, by id, and nothing for a message typed here (D230)', async () => {
+    const f = fake();
+    const { messages } = await connector(f);
+    await f.deliver(
+      raw({ id: 8, message: 'You found the key', fwdFrom: { fromId: { userId: 42 }, date: 7 } })
+    );
+    await f.deliver(raw({ id: 9, message: 'You found the key' }));
+    expect(messages.map((m) => m.forward)).toEqual([
+      { kind: 'user', time: 7000, senderId: '42' },
+      undefined,
     ]);
   });
 
@@ -1889,6 +1903,44 @@ describe('TelegramUserConnector.photo (D151)', () => {
     await expect(c.photo(GROUP, '1')).rejects.toThrow('Telegram asks to wait 7 s');
     f.client.getMessages = () => Promise.reject(new Error('CHANNEL_PRIVATE'));
     await expect(c.photo(GROUP, '1')).rejects.toThrow('CHANNEL_PRIVATE');
+  });
+});
+
+describe('forwardOf (D230)', () => {
+  const of = (fwdFrom: unknown) => forwardOf({ fwdFrom });
+
+  it('reads each kind of header, by its peer, its time in ms', () => {
+    expect(of(undefined)).toBeUndefined();
+    expect(of({ fromId: { userId: 1 } })).toBeUndefined();
+    expect(of({ date: 1 })).toBeUndefined();
+    expect(of({ fromId: { userId: 'x' }, date: 1 })).toBeUndefined();
+    expect(of({ fromId: { userId: 7n }, date: 1 })).toEqual({
+      kind: 'user',
+      time: 1000,
+      senderId: '7',
+    });
+    expect(of({ fromName: 'Bob B.', date: 2 })).toEqual({
+      kind: 'hidden_user',
+      time: 2000,
+      senderName: 'Bob B.',
+    });
+    expect(of({ fromId: { chatId: 8 }, date: 3, postAuthor: '' })).toEqual({
+      kind: 'chat',
+      time: 3000,
+      senderId: '-8',
+    });
+    expect(of({ fromId: { channelId: 9 }, date: 3, postAuthor: 'admin' })).toEqual({
+      kind: 'chat',
+      time: 3000,
+      senderId: '-1009',
+      signature: 'admin',
+    });
+    expect(of({ fromId: { channelId: 5 }, date: 4, channelPost: 12 })).toEqual({
+      kind: 'channel',
+      time: 4000,
+      senderId: '-1005',
+      messageId: '12',
+    });
   });
 });
 

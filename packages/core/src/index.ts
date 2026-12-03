@@ -67,6 +67,7 @@ export {
   hears,
   type Inbound,
   type InboundDocument,
+  type InboundForward,
   type InboundMedia,
   type InboundMediaKind,
   inChat,

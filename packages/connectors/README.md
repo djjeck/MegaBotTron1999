@@ -70,11 +70,16 @@ when a chat sent it) and whether the sender is a bot (`senderBot`, D159). `irc` 
 audio's performer and title, a file, a poll's question and answers, a location, a venue's title, a
 contact's name (never a number or coordinates), a die and its emoji, a game, a story; described,
 never downloaded, its caption the text (`''` without one), so `telegram-bot` passes on a sticker or
-a photo without a caption too. A bot's message with inline buttons gives their labels, row by row
-(`buttons`, `telegram-user`, D145; `[]` when it has none), and an edit gives them as they now are.
-Both Telegram connectors send photos through the outbox (`deliverPhoto`, D150), with a caption,
-plain, Markdown or Telegram HTML (D164), in reply to a message: `telegram-bot` with the Bot API's
-`sendPhoto`, answering the photo's `file_id`; `telegram-user` with GramJS's `sendFile`, answering
+a photo without a caption too. Both say where a forward came from (`forward`, D230): its kind
+(`user`, `hidden_user`, `chat`, `channel`), the original's time and its sender's id; `telegram-bot`
+gives the Bot API's `forward_origin` whole (the sender's username, name, whether it is a bot, a
+channel post's id and signature), `telegram-user` MTProto's forward header, which names the sender
+by id alone (a hidden user's name, a channel post's id and signature too). `irc` has no forwards. A
+bot's message with inline buttons gives their labels, row by row (`buttons`, `telegram-user`, D145;
+`[]` when it has none), and an edit gives them as they now are. Both Telegram connectors send photos
+through the outbox (`deliverPhoto`, D150), with a caption, plain, Markdown or Telegram HTML (D164),
+in reply to a message: `telegram-bot` with the Bot API's `sendPhoto`, answering the photo's
+`file_id`; `telegram-user` with GramJS's `sendFile`, answering
 `<id>:<access hash>:<file reference>`; each sends one again by the id it gave. `irc` sends none, and
 the outbox refuses them with why. Both fetch a message's photo on demand (D151), for a plugin an
 edge binds to their node's interface (`actions.photo`, answering a `MediaResult`, D153: its `media`,
