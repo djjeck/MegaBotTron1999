@@ -436,6 +436,47 @@ describe('installPublicCommands', () => {
     ]);
   });
 
+  it('tells each handler who asked, typed or tapped, in every chat (D234)', async () => {
+    const asked: Request[] = [];
+    const again = [[{ label: 'again', action: '/map 2' }]];
+    const c = chats({
+      map: (a, r) => (asked.push(r), a.text(`map ${r.args}`, undefined, { buttons: again })),
+      ping: (a, r) => (asked.push(r), a.text('pong')),
+    });
+    // Typed: in the group, through the Bot API; tapped there, by someone else.
+    await c.feed(GROUP, 1, '/map', 'alice');
+    await c.press(GROUP, 2, '/map 2', 'bob');
+    // In the author's chat: through the switchboard's menu, then its own button.
+    await c.feed(AUTHOR, AUTHOR, '/map');
+    const tapped = callbackData(c.calls).find((d) => d.startsWith('~'));
+    expect(tapped).toBeDefined();
+    await c.press(AUTHOR, AUTHOR, tapped ?? '');
+    // An alias Telegram does not mark (D162), in a private chat.
+    await c.say(PLAYER, PLAYER, '/pongə', 'carol');
+    // A channel's post names no person: no asker.
+    await c.bot.handleUpdate({
+      update_id: 9_000,
+      channel_post: {
+        message_id: 9_001,
+        date: 0,
+        chat: { id: OTHER, type: 'channel', title: 'News' },
+        sender_chat: { id: OTHER, type: 'channel', title: 'News' },
+        text: '/ping',
+        entities: [{ type: 'bot_command', offset: 0, length: 5 }],
+      },
+    } as unknown as Parameters<typeof c.bot.handleUpdate>[0]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(asked.map((r) => [r.chat, r.args, r.asker])).toEqual([
+      [String(GROUP), '', { id: '1', username: 'alice' }],
+      [String(GROUP), '2', { id: '2', username: 'bob' }],
+      [String(AUTHOR), '', { id: String(AUTHOR), owner: true }],
+      [String(AUTHOR), '2', { id: String(AUTHOR), owner: true }],
+      [String(PLAYER), '', { id: String(PLAYER), username: 'carol' }],
+      [String(OTHER), '', undefined],
+    ]);
+    expect(asked.at(-1)).not.toHaveProperty('asker');
+  });
+
   it('hands each handler the text typed after the command, trimmed, in every chat', async () => {
     const c = chats({ echo: (a, r) => a.text(`[${r.args}]`), ping: (a, r) => a.text(r.args) });
     await c.feed(AUTHOR, AUTHOR, '/echo  8 ');
@@ -932,8 +973,18 @@ describe('a late answer (D208)', () => {
     await s.bot.handleUpdate(s.command(PLAYER, PLAYER, '/ask'));
     await new Promise((r) => setTimeout(r, 10));
     expect(s.asked).toEqual([
-      { args: 'why', chat: String(GROUP), message: expect.stringMatching(/^\d+$/u) },
-      { args: '', chat: String(PLAYER), message: expect.stringMatching(/^\d+$/u) },
+      {
+        args: 'why',
+        asker: { id: String(PLAYER) },
+        chat: String(GROUP),
+        message: expect.stringMatching(/^\d+$/u),
+      },
+      {
+        args: '',
+        asker: { id: String(PLAYER) },
+        chat: String(PLAYER),
+        message: expect.stringMatching(/^\d+$/u),
+      },
     ]);
   });
 

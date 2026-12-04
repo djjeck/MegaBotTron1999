@@ -376,6 +376,71 @@ describe('the telegram-bot plugin', () => {
     ]);
   });
 
+  it('tells a plugin’s handler who asked, typed or tapped, live or in a dry run (D234)', async () => {
+    const run = async (edge: Partial<GraphEdge>) => {
+      const asked: [string, string, unknown][] = [];
+      const whoami = definePlugin({
+        manifest: {
+          id: 'pinger',
+          kinds: ['stats'],
+          description: 'answers about whoever asks',
+          interface: { commands: { me: { help: 'about you', menu: 'su di te' } } },
+        },
+        create: () => ({
+          commands: {
+            me: {
+              run: async (a, r) => {
+                asked.push([r.chat ?? '', r.args, r.asker]);
+                await a.text(`you are ${r.asker?.username ?? r.asker?.id ?? 'nobody'}`, undefined, {
+                  buttons: [[{ label: 'again', action: '/me again' }]],
+                });
+              },
+            },
+          },
+        }),
+      });
+      const stub = stubBot();
+      stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);
+      stub.bot.start = () => new Promise<void>(() => {});
+      stub.bot.stop = () => Promise.resolve();
+      const core = new Core({
+        clock: new VirtualClock(),
+        documents: { 'telegram-bot': { login: { token: '1:abcdef' } } },
+        config: { 'telegram-bot': { owner: AUTHOR } },
+        graph: served(edge),
+      });
+      core.register(telegramBotPlugin({ bot: () => stub.bot }), whoami);
+      await core.start();
+      await new Promise((r) => setTimeout(r, 20));
+      await stub.bot.handleUpdate(stub.command(GROUP, 7, '/me', 'bob'));
+      await stub.bot.handleUpdate(stub.command(55, 55, '/me', 'carol'));
+      await stub.bot.handleUpdate(stub.command(AUTHOR, AUTHOR, '/me'));
+      // A tap on the button of the group's answer, by someone else.
+      await stub.bot.handleUpdate(stub.tap(GROUP, 8, '/me again', 42, 'dave'));
+      await new Promise((r) => setTimeout(r, 20));
+      await core.stop();
+      const sent = stub.calls.filter((c) => c.method === 'sendMessage').map((c) => c.payload);
+      return { asked, sent };
+    };
+    const expected = [
+      [String(GROUP), '', { id: '7', username: 'bob' }],
+      ['55', '', { id: '55', username: 'carol' }],
+      [String(AUTHOR), '', { id: String(AUTHOR), owner: true }],
+      [String(GROUP), 'again', { id: '8', username: 'dave' }],
+    ];
+    const live = await run({});
+    expect(live.asked).toEqual(expected);
+    expect(live.sent.map((p) => p['text'])).toEqual([
+      'you are bob',
+      'you are carol',
+      'you are 4242',
+    ]);
+    // A dry run holds the answers, not the request: the handler still knows who asked.
+    const dry = await run({ dryRun: true });
+    expect(dry.asked).toEqual(expected);
+    expect(dry.sent).toEqual([]);
+  });
+
   it('answers a command later, after a restart, in the private chat it came from (D208)', async () => {
     const kept: { reply?: ReplyAddress; ctx?: PluginContext } = {};
     const oracle = definePlugin({

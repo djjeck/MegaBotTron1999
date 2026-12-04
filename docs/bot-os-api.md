@@ -514,38 +514,49 @@ from a plain text that starts with `/alias` or `/alias@ThisBot` and then a space
 group only when the bot hears every message there, its privacy mode off or as an admin; bot-os.md
 D162) and, for the users' menus, a description in their language (`menu`; a command without one is
 answered but not listed there). The instance offers a handler for each (`commands`:
-`run(answer, request)`, and `allow(asker)` for a command answered only to some; a command declared
-and not offered fails the plugin at `create`), and two commands or aliases of one name fail the
-load. **No edge, no chat command** (bot-os.md D109): a plugin with commands has a `commands` input
-(§2.1), and a chat answers a command only where a commands edge from its connector serves it.
-`core.commands()` lists the running plugins' commands, in load order, every one of them, for the
-admin side; `core.served(node)` those the commands edges from a connector's node serve, each with
-where (`where`: the edge's `chats` and `privateChats`, `inScope`), its `allow` the edge's `senders`
-then the plugin's own, and its answers held by the edge, then the core's own. The surface registers
-each in the menus of the chats it is served in, and answers it there alone, with the chat asked in
-(`Request.chat`) (`packages/core/src/commands.ts`). The answer is the surface's (D29), within the
-edge: the handler says what to answer (`Answer`: a text, plain, Markdown (`'markdown'`) or Telegram
-HTML (`'html'`, §4.6, bot-os.md D164), `text(text, format?, options?)`, with buttons that each run a
-command again and an expiry in a group; a photo, as a `Media` (§4.18) or by the network's id of one
-sent before, with a caption under it if given, plain, Markdown or HTML as a text is,
-`photo(photo, caption?, format?)`, as `answer.photo(photo, caption, 'html')`: a caption over
-`CAPTION_MAX`, Telegram's 1024 characters (an HTML caption's, those of the text it shows), and bytes
-no JPEG, PNG, GIF or WebP or not the type they say (`photoRefusal`, bot-os.md D153), are refused,
-thrown and logged `refused`, before anything is sent, bot-os.md D150), and the surface sends it in
-reply to the asker (`Asker`: the network's id and username, and whether it is the owner), in the
-chat asked; each answer is recorded as a send (`core.send`, its `origin` `command /<name>`, `sent`
-or `failed`), and a dry-run edge logs it (`dry-run`) and sends nothing. **An answer later**
-(bot-os.md D208): the `Request` carries the network's id of the message that asked (`message`, a
-Telegram message's) and, for a command an edge serves asked in a chat, its reply address (`reply`, a
-`ReplyAddress`: `{ connector, command, chat, message? }`), plain data the plugin may keep;
-`ctx.answer(reply)` answers by it in a later turn or after a restart, through the commands edge it
-came in on, with no chat-out edge: the connector's surface makes the answer for that chat
+`run(answer, request)`, the request saying what was asked, where and by whom, and `allow(asker)` for
+a command answered only to some; a command declared and not offered fails the plugin at `create`),
+and two commands or aliases of one name fail the load. **No edge, no chat command** (bot-os.md
+D109): a plugin with commands has a `commands` input (§2.1), and a chat answers a command only where
+a commands edge from its connector serves it. `core.commands()` lists the running plugins' commands,
+in load order, every one of them, for the admin side; `core.served(node)` those the commands edges
+from a connector's node serve, each with where (`where`: the edge's `chats` and `privateChats`,
+`inScope`), its `allow` the edge's `senders` then the plugin's own, and its answers held by the
+edge, then the core's own. The surface registers each in the menus of the chats it is served in, and
+answers it there alone, with the chat asked in (`Request.chat`) (`packages/core/src/commands.ts`).
+The answer is the surface's (D29), within the edge: the handler says what to answer (`Answer`: a
+text, plain, Markdown (`'markdown'`) or Telegram HTML (`'html'`, §4.6, bot-os.md D164),
+`text(text, format?, options?)`, with buttons that each run a command again and an expiry in a
+group; a photo, as a `Media` (§4.18) or by the network's id of one sent before, with a caption under
+it if given, plain, Markdown or HTML as a text is, `photo(photo, caption?, format?)`, as
+`answer.photo(photo, caption, 'html')`: a caption over `CAPTION_MAX`, Telegram's 1024 characters (an
+HTML caption's, those of the text it shows), and bytes no JPEG, PNG, GIF or WebP or not the type
+they say (`photoRefusal`, bot-os.md D153), are refused, thrown and logged `refused`, before anything
+is sent, bot-os.md D150), and the surface sends it in reply to the asker (`Asker`: the network's id
+and username, and whether it is the owner), in the chat asked; each answer is recorded as a send
+(`core.send`, its `origin` `command /<name>`, `sent` or `failed`), and a dry-run edge logs it
+(`dry-run`) and sends nothing. **Who asked** (bot-os.md D234): the `Request` carries the `Asker` its
+`allow` was given (`asker`: `{ id, username?, owner? }`), set by the surface for every command it
+serves, the plugins' and the core's own, typed or tapped (a button runs its command again, its
+handler told who tapped), on a live edge and a dry run alike (a dry run holds the answer, not the
+request); so a handler answers about whoever asked from its request alone, never from a note its
+`allow` left. It is absent only where the network names no person: a command posted in a Telegram
+channel (no `from`, only the channel as `sender_chat`), which `allow` sees with no asker and refuses
+whenever a check exists. **An answer later** (bot-os.md D208): the `Request` carries the network's
+id of the message that asked (`message`, a Telegram message's) and, for a command an edge serves
+asked in a chat, its reply address (`reply`, a `ReplyAddress`:
+`{ connector, command, chat, message? }`), plain data the plugin may keep; `ctx.answer(reply)`
+answers by it in a later turn or after a restart, through the commands edge it came in on, with no
+chat-out edge: the connector's surface makes the answer for that chat
 (`ChatSurface.answer(command, { chat, message })`, in reply to the message), held as any answer is,
 and each send rejects with why unless the plugin runs, an edge from that connector still serves the
 command and the surface answers it in that chat now (the chat within the edge's scope, a private
 chat under `privateChats`; the owner's commands in the owner's chat alone).
 
 ```ts
+// About whoever asked, from the request alone (D234).
+me: { run: (answer, { asker }) =>
+  answer.text(asker === undefined ? 'Ask me from your own account.' : standingOf(asker.id)) },
 ask: { run: async (answer, request) => {
   await answer.text('Working on it…');
   // Kept with the job: answered when it ends, after a restart too.

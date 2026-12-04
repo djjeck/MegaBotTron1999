@@ -416,10 +416,13 @@ describe('a late answer, by the reply address the plugin kept (D208)', () => {
     const edge = { from: 'bot.commands', to: 'oracle.commands', privateChats: true };
     const first = await start([edge]);
     const ask = first.core.served('bot').find((c) => c.name === 'ask') as ChatCommand;
-    await ask.run(noAnswer, { args: 'why', chat: '77', message: '12' });
+    // Who asked passes through to the plugin as the surface gave it (D234).
+    const asker = { id: '77', username: 'carol' };
+    await ask.run(noAnswer, { args: 'why', asker, chat: '77', message: '12' });
     const reply = kept.request?.reply;
     expect(kept.request).toEqual({
       args: 'why',
+      asker,
       chat: '77',
       message: '12',
       reply: { connector: 'bot', command: 'ask', chat: '77', message: '12' },

@@ -6,9 +6,10 @@
  * private chat, with `privateChats`), groups included, which the switchboard passes on to a grammY
  * handler after it. A command no edge serves in a chat is neither listed nor answered there; the core's own,
  * the owner's controls, are answered in the author's chat. Each command has one handler, which
- * answers in reply to the command whatever the chat, with the text typed after it and the chat's
- * id. The switchboard delivers a command as `/ping` or `/ping@ExampleBot`, never one addressed to
- * another bot, and grammY's command filter does the same in the other chats.
+ * answers in reply to the command whatever the chat, with the text typed after it, the chat's
+ * id and who asked (`Request.asker`, bot-os.md D234; none for a channel's post, which names no
+ * one). The switchboard delivers a command as `/ping` or `/ping@ExampleBot`, never one addressed
+ * to another bot, and grammY's command filter does the same in the other chats.
  *
  * A command may have aliases (its manifest's `aliases`), answered as the command is, with its throttles, in the
  * same chats. They are not in any menu, since the switchboard's commands are its menus and Telegram
@@ -38,11 +39,11 @@
  * only, so an answer pending deletion when the bot stops stays.
  *
  * An answer may carry buttons, each the command to run again (`/report 8`, any of its names): a tap
- * runs it, with the same check (`allow`) on whoever tapped but no throttle, and redraws the answer in
- * place, its deletion from a group counted again from the tap. The buttons of an answer sent
- * through the switchboard are its own (`button` events, which the remote leaves alone: they start
- * with `/`); those sent through the Bot API carry the command as their callback data, which the
- * switchboard passes on.
+ * runs it, with the same check (`allow`) on whoever tapped but no throttle, its handler told who
+ * tapped (`Request.asker`), and redraws the answer in place, its deletion from a group counted
+ * again from the tap. The buttons of an answer sent through the switchboard are its own (`button`
+ * events, which the remote leaves alone: they start with `/`); those sent through the Bot API
+ * carry the command as their callback data, which the switchboard passes on.
  */
 import {
   type Answer,
@@ -332,15 +333,18 @@ export function installPublicCommands(
   };
   /** The chat of the switchboard's topic: the author's. */
   const authorChat: ChatRef = { id: o.authorId, type: 'private' };
+  /** Runs `command`'s handler, told who asked (`asker`, D234; none for a channel's post). */
   const run = (
     command: string,
     answer: Answer,
     args: string,
     chat: number,
+    asker: Asker | undefined,
     message?: number
   ): void => {
     o.handlers[command]?.(answer, {
       args: args.trim(),
+      ...(asker === undefined ? {} : { asker }),
       chat: String(chat),
       ...(message === undefined ? {} : { message: String(message) }),
     }).catch((err: unknown) => warn(`${command}: answer failed: ${String(err)}`));
@@ -408,7 +412,8 @@ export function installPublicCommands(
     // Served there by an edge (D109), or not answered.
     const chat = authorChat;
     if (!servedIn(e.command, chat)) return;
-    if (!allowed(e.command, askerOf(ctx.from, o.authorId))) {
+    const asker = askerOf(ctx.from, o.authorId);
+    if (!allowed(e.command, asker)) {
       if (isOwner(e.command))
         warn(`owner: ${e.from?.name ?? 'someone unknown'} may not ${e.command}`);
       return;
@@ -419,6 +424,7 @@ export function installPublicCommands(
       inTopic(e.topic, isOwner(e.command) ? undefined : e.messageId, e.command),
       e.args,
       chat.id,
+      asker,
       e.messageId
     );
   });
@@ -431,7 +437,8 @@ export function installPublicCommands(
     if (topic !== AUTHOR_TOPIC) return;
     const chat = authorChat;
     if (!servedIn(t.command, chat)) return;
-    if (!allowed(t.command, askerOf(ctx.from, o.authorId))) {
+    const asker = askerOf(ctx.from, o.authorId);
+    if (!allowed(t.command, asker)) {
       if (isOwner(t.command))
         warn(`owner: ${e.from?.name ?? 'someone unknown'} may not ${e.action}`);
       return;
@@ -462,7 +469,8 @@ export function installPublicCommands(
         remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId }));
       }),
       t.args,
-      chat.id
+      chat.id,
+      asker
     );
   });
 
@@ -490,6 +498,7 @@ export function installPublicCommands(
         : inChat(ctx.api, chat, ctx.msg.message_id, expire(command, group)),
       args,
       chat,
+      asker,
       ctx.msg.message_id
     );
   };
@@ -519,11 +528,8 @@ export function installPublicCommands(
     const message = ctx.callbackQuery.message;
     if (t === undefined || message === undefined || isOwner(t.command)) return next();
     await ctx.answerCallbackQuery().catch(() => undefined);
-    if (
-      !servedIn(t.command, message.chat as ChatRef) ||
-      !allowed(t.command, askerOf(ctx.from, o.authorId))
-    )
-      return;
+    const asker = askerOf(ctx.from, o.authorId);
+    if (!servedIn(t.command, message.chat as ChatRef) || !allowed(t.command, asker)) return;
     const chat = message.chat.id;
     const remove = expire(t.command, isGroup(message.chat));
     run(
@@ -541,7 +547,8 @@ export function installPublicCommands(
         );
       }),
       t.args,
-      chat
+      chat,
+      asker
     );
   });
 
@@ -612,7 +619,10 @@ function keyboard(buttons: AnswerOptions['buttons']): {
   };
 }
 
-/** Who sent an update, as `allow` reads it, the author as the owner; nobody for a channel post. */
+/**
+ * Who sent an update, as `allow` reads it and `Request.asker` carries it (D234), the author as the
+ * owner; nobody for a channel's post, which names no person (no `from`, only `sender_chat`).
+ */
 function askerOf(
   from: { id: number; username?: string } | undefined,
   authorId: number

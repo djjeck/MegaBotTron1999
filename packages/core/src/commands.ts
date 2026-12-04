@@ -133,6 +133,14 @@ export interface Answer {
 /** What was asked: the text typed after the command, trimmed. */
 export interface Request {
   args: string;
+  /**
+   * Who asked (bot-os.md D234): the same `Asker` the command's `allow` was given, set by the chat
+   * surface for every command it serves, typed or tapped, on a live edge and a dry run alike.
+   * Absent only where the network names no person: a command posted in a Telegram channel (no
+   * `from`, only the channel as `sender_chat`), which `allow` sees with no asker and refuses
+   * whenever a check exists.
+   */
+  asker?: Asker;
   /** The chat it was asked in, as its connector names it (a Telegram chat's id), when known. */
   chat?: string;
   /**
@@ -173,7 +181,10 @@ export interface CommandScope {
   privateChats: boolean;
 }
 
-/** Who asked: the network's id and username, and whether it is the instance's owner. */
+/**
+ * Who asked: the network's id and username, and whether it is the instance's owner; what `allow`
+ * checks, and what `run` reads in `Request.asker` (D234).
+ */
 export interface Asker {
   id: string;
   username?: string;
@@ -182,6 +193,7 @@ export interface Asker {
 
 /** A command's handler, as a plugin's instance offers it. */
 export interface CommandHandler {
+  /** Answers the command: `request` says what was asked, where, and by whom (`asker`, D234). */
   run(answer: Answer, request: Request): Promise<void>;
   /** Whether `asker` may ask it; anyone, if not given. Anyone else is ignored without a word. */
   allow?(asker: Asker): boolean;
