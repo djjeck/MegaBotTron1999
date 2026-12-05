@@ -535,9 +535,9 @@ export class Controls {
   }
 
   /**
-   * The graph's people (bot-os.md D206), for the views and the editor to show an id by name: each
-   * id asked (or a username) that a running connector has seen, as the one that saw them last knows
-   * them, by what was asked; those none has seen are left out.
+   * The graph's people (bot-os.md D206), for the views and the editor to show a person by name:
+   * each id or username asked (D235) that a running connector has seen, as the one that saw them
+   * last knows them, by what was asked; those none has seen are left out.
    */
   resolvePeople(ids: readonly string[]): Record<string, Person> {
     const connections = this.host

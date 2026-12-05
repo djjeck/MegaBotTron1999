@@ -1,13 +1,16 @@
 /**
- * People shown by name, never by id (docs/bot-os.md D206): a value kept as a person's id (a view's
+ * People shown by name, never by id (docs/bot-os.md D206): a value kept as a person (a view's
  * `format: 'person'`, a state's field its schema marks `person: true`, a module widget's `people`)
  * is drawn as `@username`, else their display name, from the graph's people directory, the id on
- * hover. An id no running connector has seen is drawn as the id, marked unknown; one not answered
- * yet, or that the instance could not tell (an older one), as the id alone.
+ * hover. A person is a text (D235, D167's rule for an edge's `senders`): digits, a chat's with a
+ * leading `-`, are an id; any other text a username, a leading `@` stripped. An id no running
+ * connector has seen is drawn as the id, marked unknown; a username none has seen, as `@username`,
+ * marked unresolved; one not answered yet, or that the instance could not tell (an older one), as
+ * the id or `@username` alone.
  *
- * The page asks the instance (`POST /people/resolve`) once for every id drawn at the same moment,
- * keeps each answer a minute, and draws again as answers come. Module state, as the widgets' bundles
- * are: one directory for the whole page, whatever draws it.
+ * The page asks the instance (`POST /people/resolve`) once for every person drawn at the same
+ * moment, keeps each answer a minute, and draws again as answers come. Module state, as the widgets'
+ * bundles are: one directory for the whole page, whatever draws it.
  */
 import type { ReactNode } from 'react';
 import { Fragment, useEffect, useSyncExternalStore } from 'react';
@@ -17,20 +20,21 @@ import { words } from '#src/ui/graph/widget-text.ts';
 
 /** How long an answer is kept before it is asked again, in ms: a rename shows within a minute. */
 export const PEOPLE_KEPT_MS = 60_000;
-/** The most ids one ask names (the core's `MAX_RESOLVE`). */
+/** The most people one ask names (the core's `MAX_RESOLVE`). */
 const BATCH = 1000;
 
-/** An id's answer: the person, none (no connector has seen them), or no answer (`failed`). */
+/** A person's answer: who they are, none (no connector has seen them), or no answer (`failed`). */
 interface Answer {
   person: Person | undefined;
   failed: boolean;
   at: number;
 }
 
+/** Each answer, by the person's key (`personKey`). */
 const answers = new Map<string, Answer>();
-/** Each id being asked, and the ask that answers it. */
+/** Each person being asked, and the ask that answers them. */
 const asking = new Map<string, Promise<void>>();
-/** The ids to ask at the end of this moment, and the ask they will share. */
+/** The people to ask at the end of this moment, and the ask they will share. */
 let batch: { ids: Set<string>; done: Promise<void> } | undefined;
 const listeners = new Set<() => void>();
 let version = 0;
@@ -48,45 +52,56 @@ const told = (): void => {
   for (const l of [...listeners]) l();
 };
 
-/** A value as a person's id: a text, or a whole number as its digits; undefined for anything else. */
-export function idOf(v: unknown): string | undefined {
-  if (typeof v === 'string') return v === '' ? undefined : v;
-  if (typeof v === 'number' && Number.isSafeInteger(v)) return String(v);
-  return undefined;
+/** Whether a person's key is an id (D167): digits, a chat's with a leading `-`. */
+const isId = (key: string): boolean => /^-?\d+$/u.test(key);
+
+/**
+ * A value as a person's key (D235): a whole number, or a text of digits (a leading `-` for a chat),
+ * an id, as its digits; any other text a username, as `@username` (`alice` and `@alice` are one);
+ * undefined for anything else, or a text with nothing in it.
+ */
+export function personKey(v: unknown): string | undefined {
+  if (typeof v === 'number') return Number.isSafeInteger(v) ? String(v) : undefined;
+  if (typeof v !== 'string') return undefined;
+  if (isId(v)) return v;
+  const name = v.replace(/^@/u, '');
+  return name === '' ? undefined : `@${name}`;
 }
 
-/** The ids a value holds: itself, or each of a list's. */
-export function idsIn(v: unknown): string[] {
-  if (Array.isArray(v)) return v.flatMap((x) => idOf(x) ?? []);
-  const id = idOf(v);
-  return id === undefined ? [] : [id];
+/** The people a value holds, by key: itself, or each of a list's. */
+export function personKeys(v: unknown): string[] {
+  if (Array.isArray(v)) return v.flatMap((x) => personKey(x) ?? []);
+  const key = personKey(v);
+  return key === undefined ? [] : [key];
 }
 
-/** How a person is shown: `@username`, else their display name, else the id. */
-export function labelOf(id: string, p: Pick<Person, 'username' | 'name'> | undefined): string {
+/** How a person is shown: `@username`, else their display name, else their key (`@username`, or the id). */
+export function labelOf(key: string, p: Pick<Person, 'username' | 'name'> | undefined): string {
   if (p?.username !== undefined && p.username !== '') return `@${p.username}`;
   if (p?.name !== undefined && p.name !== '') return p.name;
-  return id;
+  return key;
 }
 
-/** An id as the page knows it now: `known` undefined while it is not answered (or failed). */
-export function personOf(id: string): Omit<WidgetPerson, 'known'> & { known: boolean | undefined } {
-  const a = answers.get(id);
+/** A person as the page knows them now: `known` undefined while not answered (or failed). */
+export function personOf(
+  key: string
+): Omit<WidgetPerson, 'known'> & { known: boolean | undefined } {
+  const a = answers.get(key);
   const p = a?.person;
   return {
-    id,
+    id: key,
     known: a === undefined || a.failed ? undefined : p !== undefined,
     ...(p?.username === undefined ? {} : { username: p.username }),
     ...(p?.name === undefined ? {} : { name: p.name }),
     ...(p?.bot === undefined ? {} : { bot: p.bot }),
-    label: labelOf(id, p),
+    label: labelOf(key, p),
   };
 }
 
-/** One batch of ids asked, each answered (none for those not seen); failed together, kept apart. */
-async function ask(ids: readonly string[]): Promise<void> {
-  for (let i = 0; i < ids.length; i += BATCH) {
-    const part = ids.slice(i, i + BATCH);
+/** One batch of people asked, each answered (none for those not seen); failed together, kept apart. */
+async function ask(keys: readonly string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += BATCH) {
+    const part = keys.slice(i, i + BATCH);
     let people: Record<string, Person> | undefined;
     try {
       people = (await api<{ people: Record<string, Person> }>('/people/resolve', { ids: part }))
@@ -95,28 +110,28 @@ async function ask(ids: readonly string[]): Promise<void> {
       people = undefined;
     }
     const at = Date.now();
-    for (const id of part) {
-      answers.set(id, { person: people?.[id], failed: people === undefined, at });
-      asking.delete(id);
+    for (const key of part) {
+      answers.set(key, { person: people?.[key], failed: people === undefined, at });
+      asking.delete(key);
     }
     told();
   }
 }
 
 /**
- * Asks for the ids not answered within `PEOPLE_KEPT_MS`, with every other id asked in the same
+ * Asks for the people not answered within `PEOPLE_KEPT_MS`, with every other one asked in the same
  * moment; resolves once each is answered.
  */
-export function requestPeople(ids: readonly string[]): Promise<void> {
+export function requestPeople(keys: readonly string[]): Promise<void> {
   const now = Date.now();
   const waits = new Set<Promise<void>>();
-  for (const id of ids) {
-    const on = asking.get(id);
+  for (const key of keys) {
+    const on = asking.get(key);
     if (on !== undefined) {
       waits.add(on);
       continue;
     }
-    const a = answers.get(id);
+    const a = answers.get(key);
     if (a !== undefined && now - a.at < PEOPLE_KEPT_MS) continue;
     if (batch === undefined) {
       const ids = new Set<string>();
@@ -126,24 +141,24 @@ export function requestPeople(ids: readonly string[]): Promise<void> {
       });
       batch = { ids, done };
     }
-    batch.ids.add(id);
-    asking.set(id, batch.done);
+    batch.ids.add(key);
+    asking.set(key, batch.done);
     waits.add(batch.done);
   }
   return Promise.all(waits).then(() => undefined);
 }
 
 /**
- * The people these ids name, in order, each answered (a module widget's `people`, D206); rejects
- * when the instance gave no answer (an older one, or none reached).
+ * The people these ids or usernames name, in order, each answered (a module widget's `people`,
+ * D206, D235); rejects when the instance gave no answer (an older one, or none reached).
  */
 export async function resolvePeople(ids: readonly (string | number)[]): Promise<WidgetPerson[]> {
-  const asked = ids.map((v) => idOf(v) ?? String(v));
-  await requestPeople(asked.filter((id) => id !== ''));
-  return asked.map((id) => {
-    const p = personOf(id);
-    if (p.known === undefined && id !== '')
-      throw new Error(`the instance did not say who ${id} is`);
+  const asked = ids.map((v) => personKey(v) ?? String(v));
+  await requestPeople(asked.filter((key) => key !== ''));
+  return asked.map((key) => {
+    const p = personOf(key);
+    if (p.known === undefined && key !== '')
+      throw new Error(`the instance did not say who ${key} is`);
     return { ...p, known: p.known === true };
   });
 }
@@ -153,19 +168,37 @@ const subscribe = (l: () => void): (() => void) => {
   return () => listeners.delete(l);
 };
 
-/** Draws again as the people these ids name are answered; asks for them. */
-export function usePeople(ids: readonly string[]): void {
+/** Draws again as the people these keys name are answered; asks for them. */
+export function usePeople(keys: readonly string[]): void {
   useSyncExternalStore(subscribe, () => version);
-  const key = ids.join('\n');
+  const key = keys.join('\n');
   useEffect(() => {
     if (key !== '') void requestPeople(key.split('\n'));
   }, [key]);
 }
 
+/**
+ * Draws again as any person is answered, while `on`: a list that sorts or searches people by name
+ * (its cells ask for them, and draw again themselves).
+ */
+export function usePeopleAnswered(on: boolean): void {
+  useSyncExternalStore(subscribe, () => (on ? version : 0));
+}
+
 /** A person's name and what is known of them, on hover. */
-function titleOf(p: ReturnType<typeof personOf>): string {
-  if (p.known === false) return `Unknown: no connector has seen ${p.id}`;
-  return [p.name, p.username === undefined ? undefined : `@${p.username}`, `id ${p.id}`]
+function titleOf(key: string): string {
+  const p = personOf(key);
+  if (p.known === false)
+    return `${isId(key) ? 'Unknown' : 'Unresolved'}: no connector has seen ${key}`;
+  const found = answers.get(key)?.person;
+  const id = found?.id ?? (isId(key) ? key : undefined);
+  const username =
+    p.username !== undefined
+      ? `@${p.username}`
+      : found === undefined && !isId(key)
+        ? key
+        : undefined;
+  return [p.name, username, id === undefined ? undefined : `id ${id}`]
     .concat(p.bot === true ? ['bot'] : [])
     .filter((x) => x !== undefined && x !== '')
     .join(' · ');
@@ -176,48 +209,66 @@ function One(props: { id: string }): ReactNode {
   const p = personOf(props.id);
   if (p.known === false)
     return (
-      <span className="person unknown" title={titleOf(p)}>
-        {p.id} <span className="muted small">(unknown)</span>
+      <span className="person unknown" title={titleOf(props.id)}>
+        {p.id} <span className="muted small">({isId(p.id) ? 'unknown' : 'unresolved'})</span>
       </span>
     );
   return (
-    <span className={p.known === true ? 'person' : 'person muted'} title={titleOf(p)}>
+    <span className={p.known === true ? 'person' : 'person muted'} title={titleOf(props.id)}>
       {p.label}
     </span>
   );
 }
 
 /**
- * A value kept as a person's id, or a list of them, drawn by name (D206); anything else in words,
- * and nothing as a dash.
+ * A value kept as a person (an id or a username), or a list of them, drawn by name (D206, D235);
+ * anything else in words, and nothing as a dash.
  */
 export function PersonName(props: { value: unknown }): ReactNode {
-  const ids = idsIn(props.value);
-  usePeople(ids);
+  const keys = personKeys(props.value);
+  usePeople(keys);
   if (props.value === undefined || props.value === null) return <span className="muted">—</span>;
-  if (ids.length === 0)
+  if (keys.length === 0)
     return Array.isArray(props.value) ? <span className="muted">—</span> : words(props.value);
-  return ids.map((id, i) => (
-    <Fragment key={`${String(i)}:${id}`}>
+  return keys.map((key, i) => (
+    <Fragment key={`${String(i)}:${key}`}>
       {i > 0 ? ', ' : null}
-      <One id={id} />
+      <One id={key} />
     </Fragment>
   ));
 }
 
-/** A person's id, or a list of them, as text, by name: what a cell says and a sort reads. */
+/** A person, or a list of them, as text, by name: what a cell says. */
 export function peopleText(v: unknown): string {
-  const ids = idsIn(v);
-  if (ids.length === 0) return words(v);
-  return ids.map((id) => personOf(id).label).join(', ');
+  const keys = personKeys(v);
+  if (keys.length === 0) return words(v);
+  return keys.map((key) => personOf(key).label).join(', ');
 }
 
-/** What a search reads of people: each one's label, name and id, so that any of them finds them. */
+/**
+ * Where a person, or a list of them (by its first), sorts (D235): those known first (`rank` 0) by
+ * the name shown, without case or `@`; then the unknown and the unresolved, and those not answered
+ * yet (1), by their text; then no person at all (2).
+ */
+export function peopleOrder(v: unknown): { rank: number; text: string } {
+  const key = personKeys(v)[0];
+  if (key === undefined) return { rank: 2, text: '' };
+  const p = personOf(key);
+  return { rank: p.known === true ? 0 : 1, text: p.label.replace(/^@/u, '').toLowerCase() };
+}
+
+/**
+ * What a search reads of people: each one's label, name and key (the id, or the username asked),
+ * and the id a username was found to be, so that any of them finds them.
+ */
 export function peopleSearchText(v: unknown): string {
-  return idsIn(v)
-    .map((id) => {
-      const p = personOf(id);
-      return [p.label, p.name ?? '', id].join(' ');
+  return personKeys(v)
+    .map((key) => {
+      const p = personOf(key);
+      const id = answers.get(key)?.person?.id;
+      return [p.label, p.name ?? '', key, ...(id === undefined || id === key ? [] : [id])].join(
+        ' '
+      );
     })
     .join(' ');
 }

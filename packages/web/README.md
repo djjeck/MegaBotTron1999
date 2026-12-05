@@ -196,12 +196,14 @@ the server that guards them.
   has a **State** section, drawn from its schema alone (`StateViewer.tsx`): its pinned paths first,
   then each section with its freshness; a list of objects as a sortable, searchable table, a map as
   a table of keys and values, an object folded, a value as a labelled line; its card shows a line of
-  it. A value its schema marks as a person's id (`.meta({ person: true })`, docs/bot-os.md D206) is
-  drawn by name, `@username` else the display name, the id on hover (`people.tsx`, which asks
-  `POST /people/resolve` once for the ids drawn together, as a view's `person` format does). A value
-  its schema marks as a series through time (`.meta({ series: { time, value } })`, docs/bot-os.md
-  D219) is drawn as the view's time chart (`view/Chart.tsx`, loaded lazily), its rows a click away.
-  A running connector's panel lists its **Queue** (`Queue.tsx`, D73): each send waiting, until when,
+  it. A value its schema marks as a person (`.meta({ person: true })`, docs/bot-os.md D206) is drawn
+  by name, `@username` else the display name, the id on hover (`people.tsx`, which asks
+  `POST /people/resolve` once for the people drawn together, as a view's `person` format does); a
+  username (any text but digits, D235) as its person once some connector has seen them, else as
+  `@username` marked `(unresolved)`, and a table sorts such a column by the name shown. A value its
+  schema marks as a series through time (`.meta({ series: { time, value } })`, docs/bot-os.md D219)
+  is drawn as the view's time chart (`view/Chart.tsx`, loaded lazily), its rows a click away. A
+  running connector's panel lists its **Queue** (`Queue.tsx`, D73): each send waiting, until when,
   and the nodes that asked for it with what cancels them, a send several share marked so, and the
   sends coalesced since the start with the pairs of nodes that shared them. A node of the instance
   whose plugin keeps files (`ctx.store.files`, docs/bot-os.md D149) lists them under **Files**

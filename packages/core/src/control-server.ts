@@ -20,10 +20,11 @@
  *   its network list and it does not (`peers`, D96).
  * - `GET /accounts/<id>/people?search=&limit=200`: the people a connector has seen (bot-os.md
  *   D167), most recently first, for the editor's senders: `running` false until it runs.
- * - `POST /people/resolve {"ids": ["1001", …]}`: the graph's people (bot-os.md D206), for the views
- *   and the editor to show an id by name: `{ people: { <id>: { id, username?, name?, bot?, seen } } }`,
- *   each id (or a username) some running connector has seen, as the one that saw it last knows it;
- *   the others left out. At most `MAX_RESOLVE` ids; 400 for a body that is no list of ids.
+ * - `POST /people/resolve {"ids": ["1001", "@alice", …]}`: the graph's people (bot-os.md D206), for
+ *   the views and the editor to show a person by name: `{ people: { <asked>: { id, username?, name?,
+ *   bot?, seen } } }`, each id or username (D235: digits are an id, any other text a username, `@`
+ *   or not) some running connector has seen, as the one that saw them last knows them, keyed by what
+ *   was asked; the others left out. At most `MAX_RESOLVE`; 400 for a body that is no such list.
  * - `GET /drift`: each parser's counts of what it read and could not read (§4.7).
  * - `GET /events?limit=100&type=core.&hours=24&level=warning`: the event log's latest records,
  *   newest first, those whose type starts with `type` and whose level (bot-os.md D204, `@level`,
@@ -192,17 +193,18 @@ function readsOf(body: unknown): { node: string; read: string; input: Record<str
 }
 
 /**
- * The ids a body asks the graph's people for (bot-os.md D206): `{ ids }`, each a text or a whole
- * number (an id kept as one), at most `MAX_RESOLVE`; thrown with why for anything else.
+ * The people a body asks the graph's people for (bot-os.md D206, D235): `{ ids }`, each an id or a
+ * username as a text, or a whole number (an id kept as one), at most `MAX_RESOLVE`; thrown with why
+ * for anything else.
  */
 function idsOf(body: unknown): string[] {
   const list = (body as { ids?: unknown } | null)?.ids;
-  if (!Array.isArray(list)) throw new Error('ids: a list of ids');
+  if (!Array.isArray(list)) throw new Error('ids: a list of ids or usernames');
   if (list.length > MAX_RESOLVE) throw new Error(`ids: at most ${MAX_RESOLVE}`);
   return list.map((id: unknown, i) => {
     if (typeof id === 'string' && id !== '') return id;
     if (Number.isSafeInteger(id)) return String(id);
-    throw new Error(`ids.${i}: an id, a text or a whole number`);
+    throw new Error(`ids.${i}: an id or a username, a text or a whole number`);
   });
 }
 

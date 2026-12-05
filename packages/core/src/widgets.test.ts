@@ -128,10 +128,10 @@ describe('a widget in the manifest', () => {
     expect(one({ show: 'table', path: 'bag', columns: [person('item')] })).toBe('');
     expect(one({ show: 'keyValue', fields: [person('loose')] })).toBe('');
     expect(one({ show: 'keyValue', fields: [person('byName')] })).toContain(
-      'widget.fields.0: byName is not a person’s id, nor a list of them'
+      'widget.fields.0: byName is not a person (an id or a username), nor a list of them'
     );
     expect(one({ show: 'keyValue', fields: [person('bag')] })).toContain(
-      'bag is not a person’s id, nor a list of them'
+      'bag is not a person (an id or a username), nor a list of them'
     );
   });
 });

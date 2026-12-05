@@ -57,8 +57,9 @@ const label = z.string().min(1);
  * default); a number (`unit` after it); a percent (a number out of 100); a time, as a date and an
  * hour (`datetime`) or as how long ago or until (`relative`); a badge coloured by its value
  * (`tones`); a list of texts as tags; a picture (`image`, D157) or a list of them one at a time
- * (`carousel`, D163), from the node's files or a media (`source`); a person's id, or a list of
- * them, by name (`person`, D206: `@username`, else their display name, the id on hover).
+ * (`carousel`, D163), from the node's files or a media (`source`); a person, an id or a username
+ * (D235), or a list of them, by name (`person`, D206: `@username`, else their display name, the id
+ * on hover).
  */
 export const FORMATS = [
   'text',
@@ -1321,11 +1322,16 @@ function columnIssues(
   if ((f === 'number' || f === 'percent') && !isNumber(s))
     return [{ path: [], message: `${p} is not a number` }];
   if (f === 'person' && !isPersonId(s))
-    return [{ path: [], message: `${p} is not a person’s id, nor a list of them` }];
+    return [
+      { path: [], message: `${p} is not a person (an id or a username), nor a list of them` },
+    ];
   return [];
 }
 
-/** Whether a schema holds a person's id (D206), a text or a number, or a list of them. */
+/**
+ * Whether a schema holds a person (D206; an id or a username, D235), a text or a number, or a list
+ * of them.
+ */
 function isPersonId(s: JsonSchema): boolean {
   const t = types(s);
   const item = t.includes('array') ? plainSchema(s['items'] as JsonSchema | undefined) : undefined;

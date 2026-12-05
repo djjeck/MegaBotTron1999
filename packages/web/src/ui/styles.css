@@ -514,7 +514,8 @@ form.inline {
   color: var(--bad);
 }
 
-/* A person's id drawn by name (D206): the id on hover; one no connector has seen, marked unknown. */
+/* A person drawn by name (D206): the id on hover; one no connector has seen, marked unknown, a
+   username marked unresolved (D235). */
 .person[title] {
   cursor: help;
 }

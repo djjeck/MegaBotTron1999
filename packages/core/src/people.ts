@@ -207,15 +207,24 @@ export function latestOf(found: Iterable<Person | undefined>): Person | undefine
   return best;
 }
 
-/** The graph's people (D206) over the directories `sources` gives, asked anew at each lookup. */
+/**
+ * The graph's people (D206) over the directories `sources` gives, asked anew at each lookup. A
+ * username (D235) finds its holder as the directory that saw them last knows it, then that person
+ * as an id would: the latest sighting of their id, so that one account's old name for them does not
+ * hide what another saw since.
+ */
 export function peopleOf(
   sources: () => Iterable<{ person?(x: string): Person | undefined }>
 ): PeopleReader {
+  const latest = (x: string): Person | undefined => {
+    const found: (Person | undefined)[] = [];
+    for (const s of sources()) found.push(s.person?.(x));
+    return latestOf(found);
+  };
   return {
     person: (x) => {
-      const found: (Person | undefined)[] = [];
-      for (const s of sources()) found.push(s.person?.(x));
-      return latestOf(found);
+      const p = latest(x);
+      return p === undefined || p.id === x ? p : (latest(p.id) ?? p);
     },
   };
 }

@@ -141,10 +141,14 @@ A widget that shows people (who an ad was made for, who it is active for) keeps 
 id, and asks the shell for their names (bot-os.md D206): `people(ids)` answers, in the order asked,
 each a `WidgetPerson`: `{ id, known, username?, name?, bot?, label }`, `label` how the shell shows a
 person (`@alice`, else their display name, else the id), `known` false for an id no running
-connector has seen (show it as unknown, as the shell's cells do). The page asks the instance once
-for every id drawn at the same moment, and keeps each answer a minute; it rejects only when the
-instance gives no answer. Declare `"api": "2"` for a widget that uses it, so that an older shell
-refuses it with why rather than drawing it without `people`.
+connector has seen (show it as unknown, as the shell's cells do). A person it knows only by a
+username is asked by it (bot-os.md D235: digits, a leading `-` for a chat, are an id; any other text
+a username, `@` or not): a username some connector has seen answers as that person, and `id` is what
+was asked, `@username`; one none has seen is `known` false, its `label` `@username` (the shell's
+cells mark it `(unresolved)`). The page asks the instance once for every person drawn at the same
+moment, and keeps each answer a minute; it rejects only when the instance gives no answer. Declare
+`"api": "2"` for a widget that uses it, so that an older shell refuses it with why rather than
+drawing it without `people`.
 
 ```tsx
 import type { WidgetPerson, WidgetProps } from '@megabottron1999/core';
@@ -162,7 +166,7 @@ export default function Audience(props: WidgetProps<{ for: string[] }>) {
       title={`id ${p.id}`}
       style={{ color: p.known ? undefined : props.tokens.muted }}
     >
-      {p.known ? p.label : `${p.id} (unknown)`}{' '}
+      {p.known ? p.label : `${p.id} (${p.id.startsWith('@') ? 'unresolved' : 'unknown'})`}{' '}
     </span>
   ));
 }

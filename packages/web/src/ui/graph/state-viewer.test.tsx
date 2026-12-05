@@ -298,6 +298,66 @@ describe('the state viewer’s people (D206)', () => {
       within(screen.getByRole('table', { name: 'Friends' })).getByText('@alice')
     ).toBeDefined();
   });
+
+  it('draws a username as its person, or unresolved; sorts by the name shown, the known first (D235)', async () => {
+    forgetPeople();
+    const known: Record<string, unknown> = {
+      '1002': { id: '1002', name: 'Bob Stone', seen: 6 },
+      '@alice': { id: '1001', username: 'alice', seen: 5 },
+    };
+    fakeApi({
+      'POST /people/resolve': (body) => [
+        200,
+        {
+          people: Object.fromEntries(
+            (body as { ids: string[] }).ids.flatMap((k) =>
+              known[k] === undefined ? [] : [[k, known[k]]]
+            )
+          ),
+        },
+      ],
+    });
+    const person = { type: 'string', person: true };
+    const view: StateView = {
+      schema: {
+        type: 'object',
+        properties: {
+          seats: {
+            type: 'array',
+            description: 'Seats',
+            items: {
+              type: 'object',
+              properties: { who: { ...person, description: 'Who' }, seat: { type: 'number' } },
+            },
+          },
+        },
+      },
+      state: {
+        seats: [
+          { who: 'ghost', seat: 1 },
+          { who: '1002', seat: 2 },
+          { who: '@alice', seat: 3 },
+          { who: '1009', seat: 4 },
+        ],
+      },
+    };
+    render(<StateViewer view={view} />);
+    const seats = () => rows(screen.getByRole('table', { name: 'Seats' }));
+    await waitFor(() => expect(seats()[2]).toEqual(['@alice', '3']));
+    expect(seats()).toEqual([
+      ['@ghost (unresolved)', '1'],
+      ['Bob Stone', '2'],
+      ['@alice', '3'],
+      ['1009 (unknown)', '4'],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Who' }));
+    expect(seats().map((r) => r[1])).toEqual(['3', '2', '4', '1']);
+    // Descending: the known still first.
+    fireEvent.click(screen.getByRole('button', { name: /Who/u }));
+    expect(seats().map((r) => r[1])).toEqual(['2', '3', '1', '4']);
+    fireEvent.change(screen.getByLabelText('search Seats'), { target: { value: 'ghost' } });
+    expect(seats()).toEqual([['@ghost (unresolved)', '1']]);
+  });
 });
 
 describe('a series through time in the state viewer (D219)', () => {

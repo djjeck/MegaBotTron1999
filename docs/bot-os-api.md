@@ -420,11 +420,15 @@ the kind of section and nothing else; `format` says how a value is drawn.
   `{ path?, label?, widget, reads?, actions?, options? }` (D200; the row itself without a path,
   neither sorted nor searched), `format` one of `text`, `number`, `percent`, `datetime`, `relative`,
   `badge` (coloured by `tones`, `'*'` any other value: `neutral`, `info`, `success`, `warning`,
-  `danger`), `tags`, `image`, `carousel`, `person` (a person's id, or a list of them, by name:
-  `@username`, else their display name, the id on hover; an id no connector has seen, the id marked
-  unknown; D206); phase 1's `{ show, from }` of a picture column is still read, as
-  `{ format, source }`. A column with no `format` whose schema marks a person's id
-  (`.meta({ person: true })`, D206) is drawn as `person`.
+  `danger`), `tags`, `image`, `carousel`, `person` (a person, or a list of them, by name: an id, or
+  a username, D235; `@username`, else their display name, the id on hover; an id no connector has
+  seen, the id marked `(unknown)`; a username none has seen, `@username` marked `(unresolved)`;
+  D206); phase 1's `{ show, from }` of a picture column is still read, as `{ format, source }`. A
+  column with no `format` whose schema marks a person (`.meta({ person: true })`, D206) is drawn as
+  `person`. A table sorted by a person column orders by the name shown, without case; the unknown,
+  the unresolved and those not answered yet after the known, whichever the direction, by their text;
+  a list by its first (D235). Its search finds a person by the name shown, the display name, the id,
+  or a username value's text.
 - **A config field** (D205): a table's column or a drawer's field `{ config, label? }` shows a path
   of its node's config, as the node runs it (else its schema's default), as an input that writes it:
   a toggle, a choice (an enum), a number or a text, by its schema. `config` is dotted, a part may be
@@ -494,17 +498,17 @@ the kind of section and nothing else; `format` says how a value is drawn.
   D173), `read` and `act` (its node's reads and actions its placement names, as the view's own reads
   and a row's buttons; an action asks the node's leaves again), `openDialog` (the page's modal
   `<dialog>`, in the view's body, its title bar and ✕ staying as its body scrolls, D221), `tokens`
-  (`var(--view-<name>)`), since `"2"` `people(ids)` (the graph's people, D206: each
-  `{ id, known, username?, name?, bot?, label }`, in order), and since `"3"` `Chart` (the view's
-  chart as a component, D219: `<props.Chart chart={…} value={rows} />`, `chart` a `chart` or
-  `timeseries` leaf without its read, its controls included, Plot loaded once for the page) and
-  `fileUrl(name, from?)` (D220: a file's address, `GET /plugins/<node>/files/<name>` from the
-  page's, of its node or of the node bound to the input `from` its `files` names; it throws for
-  another, and answers undefined while that input is not wired). It runs in the page, with the
-  page's React: its `react`, `react/jsx-runtime` and `react-dom` imports are the app's, through the
-  page's import map (`packages/web/src/widget-runtime.ts`). One unknown, refused, not loaded or
-  failing shows why in its place, the page going on. A module's widget is never drawn on a node's
-  card.
+  (`var(--view-<name>)`), since `"2"` `people(ids)` (the graph's people, D206: ids or usernames,
+  D235; each `{ id, known, username?, name?, bot?, label }`, in order, `id` what was asked, an id's
+  digits or `@username`), and since `"3"` `Chart` (the view's chart as a component, D219:
+  `<props.Chart chart={…} value={rows} />`, `chart` a `chart` or `timeseries` leaf without its read,
+  its controls included, Plot loaded once for the page) and `fileUrl(name, from?)` (D220: a file's
+  address, `GET /plugins/<node>/files/<name>` from the page's, of its node or of the node bound to
+  the input `from` its `files` names; it throws for another, and answers undefined while that input
+  is not wired). It runs in the page, with the page's React: its `react`, `react/jsx-runtime` and
+  `react-dom` imports are the app's, through the page's import map
+  (`packages/web/src/widget-runtime.ts`). One unknown, refused, not loaded or failing shows why in
+  its place, the page going on. A module's widget is never drawn on a node's card.
 
 **Chat commands (P11).** A command of `interface.commands` has its `help` (the owner's words: the
 owner's menu, the UI, the agents), its `args`, its `aliases` (other names it answers to, in no menu;
@@ -1871,11 +1875,16 @@ wins). A plugin reads it through its context, with no edge, as it reads the cloc
 export: whatever holds ids it cannot name), undefined for one no running connector has seen; it
 keeps no copy of a name, which would go stale. The owner's pages read it through
 `POST /people/resolve` (§4.11): a view's column `format: 'person'`, a field a read's schema marks,
-the state viewer, and a module widget's `people(ids)` (§2, Views). **A schema marks a person's id**
-with zod's `.meta({ person: true })` (`"person": true` in its JSON Schema): on a text or a number,
-on a list's items, or on a record's keys (`z.record(z.string().meta({ person: true }), …)`, its
-`propertyNames`). Nothing is looked up from the network: an id no connector has seen is drawn as the
-id, marked unknown.
+the state viewer, and a module widget's `people(ids)` (§2, Views). **A schema marks a person** with
+zod's `.meta({ person: true })` (`"person": true` in its JSON Schema): on a text or a number, on a
+list's items, or on a record's keys (`z.record(z.string().meta({ person: true }), …)`, its
+`propertyNames`). **A person value is an id or a username** (bot-os.md D235, by D167's rule for an
+edge's `senders`): digits, a leading `-` for a chat, or a whole number, are an id; any other text a
+username, a leading `@` stripped, for a person a module knows only by name (a bot's text names them,
+and no account has read them yet). A username the graph's people know is drawn as that person,
+exactly as an id is: its holder, as the latest sighting of their id knows them (`ctx.people.person`
+answers the same). Nothing is looked up from the network: an id no connector has seen is drawn as
+the id, marked `(unknown)`; a username none has seen, as `@username`, marked `(unresolved)`.
 
 **Edits** (bot-os.md D144): a message is heard once, as it was sent (`onMessage`). A plugin that
 reads what a message becomes (a bot's menu, which its buttons edit in place) asks for edits as well:
@@ -2829,12 +2838,14 @@ by any name, nor its own account's chat (a chat with itself), bot-os.md D96);
 `{ running, people }`, most recently seen first, a search matching an id, or a part of a username or
 a name; none from a connector that keeps no directory; 404 for a node that is not a connector);
 `POST /people/resolve` `{ ids }` (the graph's people, §4.5, bot-os.md D206:
-`{ people: { <id>: Person } }`, each id, a text or a whole number, or a username, that some running
-connector has seen, as the one that saw them last knows them, the others left out; at most 1000 ids,
-400 for a body that is no list of them); `GET /drift`; `GET /files` (every store that keeps files,
-bot-os.md D203: `[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`,
-`store` an instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the
-plugin, none for an instance no node uses; read whatever the nodes' state);
+`{ people: { <asked>: Person } }`, each id (a text of digits, a leading `-` for a chat, or a whole
+number) or username (any other text, `@` or not, without case, D235) that some running connector has
+seen, as the one that saw them last knows them, keyed by what was asked, the others left out; a
+username's holder answered as their id is; at most 1000, 400 for a body that is no list of them);
+`GET /drift`; `GET /files` (every store that keeps files, bot-os.md D203:
+`[{ store, shared, plugin?, nodes, files: [{ name, size, type, written }], used }]`, `store` an
+instance's id or `shared:<plugin>`, `nodes` the nodes on the instance or each node of the plugin,
+none for an instance no node uses; read whatever the nodes' state);
 `GET /events?limit=100&type=<prefix>&hours=24&level=<level>` (the event log's latest records, newest
 first, those at `level` or above, bot-os.md D204; every level without); `POST /off`, `/on`, `/kill`;
 `GET` and `POST /settings`; `GET /graph` and `GET /graph/view` (§4.12); `POST /plugins/<id>/kill`

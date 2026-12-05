@@ -2,8 +2,9 @@
  * A value as a view shows it (docs/bot-os.md D170): by its column's `format`, a text, a number (its
  * `unit` after it), a percent, a time (`datetime`, or how long ago or until, `relative`), a badge
  * coloured by its value (`tones`), a list of tags, or a picture, or a list of them one at a time
- * (`image`, `carousel`, from the node's files or a media, D157, D163), or a person's id by name
- * (`person`, D206; a field its schema marks `person: true` without a format of its own). Text is
+ * (`image`, `carousel`, from the node's files or a media, D157, D163), or a person, an id or a
+ * username, by name (`person`, D206, D235; a field its schema marks `person: true` without a format
+ * of its own). Text is
  * drawn as text, never as HTML: an item's name or a caption is a player's.
  */
 import type { ReactNode } from 'react';
@@ -18,7 +19,7 @@ import type {
 import type { CarouselAt } from '#src/ui/graph/TableRow.tsx';
 import { CarouselCell, PictureCell, pictureSrc } from '#src/ui/graph/TableRow.tsx';
 import { at, fieldsOf, relative, timeOf, utc, words } from '#src/ui/graph/widget-text.ts';
-import { peopleText, PersonName } from '#src/ui/people.tsx';
+import { peopleOrder, peopleText, PersonName } from '#src/ui/people.tsx';
 import { ConfigCell } from './ConfigField.tsx';
 import { ModuleWidget } from './ModuleWidget.tsx';
 
@@ -98,12 +99,23 @@ export function formatted(value: unknown, format: Format, unit?: string, now = D
   }
 }
 
-/** What a column sorts by: a number for numbers and times, else its text without case. */
+/**
+ * What a column sorts by: a number for numbers and times, else its text without case; a person by
+ * the name shown (D235), after `sortRank`.
+ */
 export function sortKey(value: unknown, format: Format): number | string {
-  if (typeof value === 'number' && format !== 'person') return value;
+  if (format === 'person') return peopleOrder(value).text;
+  if (typeof value === 'number') return value;
   if (format === 'datetime' || format === 'relative') return timeOf(value) ?? words(value);
-  if (format === 'person') return peopleText(value).replace(/^@/u, '').toLowerCase();
   return words(value).toLowerCase();
+}
+
+/**
+ * What a column sorts by first, whichever its direction: a person known (0), before one unknown,
+ * unresolved or not answered yet (1), before no person (2), D235; 0 for any other format.
+ */
+export function sortRank(value: unknown, format: Format): number {
+  return format === 'person' ? peopleOrder(value).rank : 0;
 }
 
 /** The addresses of a carousel's pictures (D163): those of its list that are one. */

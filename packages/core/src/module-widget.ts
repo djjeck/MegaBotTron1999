@@ -152,13 +152,16 @@ export interface WidgetDialogOptions {
 }
 
 /**
- * A person as a widget is told of them (`WidgetProps.people`, bot-os.md D206): by the id it asked,
- * what the graph's people directory knows, and how the shell shows them.
+ * A person as a widget is told of them (`WidgetProps.people`, bot-os.md D206): by the id or the
+ * username it asked (D235), what the graph's people directory knows, and how the shell shows them.
  */
 export interface WidgetPerson {
-  /** The id asked, as a text. */
+  /** What was asked, as a text: an id's digits, or a username as `@username` (D235). */
   id: string;
-  /** Whether a running connector has seen them; false for an id none has (show it as unknown). */
+  /**
+   * Whether a running connector has seen them; false for an id or a username none has (show it as
+   * unknown, or a username as unresolved).
+   */
   known: boolean;
   /** Their username when last seen, without `@`. */
   username?: string;
@@ -166,7 +169,10 @@ export interface WidgetPerson {
   name?: string;
   /** Whether they are a bot, where the network said. */
   bot?: boolean;
-  /** How the shell shows them: `@username`, else their display name, else the id. */
+  /**
+   * How the shell shows them: `@username`, else their display name, else what was asked (the id, or
+   * `@username` for a username none has seen).
+   */
   label: string;
 }
 
@@ -240,11 +246,12 @@ export interface WidgetProps<V = unknown, O = Readonly<Record<string, unknown>>>
   /** The view's theme tokens, as CSS values (`tokens.accent` is `var(--view-accent)`). */
   tokens: WidgetTokens;
   /**
-   * The people these ids name (widget API `"2"`, bot-os.md D206), in the order asked: each as the
-   * graph's people directory knows them, its `label` how the shell shows a person (`@alice`),
-   * `known` false for an id no running connector has seen. A number is taken as its digits. Asked
-   * of the instance in batches with the page's other lookups, and kept a minute; it never rejects
-   * for an id, only for no answer.
+   * The people these ids or usernames name (widget API `"2"`, bot-os.md D206, D235: digits, a
+   * leading `-` for a chat, are an id; any other text a username, `@` or not), in the order asked:
+   * each as the graph's people directory knows them, its `label` how the shell shows a person
+   * (`@alice`), `known` false for one no running connector has seen. A number is taken as its
+   * digits. Asked of the instance in batches with the page's other lookups, and kept a minute; it
+   * never rejects for a person, only for no answer.
    */
   people(ids: readonly (string | number)[]): Promise<WidgetPerson[]>;
   /**

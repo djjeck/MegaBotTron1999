@@ -134,7 +134,11 @@ describe('the graph’s people (D206)', () => {
     user.see({ senderId: '1002', senderName: 'Bob', senderBot: false, time: 3 });
     const people = peopleOf(() => [bot, user, {}]);
     expect(people.person('1001')).toEqual({ id: '1001', username: 'alice_b', seen: 9 });
-    expect(people.person('alice')?.id).toBe('1001');
+    // A username its holder had where last seen by one account: the person as the latest saw them
+    // (D235), not as that account's older sighting.
+    expect(people.person('alice')).toEqual({ id: '1001', username: 'alice_b', seen: 9 });
+    expect(people.person('@Alice_B')?.id).toBe('1001');
+    expect(people.person('@nobody')).toBeUndefined();
     expect(people.person('1002')?.name).toBe('Bob');
     expect(people.person('1003')).toBeUndefined();
     expect(latestOf([])).toBeUndefined();

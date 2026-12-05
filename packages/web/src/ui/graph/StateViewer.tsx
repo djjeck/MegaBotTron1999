@@ -11,9 +11,11 @@
  * - a list of plain values: the values, in a line;
  * - a plain value: a line, labelled by its schema's description (its key without one).
  *
- * A value its schema marks as a person's id (`person: true`, zod's `.meta({ person: true })`, bot-os.md
- * D206), a list of them, or a map's key so marked (`propertyNames`), is drawn by name: `@username`,
- * else their display name, the id on hover; an id no connector has seen, as the id marked unknown.
+ * A value its schema marks as a person (`person: true`, zod's `.meta({ person: true })`, bot-os.md
+ * D206: an id or a username, D235), a list of them, or a map's key so marked (`propertyNames`), is
+ * drawn by name: `@username`, else their display name, the id on hover; an id no connector has seen,
+ * as the id marked unknown; a username none has seen, as `@username` marked unresolved. A table
+ * sorts such a column by the name shown, the people known first.
  *
  * A value its schema marks as a series through time (`series`, zod's
  * `.meta({ series: { time: 't', value: 'value' } })`, bot-os.md D219), a list of points or a record
@@ -29,7 +31,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import type { JsonSchema, SectionFreshness, StateView } from '#src/ui/api.ts';
 import { api, ApiError, seg } from '#src/ui/api.ts';
 import { poll } from '#src/ui/hooks.ts';
-import { peopleSearchText, PersonName } from '#src/ui/people.tsx';
+import { peopleOrder, peopleSearchText, PersonName, usePeopleAnswered } from '#src/ui/people.tsx';
 
 /** The shell's chart (D174, D219), a chunk of its own, loaded only to draw one. */
 const Chart = lazy(() => import('#src/ui/view/Chart.tsx'));
@@ -213,7 +215,9 @@ function ItemTable(props: { label: string; items: unknown[]; schema: JsonSchema 
     ),
   ];
   const person = (c: string): boolean => isPerson(plainOf(props_[c]));
-  // A person is found by their username, their name or their id (D206).
+  // Sorted and searched by the names shown: again as they are answered.
+  usePeopleAnswered(columns.some(person));
+  // A person is found by their username, their name, their id or the username kept (D206, D235).
   const searched = (row: Record<string, unknown>, c: string): string =>
     person(c) ? peopleSearchText(row[c]) : text(row[c]);
   const wanted = search.trim().toLowerCase();
@@ -226,6 +230,13 @@ function ItemTable(props: { label: string; items: unknown[]; schema: JsonSchema 
     rows.sort((a, b) => {
       const x = a[sort.key];
       const y = b[sort.key];
+      if (person(sort.key)) {
+        // By the name shown, the people known first whichever the direction (D235).
+        const [p, q] = [peopleOrder(x), peopleOrder(y)];
+        if (p.rank !== q.rank) return p.rank - q.rank;
+        const order = p.text.localeCompare(q.text);
+        return sort.down ? -order : order;
+      }
       const order =
         typeof x === 'number' && typeof y === 'number'
           ? x - y

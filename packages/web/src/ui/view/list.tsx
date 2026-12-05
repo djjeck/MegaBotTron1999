@@ -7,9 +7,9 @@
 import { useState } from 'react';
 import type { Format } from '#src/ui/api.ts';
 import { at, words } from '#src/ui/graph/widget-text.ts';
-import { peopleSearchText } from '#src/ui/people.tsx';
+import { peopleSearchText, usePeopleAnswered } from '#src/ui/people.tsx';
 import type { Col } from './cells.tsx';
-import { formatted, sortKey } from './cells.tsx';
+import { formatted, sortKey, sortRank } from './cells.tsx';
 
 /** How a list is searched, sorted and paged, as its section says. */
 export interface ListSpec {
@@ -45,6 +45,8 @@ export function useList(rows: readonly unknown[], spec: ListSpec, cols: readonly
   const [page, setPage] = useState(0);
   const capped = rows.slice(0, spec.max ?? rows.length);
   const formats = new Map<string, Format>(cols.map((c) => [c.path, c.format]));
+  // Sorted and searched by the names shown: again as they are answered.
+  usePeopleAnswered(cols.some((c) => c.format === 'person'));
   const searched = (() => {
     const q = query.trim().toLowerCase();
     if (spec.search === undefined || q === '') return capped;
@@ -54,7 +56,7 @@ export function useList(rows: readonly unknown[], spec: ListSpec, cols: readonly
     return capped.filter((row) =>
       paths.some((p) => {
         const f = formats.get(p) ?? 'text';
-        // A person is found by their username, their name or their id (D206).
+        // A person is found by their username, their name, their id or the username kept (D206, D235).
         const text = f === 'person' ? peopleSearchText(at(row, p)) : formatted(at(row, p), f);
         return text.toLowerCase().includes(q);
       })
@@ -65,6 +67,9 @@ export function useList(rows: readonly unknown[], spec: ListSpec, cols: readonly
       ? searched
       : [...searched].sort((a, b) => {
           const f = formats.get(sort.path) ?? 'text';
+          // People known come first, whichever the direction (D235).
+          const rank = sortRank(at(a, sort.path), f) - sortRank(at(b, sort.path), f);
+          if (rank !== 0) return rank;
           const x = sortKey(at(a, sort.path), f);
           const y = sortKey(at(b, sort.path), f);
           const by =

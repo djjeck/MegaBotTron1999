@@ -862,10 +862,25 @@ describe('controlServer', () => {
         },
       },
     ]);
-    expect(await post({ ids: 'alice' })).toEqual([400, { error: 'ids: a list of ids' }]);
+    // Usernames too (D235), `@` or not, without case: the person as the latest sighting knows them,
+    // keyed by what was asked.
+    expect(await post({ ids: ['alice', '@QuestBot', 'questbot', '@nobody'] })).toEqual([
+      200,
+      {
+        people: {
+          alice: { id: '1001', username: 'alice_b', seen: 9 },
+          '@QuestBot': { id: '1003', username: 'QuestBot', seen: 7 },
+          questbot: { id: '1003', username: 'QuestBot', seen: 7 },
+        },
+      },
+    ]);
+    expect(await post({ ids: 'alice' })).toEqual([
+      400,
+      { error: 'ids: a list of ids or usernames' },
+    ]);
     expect(await post({ ids: ['1001', 1.5] })).toEqual([
       400,
-      { error: 'ids.1: an id, a text or a whole number' },
+      { error: 'ids.1: an id or a username, a text or a whole number' },
     ]);
     expect(await post({ ids: Array.from({ length: 1001 }, (_, i) => String(i)) })).toEqual([
       400,
