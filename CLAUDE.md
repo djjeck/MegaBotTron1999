@@ -49,6 +49,12 @@ start. The check fails too if the Dockerfile's start command gains a flag or `NO
 it only warns when your Node differs from the image's. Run `npm run format` to fix formatting.
 Address every error before marking a sub-task complete.
 
+**On a Windows checkout, run the checks on Linux, under WSL** (Node 24 on WSL's PATH):
+`wsl -e bash scripts/wsl-ci.sh` from the repository's root copies the checkout into
+`~/wsl-ci/<its folder name>` in WSL, installs its dependencies there when the lockfile changed, and
+runs `npm run ci` (or the npm script named after it). It fixes nothing: fix the Windows checkout,
+then run it again.
+
 ## Rules
 
 - **Docs change in the same commit as the behaviour.** A change to the API, the image, a decision or
