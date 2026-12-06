@@ -95,23 +95,31 @@ function chats(handlers?: Handlers, allow?: PublicCommandsOptions['allow']) {
     await stub.bot.handleUpdate(stub.text(chat, from, text, username));
     await new Promise((r) => setTimeout(r, 10));
   };
-  /** Taps the button with callback data `data` on the last message sent to `chat`. */
+  /**
+   * Taps the button with callback data `data` on the last message sent to `chat`: a photo message
+   * with its picture now, if it was sent as one.
+   */
   const press = async (chat: number, from: number, data: string, username?: string) => {
     const last = sent()
       .filter((c) => c.payload['chat_id'] === chat)
       .at(-1);
     const message = Number(last?.payload['message_id'] ?? lastId(chat));
-    await stub.bot.handleUpdate(stub.tap(chat, from, data, message, username));
+    await stub.bot.handleUpdate(stub.tap(chat, from, data, message, username, pictures.get(chat)));
     await new Promise((r) => setTimeout(r, 10));
   };
-  // The message id the stub gave the last message sent to a chat.
+  // The message id the stub gave the last message sent to a chat, and its picture now if a photo.
   const ids = new Map<number, number>();
+  const pictures = new Map<number, string | undefined>();
   stub.bot.api.config.use(async (prev, method, payload, signal) => {
     const res = await prev(method, payload, signal);
-    const r = (res as { result?: { message_id?: number } }).result;
+    const r = (res as { result?: { message_id?: number; photo?: { file_id: string }[] } }).result;
     const chat = (payload as { chat_id?: number }).chat_id;
-    if (method === 'sendMessage' && chat !== undefined && r?.message_id !== undefined)
+    const picture = r?.photo?.at(-1)?.file_id;
+    if (chat === undefined || r?.message_id === undefined) return res;
+    if (method === 'sendMessage' || method === 'sendPhoto') {
       ids.set(chat, r.message_id);
+      pictures.set(chat, picture);
+    } else if (method === 'editMessageMedia') pictures.set(chat, picture);
     return res;
   });
   const lastId = (chat: number) => ids.get(chat) ?? 0;
@@ -655,6 +663,270 @@ describe('installPublicCommands', () => {
       await c.press(-100999, 1, '/span 1', 'ally');
       expect(seen).toEqual(['other', '/nothing']);
       expect(c.edits()).toEqual([]);
+    });
+  });
+
+  describe('a photo answer’s buttons (D236)', () => {
+    const PICTURES = ['file-a', 'file-b', 'file-c'];
+    /** A carousel's buttons under picture `n`: the one before, the one after, and the pick. */
+    const nav = (n: number) => [
+      [
+        { label: '◀️', action: `/pic ${(n + 2) % 3}` },
+        { label: '▶️', action: `/pic ${(n + 1) % 3}` },
+      ],
+      [{ label: 'Pick', action: `/pick ${n}` }],
+    ];
+    const ids: (string | undefined)[] = [];
+    /**
+     * `/pic n` shows picture n with its buttons (`/pic n brief`: to delete from a group in a
+     * second); `/pick n` confirms under it, in Markdown.
+     */
+    const carousel = (more: Handlers = {}) => {
+      ids.length = 0;
+      return chats({
+        pic: async (a, r) => {
+          const [arg = '', brief] = r.args.split(' ');
+          const n = Number(arg);
+          const id = await a.photo(PICTURES[n] ?? '', `Picture ${n + 1} of 3`, undefined, {
+            buttons: nav(n),
+            ...(brief === 'brief' && { deleteInGroupAfterMs: 1000 }),
+          });
+          ids.push(id);
+        },
+        pick: (a, r) => a.text(`**Picked** ${r.args}`, 'markdown', { buttons: [] }),
+        ...more,
+      });
+    };
+    const calls = (c: ReturnType<typeof chats>, method: string) =>
+      c.calls.filter((x) => x.method === method).map((x) => x.payload);
+
+    it('sends a photo with its buttons, and a tap redraws its picture, caption and buttons at once', async () => {
+      const c = carousel();
+      await c.feed(PLAYER, PLAYER, '/pic');
+      expect(calls(c, 'sendPhoto')).toEqual([
+        expect.objectContaining({ chat_id: PLAYER, photo: 'file-a', caption: 'Picture 1 of 3' }),
+      ]);
+      expect(callbackData(c.calls)).toEqual(['/pic 2', '/pic 1', '/pick 0']);
+      const id = c.lastId(PLAYER);
+      await c.press(PLAYER, PLAYER, '/pic 1');
+      expect(calls(c, 'editMessageMedia')).toEqual([
+        {
+          chat_id: PLAYER,
+          message_id: id,
+          media: { type: 'photo', media: 'file-b', caption: 'Picture 2 of 3' },
+          reply_markup: {
+            inline_keyboard: nav(1).map((row) =>
+              row.map((b) => ({ text: b.label, callback_data: b.action }))
+            ),
+          },
+        },
+      ]);
+      // Redrawn, not sent anew; each with the picture's id, the largest size's.
+      expect(calls(c, 'sendPhoto')).toHaveLength(1);
+      expect(ids).toEqual([
+        expect.stringMatching(/^photo-\d+$/u),
+        expect.stringMatching(/^photo-\d+$/u),
+      ]);
+      expect(ids[1]).not.toBe(ids[0]);
+      expect(c.warned).toEqual([]);
+    });
+
+    it('redraws a photo message’s caption for a text, its picture kept, its buttons replaced', async () => {
+      const c = carousel();
+      await c.feed(GROUP, 1, '/pic');
+      await c.press(GROUP, 1, '/pick 0');
+      expect(calls(c, 'editMessageCaption')).toEqual([
+        {
+          chat_id: GROUP,
+          message_id: c.lastId(GROUP),
+          caption: '<b>Picked</b> 0',
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: [] },
+        },
+      ]);
+      expect(calls(c, 'editMessageMedia')).toEqual([]);
+      expect(calls(c, 'editMessageText')).toEqual([]);
+    });
+
+    it('refuses a text over CAPTION_MAX under a picture, before sending', async () => {
+      const c = carousel({ pick: (a) => a.text('x'.repeat(1025)) });
+      await c.feed(PLAYER, PLAYER, '/pic');
+      await c.press(PLAYER, PLAYER, '/pick 0');
+      expect(calls(c, 'editMessageCaption')).toEqual([]);
+      expect(c.warned).toEqual([
+        'pick: answer failed: Error: a caption of 1025 characters, over the 1024 a photo may carry',
+      ]);
+    });
+
+    it('refuses a photo answering a tap on a text message, unless keep sends it anew', async () => {
+      const c = carousel({
+        list: (a) => a.text('Drafts', undefined, { buttons: [[{ label: '1', action: '/pic 1' }]] }),
+        open: (a) =>
+          a
+            .photo('file-c', 'Draft 3', undefined, { keep: true, buttons: nav(2) })
+            .then(() => undefined),
+        again: (a) => a.text('Drafts again', undefined, { keep: true }),
+      });
+      await c.feed(PLAYER, PLAYER, '/list');
+      const list = c.lastId(PLAYER);
+      await c.press(PLAYER, PLAYER, '/pic 1');
+      expect(c.warned).toEqual([
+        'pic: answer failed: Error: a text message cannot be redrawn as a photo: keep: true sends the photo as a new message',
+      ]);
+      expect(calls(c, 'editMessageText')).toEqual([]);
+      expect(calls(c, 'sendPhoto')).toEqual([]);
+      // keep: a new message, not in reply; the list tapped left as it is.
+      await c.bot.handleUpdate(c.tap(PLAYER, PLAYER, '/open', list));
+      await c.bot.handleUpdate(c.tap(PLAYER, PLAYER, '/again', list));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(calls(c, 'sendPhoto')).toEqual([
+        expect.objectContaining({
+          chat_id: PLAYER,
+          photo: 'file-c',
+          caption: 'Draft 3',
+          reply_markup: expect.objectContaining({ inline_keyboard: expect.any(Array) }),
+        }),
+      ]);
+      expect(calls(c, 'sendPhoto')[0]?.['reply_parameters']).toBeUndefined();
+      expect(calls(c, 'sendMessage').at(-1)).toMatchObject({ text: 'Drafts again' });
+      expect(calls(c, 'sendMessage').at(-1)?.['reply_parameters']).toBeUndefined();
+      expect(calls(c, 'editMessageText')).toEqual([]);
+    });
+
+    it('deletes a photo from the group only when asked, counted again from a redraw', async () => {
+      const c = carousel();
+      await c.feed(GROUP, 1, '/pic');
+      await c.feed(PLAYER, PLAYER, '/pic 0 brief');
+      // Not asked in the group; asked in a private chat, which keeps it.
+      expect(c.scheduled).toEqual([]);
+      c.later(PER_USER_MS);
+      await c.feed(GROUP, 1, '/pic 0 brief');
+      const id = c.lastId(GROUP);
+      await c.press(GROUP, 1, '/pic 1 brief');
+      expect(c.scheduled.map((s) => s.ms)).toEqual([1000, 1000]);
+      const [first, second] = c.scheduled.splice(0);
+      first?.fn();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(c.deleted()).toEqual([]);
+      second?.fn();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(c.deleted()).toEqual([[GROUP, id]]);
+    });
+
+    it('takes an unchanged picture as done, with no id, and reports another failure', async () => {
+      const c = carousel();
+      let refusal = 'Bad Request: message is not modified';
+      c.bot.api.config.use((prev, method, payload, signal) =>
+        method === 'editMessageMedia' || method === 'editMessageCaption'
+          ? Promise.reject(new Error(refusal))
+          : prev(method, payload, signal)
+      );
+      await c.feed(PLAYER, PLAYER, '/pic');
+      await c.press(PLAYER, PLAYER, '/pic 0');
+      await c.press(PLAYER, PLAYER, '/pick 0');
+      expect(c.warned).toEqual([]);
+      expect(ids).toEqual([expect.stringMatching(/^photo-/u), undefined]);
+      refusal = 'Bad Request: chat not found';
+      await c.press(PLAYER, PLAYER, '/pic 1');
+      expect(c.warned).toEqual(['pic: answer failed: Error: Bad Request: chat not found']);
+    });
+
+    it('takes a redraw Telegram answers with no message as done, with no id', async () => {
+      const c = carousel();
+      c.bot.api.config.use((prev, method, payload, signal) =>
+        method === 'editMessageMedia'
+          ? Promise.resolve({ ok: true, result: true } as never)
+          : prev(method, payload, signal)
+      );
+      await c.feed(PLAYER, PLAYER, '/pic');
+      await c.press(PLAYER, PLAYER, '/pic 1');
+      expect(ids).toEqual([expect.stringMatching(/^photo-/u), undefined]);
+      expect(c.warned).toEqual([]);
+    });
+
+    it('does the same in the author’s chat, through the switchboard', async () => {
+      ids.length = 0;
+      const c = chats({
+        map: async (a, r) => {
+          const n = Number(r.args || '0');
+          const buttons = [
+            [{ label: '▶️', action: `/map ${n + 1}` }],
+            [{ label: 'Pick', action: '/countdown' }],
+          ];
+          ids.push(
+            await a.photo(PICTURES[n] ?? '', `Picture ${n + 1} of 3`, undefined, { buttons })
+          );
+        },
+        countdown: (a) => a.text('**Picked**', 'markdown', { buttons: [] }),
+        status: (a) =>
+          a.text('Drafts', undefined, {
+            buttons: [
+              [{ label: 'Draft 2', action: '/map 1' }],
+              [{ label: 'New', action: '/brief' }],
+            ],
+          }),
+        brief: async (a) => void (await a.photo('file-c', 'Draft 3', undefined, { keep: true })),
+      });
+      await c.feed(AUTHOR, AUTHOR, '/map');
+      const [next, pick] = callbackData(c.calls);
+      // The switchboard's own buttons.
+      expect(next).toMatch(/^~.*\/map 1$/u);
+      const id = c.lastId(AUTHOR);
+      await c.press(AUTHOR, AUTHOR, next ?? '');
+      expect(calls(c, 'editMessageMedia')).toEqual([
+        expect.objectContaining({
+          chat_id: AUTHOR,
+          message_id: id,
+          media: expect.objectContaining({ media: 'file-b', caption: 'Picture 2 of 3' }),
+        }),
+      ]);
+      // A text under the picture: its caption, the picture as it is now kept, and no buttons.
+      await c.press(AUTHOR, AUTHOR, pick ?? '');
+      expect(calls(c, 'editMessageMedia')[1]).toMatchObject({
+        message_id: id,
+        media: { media: expect.stringMatching(/^photo-/u), caption: '<b>Picked</b>' },
+        reply_markup: { inline_keyboard: [] },
+      });
+      // The switchboard gives no id for a picture it edited.
+      expect(ids).toEqual([expect.stringMatching(/^photo-/u), undefined]);
+      expect(calls(c, 'editMessageText')).toEqual([]);
+      // A text message: a photo does not redraw it, but goes anew with keep.
+      await c.feed(AUTHOR, AUTHOR, '/status');
+      const [draft, fresh] = callbackData(c.calls).slice(-2);
+      await c.press(AUTHOR, AUTHOR, draft ?? '');
+      expect(c.warned).toEqual([
+        'map: answer failed: Error: a text message cannot be redrawn as a photo: keep: true sends the photo as a new message',
+      ]);
+      await c.press(AUTHOR, AUTHOR, fresh ?? '');
+      expect(calls(c, 'sendPhoto').map((p) => [p['photo'], p['caption']])).toEqual([
+        ['file-a', 'Picture 1 of 3'],
+        ['file-c', 'Draft 3'],
+      ]);
+      expect(calls(c, 'editMessageMedia')).toHaveLength(2);
+    });
+
+    it('sends a late answer’s photo with its buttons (D208)', async () => {
+      const stub = stubBot();
+      const switchboard = new Switchboard({
+        api: stub.bot.api,
+        topics: telegramTopics(AUTHOR),
+        commands: { [AUTHOR_TOPIC]: [] },
+      });
+      stub.bot.use(switchboard);
+      const later = installPublicCommands(switchboard, stub.bot, {
+        handlers: { pic: () => Promise.resolve() },
+        authorId: AUTHOR,
+        now: () => T0,
+        api: stub.bot.api,
+      });
+      const id = await later('pic', { chat: String(PLAYER), message: '8' })?.photo(
+        'file-b',
+        'Picture 2 of 3',
+        undefined,
+        { buttons: nav(1) }
+      );
+      expect(id).toMatch(/^photo-/u);
+      expect(callbackData(stub.calls)).toEqual(['/pic 0', '/pic 2', '/pick 1']);
     });
   });
 

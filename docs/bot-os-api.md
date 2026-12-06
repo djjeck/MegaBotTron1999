@@ -532,23 +532,24 @@ The answer is the surface's (D29), within the edge: the handler says what to ans
 text, plain, Markdown (`'markdown'`) or Telegram HTML (`'html'`, §4.6, bot-os.md D164),
 `text(text, format?, options?)`, with buttons that each run a command again and an expiry in a
 group; a photo, as a `Media` (§4.18) or by the network's id of one sent before, with a caption under
-it if given, plain, Markdown or HTML as a text is, `photo(photo, caption?, format?)`, as
-`answer.photo(photo, caption, 'html')`: a caption over `CAPTION_MAX`, Telegram's 1024 characters (an
-HTML caption's, those of the text it shows), and bytes no JPEG, PNG, GIF or WebP or not the type
-they say (`photoRefusal`, bot-os.md D153), are refused, thrown and logged `refused`, before anything
-is sent, bot-os.md D150), and the surface sends it in reply to the asker (`Asker`: the network's id
-and username, and whether it is the owner), in the chat asked; each answer is recorded as a send
-(`core.send`, its `origin` `command /<name>`, `sent` or `failed`), and a dry-run edge logs it
-(`dry-run`) and sends nothing. **Who asked** (bot-os.md D234): the `Request` carries the `Asker` its
-`allow` was given (`asker`: `{ id, username?, owner? }`), set by the surface for every command it
-serves, the plugins' and the core's own, typed or tapped (a button runs its command again, its
-handler told who tapped), on a live edge and a dry run alike (a dry run holds the answer, not the
-request); so a handler answers about whoever asked from its request alone, never from a note its
-`allow` left. It is absent only where the network names no person: a command posted in a Telegram
-channel (no `from`, only the channel as `sender_chat`), which `allow` sees with no asker and refuses
-whenever a check exists. **An answer later** (bot-os.md D208): the `Request` carries the network's
-id of the message that asked (`message`, a Telegram message's) and, for a command an edge serves
-asked in a chat, its reply address (`reply`, a `ReplyAddress`:
+it if given, plain, Markdown or HTML as a text is, and the same options as a text (bot-os.md D236),
+`photo(photo, caption?, format?, options?)`, as `answer.photo(photo, caption, 'html')`, resolving
+with the network's id for the photo where it gives one: a caption over `CAPTION_MAX`, Telegram's
+1024 characters (an HTML caption's, those of the text it shows), and bytes no JPEG, PNG, GIF or WebP
+or not the type they say (`photoRefusal`, bot-os.md D153), are refused, thrown and logged `refused`,
+before anything is sent, bot-os.md D150), and the surface sends it in reply to the asker (`Asker`:
+the network's id and username, and whether it is the owner), in the chat asked; each answer is
+recorded as a send (`core.send`, its `origin` `command /<name>`, `sent` or `failed`), and a dry-run
+edge logs it (`dry-run`) and sends nothing. **Who asked** (bot-os.md D234): the `Request` carries
+the `Asker` its `allow` was given (`asker`: `{ id, username?, owner? }`), set by the surface for
+every command it serves, the plugins' and the core's own, typed or tapped (a button runs its command
+again, its handler told who tapped), on a live edge and a dry run alike (a dry run holds the answer,
+not the request); so a handler answers about whoever asked from its request alone, never from a note
+its `allow` left. It is absent only where the network names no person: a command posted in a
+Telegram channel (no `from`, only the channel as `sender_chat`), which `allow` sees with no asker
+and refuses whenever a check exists. **An answer later** (bot-os.md D208): the `Request` carries the
+network's id of the message that asked (`message`, a Telegram message's) and, for a command an edge
+serves asked in a chat, its reply address (`reply`, a `ReplyAddress`:
 `{ connector, command, chat, message? }`), plain data the plugin may keep; `ctx.answer(reply)`
 answers by it in a later turn or after a restart, through the commands edge it came in on, with no
 chat-out edge: the connector's surface makes the answer for that chat
@@ -589,6 +590,49 @@ command: as typed (`/report 8`), or in short, `name:args` or a bare name (`opt:f
 command again and redraws the message tapped with its answer, unless the answer says `keep`. The
 core adds its own commands after the plugins' (§4.11); a plugin's command of one of their names
 fails the load.
+
+**Answers, their buttons and redraws** (bot-os.md D236). `AnswerOptions` are a text's and a photo's
+alike: `buttons` (rows of `{ label, action }`), `deleteInGroupAfterMs` and `keep`. An answer is sent
+with its buttons wherever it goes: a typed command's, a late answer's (`ctx.answer`, D208), the
+owner's chat's (through the switchboard's `send`, a photo with its `buttons`). A tap is always on a
+message's buttons (tapping a picture only opens it on the player's device, and tells the bot
+nothing); its answer redraws the message tapped by what that message is and what answers it:
+
+| Message tapped | Answer | Redraw                                                                                                                                                                                |
+| -------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| text           | text   | the text and the buttons (`editMessageText`)                                                                                                                                          |
+| photo          | photo  | the picture, its caption and the buttons at once (one `editMessageMedia`, the caption with its parse mode, the buttons in `reply_markup`), resolving with the new picture's id        |
+| photo          | text   | the text becomes the caption, the picture kept, the buttons replaced (`editMessageCaption`); a text over `CAPTION_MAX` is refused before sending                                      |
+| text           | photo  | refused, thrown (`AnswerRefused`) and logged `refused` before sending: Telegram cannot turn a text message into a photo message; a handler that means a new picture says `keep: true` |
+
+```ts
+// A carousel: ◀️ ▶️ between the pictures made so far, and one to pick the picture shown.
+pic: { run: (answer, { args }) => {
+  const n = Number(args || '0');
+  const at = (k: number) => `/pic ${(k + pictures.length) % pictures.length}`;
+  return answer.photo(pictures[n], `Picture ${n + 1} of ${pictures.length}`, undefined, {
+    buttons: [
+      [{ label: '◀️', action: at(n - 1) }, { label: '▶️', action: at(n + 1) }],
+      [{ label: 'Pick', action: `/pick ${n}` }],
+    ],
+  });
+} },
+// A confirmation under the picture, which stays.
+pick: { run: (answer, { args }) => answer.text(`Picked ${args}`, undefined, { buttons: [] }) },
+// From a list of texts, a picture in a new message: a text message cannot become a photo.
+draft: { run: (answer, { args }) => answer.photo(drafts[args], undefined, undefined, { keep: true }) },
+```
+
+`keep: true` sends a text or a photo as a new message, the one tapped left as it is. Telegram's
+"message is not modified" is no failure for any redraw (a photo's id then none).
+`deleteInGroupAfterMs` is asked for, never a default: a photo is deleted from a group as a text is,
+its count started again from each redraw, and a private chat keeps it. The owner's chat redraws the
+same through the switchboard's `edit` (`photo`, `text`, `buttons`): a text under a picture is sent
+with the picture it has, and the switchboard gives no id for a picture it edited. The core passes
+the options through; a dry run records the answer as any (a photo by its label and its caption's
+length) and sends nothing, a redraw included; `photoRefusal` refuses a redraw's photo and caption as
+a new one's. IRC has no photos or buttons; albums, and redrawing a message with no tap, are not
+answers.
 
 ### 2.1 Ports and the graph
 

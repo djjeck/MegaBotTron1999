@@ -33,17 +33,33 @@ export interface CommandButton {
 /** Rows of buttons. */
 export type Buttons = readonly (readonly CommandButton[])[];
 
+/** What an answer, a text or a photo (bot-os.md D236), may carry beside it. */
 export interface AnswerOptions {
-  /** In a group, deletes the answer this long after it was sent; private chats keep it. */
+  /**
+   * In a group, deletes the answer, a text or a photo, this long after it was sent, counted again
+   * from each redraw; private chats keep it. Never deleted unless asked.
+   */
   deleteInGroupAfterMs?: number;
-  /** Rows of buttons, each a command to run again, which redraws the answer in place. */
+  /**
+   * Rows of buttons, each a command to run again, whose answer redraws the message tapped in place
+   * (D236): a text message's text; a photo message's picture and caption, or its caption alone.
+   */
   buttons?: Buttons;
   /**
    * Answering a tap, sends a new message and leaves the one tapped as it is, rather than redrawing
-   * it (the outcome of a kill tapped under a notification).
+   * it (the outcome of a kill tapped under a notification; a picture answering a tap on a text
+   * message, which cannot be redrawn as one, D236).
    */
   keep?: boolean;
 }
+
+/**
+ * Thrown by a chat surface's answer that cannot go, before anything is sent (bot-os.md D236): a
+ * photo answering a tap on a text message, without `keep`; a text over `CAPTION_MAX` redrawing a
+ * photo message's caption. The core logs it `refused`, as a photo `photoRefusal` refuses, not
+ * `failed`.
+ */
+export class AnswerRefused extends Error {}
 
 /** The command a button's action runs, and the text after it (`tapOf('opt:fast:on')`). */
 export function tapOf(action: string): { name: string; args: string } | undefined {
@@ -118,16 +134,25 @@ export function photoFilename(photo: Media): string {
 export interface Answer {
   /**
    * Sends `text`, plain unless `format` says it is Markdown or Telegram HTML (`'html'`, D164), which
-   * a network that cannot show it gets as the text it shows.
+   * a network that cannot show it gets as the text it shows. Answering a tap, it redraws the
+   * message tapped (D236): a text message's text, or a photo message's caption, its picture kept (a
+   * text over `CAPTION_MAX` then refused, `AnswerRefused`); unless `keep` sends it anew.
    */
   text(text: string, format?: TextFormat, options?: AnswerOptions): Promise<void>;
   /**
    * Sends a photo, with `caption` under it if given, plain unless `format` says it is Markdown or
-   * HTML (a
-   * caption over `CAPTION_MAX`, or a photo `photoRefusal` refuses, is thrown, before sending); the network's id for the photo,
-   * if it gives one, to send it again by.
+   * HTML (a caption over `CAPTION_MAX`, or a photo `photoRefusal` refuses, is thrown, before
+   * sending), with `options` as a text's (bot-os.md D236): its buttons, its deletion from a group,
+   * and `keep`. Answering a tap on a photo message, it redraws that message's picture, caption and
+   * buttons; on a text message, it is refused (`AnswerRefused`) unless `keep` sends it anew. The
+   * network's id for the photo, if it gives one, to send it again by.
    */
-  photo(photo: CommandPhoto, caption?: string, format?: TextFormat): Promise<string | undefined>;
+  photo(
+    photo: CommandPhoto,
+    caption?: string,
+    format?: TextFormat,
+    options?: AnswerOptions
+  ): Promise<string | undefined>;
 }
 
 /** What was asked: the text typed after the command, trimmed. */

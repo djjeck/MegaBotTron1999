@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { VirtualClock } from './clock.ts';
 import {
   type Answer,
+  AnswerRefused,
   type Asker,
   CAPTION_MAX,
   type ChatCommand,
@@ -57,11 +58,20 @@ const mapper = definePlugin({
         map: { help: 'the map', menu: 'la mappa' },
         ban: { help: 'ban someone' },
         long: { help: 'a long caption' },
+        pic: { help: 'a picture with its buttons' },
       },
     },
   },
   create: () => ({
     commands: {
+      // A carousel's picture, its buttons under it (D236).
+      pic: {
+        run: async (a) =>
+          void (await a.photo('file-2', 'Picture 2 of 3', undefined, {
+            buttons: [[{ label: '▶️', action: '/pic 3' }]],
+            deleteInGroupAfterMs: 60_000,
+          })),
+      },
       map: {
         run: async (a) => {
           await a.text('here');
@@ -88,7 +98,7 @@ describe('the commands ports (D109)', () => {
     const m = parseManifest(mapper.manifest);
     expect(m.inputs['commands']).toEqual({
       type: 'commands',
-      commands: ['map', 'ban', 'long'],
+      commands: ['map', 'ban', 'long', 'pic'],
       optional: true,
       help: 'Its chat commands: the connectors that answer them, where, and to whom',
     });
@@ -216,7 +226,7 @@ describe('what the core serves a chat surface (D109)', () => {
     ]);
     expect(served.every((c) => c.where === undefined)).toBe(true);
     // The admin side still lists every plugin's.
-    expect(core.commands().filter((c) => c.plugin === 'mapper')).toHaveLength(3);
+    expect(core.commands().filter((c) => c.plugin === 'mapper')).toHaveLength(4);
     await core.stop();
   });
 
@@ -308,6 +318,56 @@ describe('what the core serves a chat surface (D109)', () => {
     await live.core.stop();
   });
 
+  it('passes a photo’s options through, logs a surface’s refusal so, and a dry run sends none (D236)', async () => {
+    const edge = { from: 'bot.commands', to: 'mapper.commands', serves: ['pic'], chats: [GROUP] };
+    const given: unknown[] = [];
+    const surface: Answer = {
+      text: () => Promise.resolve(),
+      photo: (photo, caption, format, options) => (
+        given.push({ photo, caption, format, options }),
+        Promise.resolve('file-3')
+      ),
+    };
+    const live = await start([edge]);
+    const pic = live.served.find((c) => c.name === 'pic') as ChatCommand;
+    await pic.run(surface, { args: '', chat: GROUP });
+    expect(given).toEqual([
+      {
+        photo: 'file-2',
+        caption: 'Picture 2 of 3',
+        format: undefined,
+        options: { buttons: [[{ label: '▶️', action: '/pic 3' }]], deleteInGroupAfterMs: 60_000 },
+      },
+    ]);
+    // Refused by the surface before sending (a text message tapped): logged refused, not failed.
+    const refusing: Answer = {
+      ...surface,
+      photo: () => Promise.reject(new AnswerRefused('a text message cannot be redrawn as a photo')),
+    };
+    await expect(pic.run(refusing, { args: '', chat: GROUP })).rejects.toThrow('cannot be redrawn');
+    expect(
+      live.records
+        .filter((r) => r.type === 'core.send')
+        .map((r) => [r['text'], r['outcome'], r['reason'], r['caption']])
+    ).toEqual([
+      ['[photo]', 'sent', undefined, 14],
+      ['[photo]', 'refused', 'a text message cannot be redrawn as a photo', 14],
+    ]);
+    await live.core.stop();
+    // A dry run: logged, and nothing sent, a redraw neither.
+    given.length = 0;
+    const dry = await start([{ ...edge, dryRun: true }]);
+    await (dry.served.find((c) => c.name === 'pic') as ChatCommand).run(surface, { args: '' });
+    expect(given).toEqual([]);
+    expect(dry.records.filter((r) => r.type === 'core.send').at(-1)).toMatchObject({
+      text: '[photo]',
+      mode: 'dry-run',
+      outcome: 'dry-run',
+      caption: 14,
+    });
+    await dry.core.stop();
+  });
+
   it('serves nothing of a node down', async () => {
     const { served, core } = await start(
       [{ from: 'bot.commands', to: 'mapper.commands', chats: [GROUP] }],
@@ -362,7 +422,12 @@ describe('a late answer, by the reply address the plugin kept (D208)', () => {
                     later.push(`${command} ${to.chat} ${to.message ?? '-'} ${t}`),
                     Promise.resolve()
                   ),
-                  photo: () => (later.push(`${command} ${to.chat} photo`), Promise.resolve('f1')),
+                  photo: (_p, _c, _f, options) => (
+                    later.push(
+                      `${command} ${to.chat} photo${options?.buttons ? ' with buttons' : ''}`
+                    ),
+                    Promise.resolve('f1')
+                  ),
                 },
         },
       }),
@@ -441,8 +506,17 @@ describe('a late answer, by the reply address the plugin kept (D208)', () => {
     const address = JSON.parse(JSON.stringify(reply)) as ReplyAddress;
     await second.ctx.answer(address).text('done');
     expect(await second.ctx.answer(address).photo('file-1')).toBe('f1');
-    expect(later).toEqual(['ask 77 12 done', 'ask 77 photo']);
-    expect(sends(second.records)).toEqual(['command /ask 77 sent', 'command /ask 77 sent']);
+    // A photo's buttons go with it (D236).
+    const buttons = [[{ label: 'Pick', action: '/ask pick' }]];
+    expect(await second.ctx.answer(address).photo('file-1', 'x', undefined, { buttons })).toBe(
+      'f1'
+    );
+    expect(later).toEqual(['ask 77 12 done', 'ask 77 photo', 'ask 77 photo with buttons']);
+    expect(sends(second.records)).toEqual([
+      'command /ask 77 sent',
+      'command /ask 77 sent',
+      'command /ask 77 sent',
+    ]);
     // A command asked in no chat has no address.
     const again = second.core.served('bot').find((c) => c.name === 'ask') as ChatCommand;
     await again.run(noAnswer, { args: '' });

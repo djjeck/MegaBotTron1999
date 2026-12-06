@@ -34,6 +34,7 @@ export { type Clock, type TimerHandle, VirtualClock, wallClock } from './clock.t
 export {
   type Answer,
   type AnswerOptions,
+  AnswerRefused,
   type Asker,
   type Buttons,
   CAPTION_MAX,

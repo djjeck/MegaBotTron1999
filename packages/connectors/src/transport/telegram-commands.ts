@@ -38,17 +38,23 @@
  * (`deleteInGroupAfterMs`); a private chat, the author's included, keeps it. The timer is in memory
  * only, so an answer pending deletion when the bot stops stays.
  *
- * An answer may carry buttons, each the command to run again (`/report 8`, any of its names): a tap
- * runs it, with the same check (`allow`) on whoever tapped but no throttle, its handler told who
- * tapped (`Request.asker`), and redraws the answer in place, its deletion from a group counted
- * again from the tap. The buttons of an answer sent through the switchboard are its own (`button`
- * events, which the remote leaves alone: they start with `/`); those sent through the Bot API
- * carry the command as their callback data, which the switchboard passes on.
+ * An answer, a text or a photo, may carry buttons, each the command to run again (`/report 8`, any
+ * of its names): a tap runs it, with the same check (`allow`) on whoever tapped but no throttle, its
+ * handler told who tapped (`Request.asker`), and redraws the message tapped in place by what it is
+ * (bot-os.md D236): a text message's text and buttons; a photo message's picture, caption and
+ * buttons at once, or its caption and buttons alone, its picture kept, for a text; a photo
+ * answering a tap on a text message is refused, unless `keep` sends it anew. Its deletion from a
+ * group is counted again from the tap. The buttons of an answer sent through the switchboard are
+ * its own (`button` events, which the remote leaves alone: they start with `/`); those sent
+ * through the Bot API carry the command as their callback data, which the switchboard passes on.
  */
 import {
   type Answer,
   type AnswerOptions,
+  AnswerRefused,
   type Asker,
+  type Buttons,
+  captionRefusal,
   type ChatCommand,
   type CommandPhoto,
   inScope,
@@ -58,6 +64,7 @@ import {
   type TextFormat,
 } from '@megabottron1999/core';
 import { type Api, type Bot, InputFile } from 'grammy';
+import { type MaybeInaccessibleMessage } from 'grammy/types';
 import {
   type Command,
   htmlToPlain,
@@ -392,16 +399,19 @@ export function installPublicCommands(
         for (const messageId of sent.messageIds)
           remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId }));
       },
-      photo: async (photo, caption, format) =>
-        (
-          await switchboard.send({
-            topic,
-            photo: media(photo),
-            ...(caption === undefined ? {} : { text: caption }),
-            ...(caption !== undefined && format && { format }),
-            ...(replyTo === undefined ? {} : { replyTo }),
-          })
-        ).fileIds[0],
+      photo: async (photo, caption, format, options) => {
+        const sent = await switchboard.send({
+          topic,
+          photo: media(photo),
+          ...(caption === undefined ? {} : { text: caption }),
+          ...(caption !== undefined && format && { format }),
+          ...(replyTo === undefined ? {} : { replyTo }),
+          ...(options?.buttons && { buttons: options.buttons }),
+        });
+        for (const messageId of sent.messageIds)
+          remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId }));
+        return sent.fileIds[0];
+      },
     };
   };
 
@@ -444,29 +454,38 @@ export function installPublicCommands(
       return;
     }
     const remove = expire(t.command, false);
+    // The picture of the message tapped, if it is a photo message: the button event does not say,
+    // the update does.
+    const picture = pictureOf(ctx.callbackQuery?.message);
     run(
       t.command,
-      redraw(async (text, format, options) => {
-        // A new message, the one tapped left as it is (a kill under a notice).
-        if (options?.keep === true) {
-          await switchboard.send({
-            topic,
-            text,
-            ...(format && { format }),
-            ...(options.buttons && { buttons: options.buttons }),
-          });
-          return;
-        }
-        await unlessUnchanged(
+      redraw(picture, {
+        text: (text, format, buttons) =>
+          switchboard.edit({ topic, messageId, text, ...(format && { format }), buttons }),
+        // The switchboard edits a photo message's caption only with a picture: the one it has.
+        caption: (kept, text, format, buttons) =>
           switchboard.edit({
             topic,
             messageId,
+            photo: kept,
             text,
             ...(format && { format }),
-            buttons: options?.buttons ?? [],
-          })
-        );
-        remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId }));
+            buttons,
+          }),
+        // The switchboard gives no id for an edited picture.
+        media: async (photo, caption, format, buttons) =>
+          void (await switchboard.edit({
+            topic,
+            messageId,
+            photo: media(photo),
+            ...(caption === undefined ? {} : { text: caption }),
+            ...(caption !== undefined && format && { format }),
+            buttons,
+          })),
+        expire: (options) =>
+          remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId })),
+        // A new message, the one tapped left as it is (a kill under a notice).
+        fresh: inTopic(topic, undefined, t.command),
       }),
       t.args,
       chat.id,
@@ -531,20 +550,37 @@ export function installPublicCommands(
     const asker = askerOf(ctx.from, o.authorId);
     if (!servedIn(t.command, message.chat as ChatRef) || !allowed(t.command, asker)) return;
     const chat = message.chat.id;
+    const id = message.message_id;
     const remove = expire(t.command, isGroup(message.chat));
     run(
       t.command,
-      redraw(async (text, format, options) => {
-        const html = telegramHtml(text, format);
-        await unlessUnchanged(
-          ctx.api.editMessageText(chat, message.message_id, html ?? text, {
+      redraw(pictureOf(message), {
+        text: (text, format, buttons) => {
+          const html = telegramHtml(text, format);
+          return ctx.api.editMessageText(chat, id, html ?? text, {
             ...(html !== undefined && { parse_mode: 'HTML' as const }),
-            reply_markup: keyboard(options?.buttons),
-          })
-        );
-        remove(options, `${chat}:${message.message_id}`, () =>
-          ctx.api.deleteMessage(chat, message.message_id)
-        );
+            reply_markup: keyboard(buttons),
+          });
+        },
+        caption: (_kept, text, format, buttons) =>
+          ctx.api.editMessageCaption(chat, id, {
+            ...captionOf(text, format),
+            reply_markup: keyboard(buttons),
+          }),
+        // One edit: the picture, its caption with its parse mode, and the buttons.
+        media: async (photo, caption, format, buttons) => {
+          const edited = await ctx.api.editMessageMedia(
+            chat,
+            id,
+            { type: 'photo', media: media(photo), ...captionOf(caption, format) },
+            { reply_markup: keyboard(buttons) }
+          );
+          return edited === true ? undefined : edited.photo?.at(-1)?.file_id;
+        },
+        expire: (options) =>
+          remove(options, `${chat}:${id}`, () => ctx.api.deleteMessage(chat, id)),
+        // A new message in the chat, the one tapped left as it is.
+        fresh: inChat(ctx.api, chat, undefined, remove),
       }),
       t.args,
       chat,
@@ -594,17 +630,83 @@ export type Later = (command: string, to: { chat: string; message?: string }) =>
 export const isGroup = (chat: { type: string }): boolean =>
   chat.type === 'group' || chat.type === 'supergroup';
 
-/** An answer to a tap: its text redraws the message tapped; a photo is not redrawn. */
-function redraw(text: Answer['text']): Answer {
-  return { text, photo: () => Promise.resolve(undefined) };
+/** How a surface redraws the message tapped (bot-os.md D236), its buttons replaced by `buttons`. */
+interface Redraws {
+  /** A text message's text. */
+  text(text: string, format: TextFormat | undefined, buttons: Buttons): Promise<unknown>;
+  /** A photo message's caption, its picture (`kept`, its id) left as it is. */
+  caption(
+    kept: string,
+    text: string,
+    format: TextFormat | undefined,
+    buttons: Buttons
+  ): Promise<unknown>;
+  /** A photo message's picture and caption at once; the new picture's id, where it is given. */
+  media(
+    photo: CommandPhoto,
+    caption: string | undefined,
+    format: TextFormat | undefined,
+    buttons: Buttons
+  ): Promise<string | undefined>;
+  /** Counts the message's deletion from a group again, as `options` ask. */
+  expire(options: AnswerOptions | undefined): void;
+  /** Answers in a new message, for `keep`. */
+  fresh: Answer;
 }
 
-/** An edit, where Telegram's refusal to redraw a message as it already is is no failure. */
-async function unlessUnchanged(edit: Promise<unknown>): Promise<void> {
+/** Why a photo does not answer a tap on a text message (D236). */
+const NO_PHOTO_REDRAW =
+  'a text message cannot be redrawn as a photo: keep: true sends the photo as a new message';
+
+/**
+ * An answer to a tap (bot-os.md D236), by what the message tapped is: a photo message, by its
+ * picture's id (`picture`), or a text message. A text redraws a text message's text, or a photo
+ * message's caption, its picture kept (one over `CAPTION_MAX` refused); a photo redraws a photo
+ * message's picture and caption at once, and is refused on a text message. With `keep`, either goes
+ * as a new message, the one tapped left as it is. Each redraw counts the deletion from a group
+ * again.
+ */
+function redraw(picture: string | undefined, r: Redraws): Answer {
+  return {
+    text: async (text, format, options) => {
+      if (options?.keep === true) return r.fresh.text(text, format, options);
+      const buttons = options?.buttons ?? [];
+      if (picture === undefined) await unlessUnchanged(r.text(text, format, buttons));
+      else {
+        const long = captionRefusal(text, format);
+        if (long !== undefined) throw new AnswerRefused(long);
+        await unlessUnchanged(r.caption(picture, text, format, buttons));
+      }
+      r.expire(options);
+    },
+    photo: async (photo, caption, format, options) => {
+      if (options?.keep === true) return r.fresh.photo(photo, caption, format, options);
+      if (picture === undefined) throw new AnswerRefused(NO_PHOTO_REDRAW);
+      const id = await unlessUnchanged(r.media(photo, caption, format, options?.buttons ?? []));
+      r.expire(options);
+      return id;
+    },
+  };
+}
+
+/**
+ * The id of the picture of a message tapped, in its largest size; none for a text message, or one
+ * Telegram no longer shows the bot.
+ */
+function pictureOf(message: MaybeInaccessibleMessage | undefined): string | undefined {
+  return message !== undefined && 'photo' in message ? message.photo?.at(-1)?.file_id : undefined;
+}
+
+/**
+ * An edit, where Telegram's refusal to redraw a message as it already is is no failure (its result
+ * then none).
+ */
+async function unlessUnchanged<T>(edit: Promise<T>): Promise<T | undefined> {
   try {
-    await edit;
+    return await edit;
   } catch (err) {
     if (!String(err).includes('message is not modified')) throw err;
+    return undefined;
   }
 }
 
@@ -711,9 +813,16 @@ function inChat(
         api.deleteMessage(chatId, sent.message_id)
       );
     },
-    photo: async (photo, caption, format) =>
-      (
-        await api.sendPhoto(chatId, media(photo), { ...reply, ...captionOf(caption, format) })
-      ).photo.at(-1)?.file_id,
+    photo: async (photo, caption, format, options) => {
+      const sent = await api.sendPhoto(chatId, media(photo), {
+        ...reply,
+        ...captionOf(caption, format),
+        ...(options?.buttons && { reply_markup: keyboard(options.buttons) }),
+      });
+      expire(options, `${chatId}:${sent.message_id}`, () =>
+        api.deleteMessage(chatId, sent.message_id)
+      );
+      return sent.photo.at(-1)?.file_id;
+    },
   };
 }

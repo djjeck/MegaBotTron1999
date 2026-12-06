@@ -34,6 +34,7 @@ import { Changes } from './changes.ts';
 import { type Clock } from './clock.ts';
 import {
   type Answer,
+  AnswerRefused,
   type Asker,
   type ChatCommand,
   type CommandButton,
@@ -1195,7 +1196,8 @@ export class Core {
     };
     return {
       text: async (text, format, options) => reach().text(text, format, options),
-      photo: async (photo, caption, format) => reach().photo(photo, caption, format),
+      photo: async (photo, caption, format, options) =>
+        reach().photo(photo, caption, format, options),
     };
   }
 
@@ -1227,10 +1229,12 @@ export class Core {
 
   /**
    * A command's answer held as a send is (D109, P10): recorded (`core.send`, the origin
-   * `command /<name>`), and on a dry-run edge logged and never sent (a photo's id then none). A
-   * photo is logged by its label and its caption's length, never its bytes; a caption over
-   * `CAPTION_MAX`, or a photo `photoRefusal` refuses (D153), is refused, logged so and thrown,
-   * before anything is sent (D150).
+   * `command /<name>`), and on a dry-run edge logged and never sent, a redraw of a message tapped
+   * included (a photo's id then none). A photo is logged by its label and its caption's length,
+   * never its bytes; a caption over `CAPTION_MAX`, or a photo `photoRefusal` refuses (D153), is
+   * refused, logged so and thrown, before anything is sent (D150), a redraw's as a new one's; and so
+   * is what the surface refuses before sending (`AnswerRefused`, D236). Its options (buttons, a
+   * deletion from a group, `keep`) pass through, a photo's as a text's (D236).
    */
   private heldAnswer(
     answer: Answer,
@@ -1275,7 +1279,7 @@ export class Core {
         log(text, 'sent', undefined, caption);
         return r;
       } catch (e) {
-        log(text, 'failed', message(e), caption);
+        log(text, e instanceof AnswerRefused ? 'refused' : 'failed', message(e), caption);
         throw e;
       }
     };
@@ -1283,13 +1287,17 @@ export class Core {
       text: async (text, format, options) => {
         await held(text, () => answer.text(text, format, options));
       },
-      photo: (photo, caption, format) => {
+      photo: (photo, caption, format, options) => {
         const long = photoRefusal(photo, caption, format);
         if (long !== undefined) {
           log(photoLabel(photo), 'refused', long, caption);
           return Promise.reject(new Error(long));
         }
-        return held(photoLabel(photo), () => answer.photo(photo, caption, format), caption);
+        return held(
+          photoLabel(photo),
+          () => answer.photo(photo, caption, format, options),
+          caption
+        );
       },
     };
   }

@@ -1,7 +1,10 @@
 /**
  * A real grammY `Bot` whose Bot API calls never leave the process, for the switchboard's tests: an
  * API transformer records each call and answers it, and `update` feeds the bot a command or a
- * button tap as Telegram would deliver it.
+ * button tap as Telegram would deliver it, on a text message or a photo message. The calls say
+ * whether an answer redrew the message tapped (`editMessageText`, `editMessageCaption`,
+ * `editMessageMedia`) or was sent anew (`sendMessage`, `sendPhoto`), with its buttons
+ * (`reply_markup`, `callbackData`).
  */
 import { Bot } from 'grammy';
 import { type Update, type UserFromGetMe } from 'grammy/types';
@@ -34,17 +37,18 @@ export function stubBot() {
   let messageId = 100;
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload: payload as Record<string, unknown> });
-    // A photo comes back in its sizes, the largest last, each with Telegram's file id.
+    // A photo comes back in its sizes, the largest last, each with Telegram's file id; an edited
+    // one as the message it now is, its id the message's and its picture new.
+    const sizes = (n: number) => [{ file_id: `thumb-${n}` }, { file_id: `photo-${n}` }];
+    const edited = Number((payload as { message_id?: number }).message_id);
     const result =
       method === 'sendMessage'
         ? { message_id: ++messageId, date: 0 }
         : method === 'sendPhoto'
-          ? {
-              message_id: ++messageId,
-              date: 0,
-              photo: [{ file_id: `thumb-${messageId}` }, { file_id: `photo-${messageId}` }],
-            }
-          : true;
+          ? { message_id: ++messageId, date: 0, photo: sizes(messageId) }
+          : method === 'editMessageMedia'
+            ? { message_id: edited, date: 0, photo: sizes(++messageId) }
+            : true;
     return { ok: true, result } as never;
   });
   let updateId = 0;
@@ -79,14 +83,16 @@ export function stubBot() {
   };
   /**
    * A tap on a button whose callback data is `data`, on message `message` in `chatId`, by user
-   * `from`, with the username given if any.
+   * `from`, with the username given if any; a photo message, with its picture's file id, when
+   * `picture` is given, else a text message.
    */
   const tap = (
     chatId: number,
     from: number,
     data: string,
     message = 42,
-    username?: string
+    username?: string,
+    picture?: string
   ): Update =>
     ({
       update_id: ++updateId,
@@ -95,7 +101,14 @@ export function stubBot() {
         from: { id: from, is_bot: false, first_name: 'Ada', ...(username && { username }) },
         chat_instance: 'x',
         data,
-        message: { message_id: message, date: 0, chat: chatOf(chatId) },
+        message: {
+          message_id: message,
+          date: 0,
+          chat: chatOf(chatId),
+          ...(picture !== undefined && {
+            photo: [{ file_id: `thumb-${picture}` }, { file_id: picture }],
+          }),
+        },
       },
     }) as unknown as Update;
   return { bot, calls, command, text, tap };
