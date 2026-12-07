@@ -1,4 +1,4 @@
-import { type Asker, type ChatCommand, type Request } from '@megabottron1999/core';
+import { AnswerRefused, type Asker, type ChatCommand, type Request } from '@megabottron1999/core';
 import { Switchboard } from 'grammy-switchboard';
 import { describe, expect, it } from 'vitest';
 import { callbackData, stubBot } from '#test/telegram.ts';
@@ -965,6 +965,159 @@ describe('installPublicCommands', () => {
       expect(id?.photo).toMatch(/^photo-/u);
       expect(id?.message).toMatch(/^\d+$/u);
       expect(callbackData(stub.calls)).toEqual(['/pic 0', '/pic 2', '/pick 1']);
+    });
+  });
+
+  describe('an answer that deletes the message tapped (D238)', () => {
+    const got: unknown[] = [];
+    /**
+     * `/side` opens a side message with a "never mind" (`/drop`) under it, `/side photo` a photo
+     * one, `/side brief` one to delete from a group in a second; `/drop` deletes the message tapped
+     * (`/drop keep`: with keep too), `/droppic` the same by a photo answer.
+     */
+    const side = () => {
+      got.length = 0;
+      const buttons = [[{ label: 'Never mind', action: '/drop' }]];
+      return chats({
+        side: (a, r) =>
+          r.args === 'photo'
+            ? a.photo('file-a', 'What now?', undefined, { buttons })
+            : a.text('What do you want to change?', undefined, {
+                buttons,
+                ...(r.args === 'brief' && { deleteInGroupAfterMs: 1000 }),
+              }),
+        drop: async (a, r) =>
+          void got.push(
+            await a.text('never mind', undefined, {
+              remove: true,
+              ...(r.args === 'keep' && { keep: true }),
+            })
+          ),
+        droppic: async (a) =>
+          void got.push(await a.photo('file-b', 'unsent', undefined, { remove: true })),
+      });
+    };
+    const others = (c: ReturnType<typeof chats>) =>
+      c.calls
+        .map((x) => x.method)
+        .filter((m) => m.startsWith('edit') || m === 'sendMessage' || m === 'sendPhoto');
+
+    it('deletes a text or a photo message tapped through the Bot API, sending nothing', async () => {
+      const c = side();
+      await c.feed(PLAYER, PLAYER, '/side');
+      const text = c.lastId(PLAYER);
+      await c.press(PLAYER, PLAYER, '/drop');
+      await c.feed(GROUP, 1, '/side photo');
+      const photo = c.lastId(GROUP);
+      await c.press(GROUP, 1, '/droppic');
+      expect(c.deleted()).toEqual([
+        [PLAYER, text],
+        [GROUP, photo],
+      ]);
+      // Neither the text nor the photo of the answer went, and nothing was redrawn.
+      expect(others(c)).toEqual(['sendMessage', 'sendPhoto']);
+      expect(got).toEqual([undefined, {}]);
+      expect(c.warned).toEqual([]);
+    });
+
+    it('deletes one tapped in the author’s chat through the switchboard, and refuses it typed', async () => {
+      const dropped: unknown[] = [];
+      // Commands of the author's menu, so that the switchboard sends their answers.
+      const c = chats({
+        status: (a) =>
+          a.text('What do you want to change?', undefined, {
+            buttons: [[{ label: 'Never mind', action: '/countdown' }]],
+          }),
+        countdown: async (a) => void dropped.push(await a.text('', undefined, { remove: true })),
+      });
+      await c.feed(AUTHOR, AUTHOR, '/status');
+      const id = c.lastId(AUTHOR);
+      const [drop] = callbackData(c.calls);
+      expect(drop).toMatch(/^~.*\/countdown$/u);
+      await c.press(AUTHOR, AUTHOR, drop ?? '');
+      expect(c.deleted()).toEqual([[AUTHOR, id]]);
+      expect(others(c)).toEqual(['sendMessage']);
+      expect(dropped).toEqual([undefined]);
+      // Typed, it answers no tap.
+      await c.feed(AUTHOR, AUTHOR, '/countdown');
+      expect(c.warned).toEqual([
+        'countdown: answer failed: Error: remove: true deletes the message tapped: this answer is to no tap',
+      ]);
+      expect(c.deleted()).toEqual([[AUTHOR, id]]);
+    });
+
+    it('drops the deletion from a group it was pending', async () => {
+      const c = side();
+      await c.feed(GROUP, 1, '/side brief');
+      const id = c.lastId(GROUP);
+      await c.press(GROUP, 1, '/drop');
+      expect(c.deleted()).toEqual([[GROUP, id]]);
+      await c.run();
+      expect(c.deleted()).toEqual([[GROUP, id]]);
+      expect(c.warned).toEqual([]);
+    });
+
+    it('reports a message Telegram can no longer delete, and fails on another refusal', async () => {
+      const c = side();
+      let refusal = 'Bad Request: message to delete not found';
+      c.bot.api.config.use((prev, method, payload, signal) =>
+        method === 'deleteMessage'
+          ? Promise.reject(new Error(refusal))
+          : prev(method, payload, signal)
+      );
+      await c.feed(PLAYER, PLAYER, '/side');
+      await c.press(PLAYER, PLAYER, '/drop');
+      refusal = "Bad Request: message can't be deleted for everyone";
+      await c.press(PLAYER, PLAYER, '/droppic');
+      // Gone or too old: reported, and the answer resolves.
+      expect(c.warned).toEqual([
+        'drop: the message tapped was not deleted: Error: Bad Request: message to delete not found',
+        "droppic: the message tapped was not deleted: Error: Bad Request: message can't be deleted for everyone",
+      ]);
+      expect(got).toEqual([undefined, {}]);
+      refusal = 'Bad Request: chat not found';
+      await c.press(PLAYER, PLAYER, '/drop');
+      expect(c.warned.at(-1)).toBe('drop: answer failed: Error: Bad Request: chat not found');
+    });
+
+    it('refuses it on no tap, and with keep, before anything is done', async () => {
+      const c = side();
+      await c.feed(PLAYER, PLAYER, '/drop');
+      await c.feed(AUTHOR, AUTHOR, '/droppic');
+      await c.feed(PLAYER, PLAYER, '/side');
+      await c.press(PLAYER, PLAYER, '/drop keep');
+      expect(c.warned).toEqual([
+        'drop: answer failed: Error: remove: true deletes the message tapped: this answer is to no tap',
+        'droppic: answer failed: Error: remove: true deletes the message tapped: this answer is to no tap',
+        'drop: answer failed: Error: remove: true deletes the message tapped and keep: true leaves it as it is: not both',
+      ]);
+      expect(c.deleted()).toEqual([]);
+      expect(others(c)).toEqual(['sendMessage']);
+    });
+
+    it('refuses it on a late answer (D208)', async () => {
+      const stub = stubBot();
+      const switchboard = new Switchboard({
+        api: stub.bot.api,
+        topics: telegramTopics(AUTHOR),
+        commands: { [AUTHOR_TOPIC]: [] },
+      });
+      stub.bot.use(switchboard);
+      const later = installPublicCommands(switchboard, stub.bot, {
+        handlers: { drop: () => Promise.resolve() },
+        authorId: AUTHOR,
+        now: () => T0,
+        api: stub.bot.api,
+      });
+      await expect(
+        later('drop', { chat: String(PLAYER), message: '8' })?.text('', undefined, { remove: true })
+      ).rejects.toBeInstanceOf(AnswerRefused);
+      await expect(
+        later('drop', { chat: String(AUTHOR) })?.photo('file-a', undefined, undefined, {
+          remove: true,
+        })
+      ).rejects.toThrow('this answer is to no tap');
+      expect(stub.calls).toEqual([]);
     });
   });
 

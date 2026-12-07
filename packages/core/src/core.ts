@@ -41,6 +41,7 @@ import {
   type CommandHandler,
   photoLabel,
   photoRefusal,
+  REMOVE_LABEL,
   type ReplyAddress,
   type Request,
 } from './commands.ts';
@@ -1252,7 +1253,9 @@ export class Core {
    * never its bytes; a caption over `CAPTION_MAX`, or a photo `photoRefusal` refuses (D153), is
    * refused, logged so and thrown, before anything is sent (D150), a redraw's as a new one's; and so
    * is what the surface refuses before sending (`AnswerRefused`, D236). Its options (buttons, a
-   * deletion from a group, `keep`) pass through, a photo's as a text's (D236).
+   * deletion from a group, `keep`, `remove`) pass through, a photo's as a text's (D236). One that
+   * deletes the message tapped (`remove`, D238) sends nothing of its own: it is logged by its label
+   * (`REMOVE_LABEL`), never its text, its photo unchecked, and a dry run deletes nothing.
    */
   private heldAnswer(
     answer: Answer,
@@ -1307,11 +1310,17 @@ export class Core {
     };
     return {
       text: async (text, format, options) => {
-        const id = await held(text, () => answer.text(text, format, options));
+        const shown = options?.remove === true ? REMOVE_LABEL : text;
+        const id = await held(shown, () => answer.text(text, format, options));
         sent(id);
         return id;
       },
       photo: async (photo, caption, format, options) => {
+        // Nothing of the photo goes: the message tapped is deleted (D238).
+        if (options?.remove === true)
+          return (
+            (await held(REMOVE_LABEL, () => answer.photo(photo, caption, format, options))) ?? {}
+          );
         const long = photoRefusal(photo, caption, format);
         if (long !== undefined) {
           log(photoLabel(photo), 'refused', long, caption);

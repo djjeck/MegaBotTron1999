@@ -590,16 +590,17 @@ connector's config names (`owner`, bot-os.md D56). A command may be `hidden`: in
 owner's included, for the actions of buttons that may also be typed by hand. A button's action is a
 command: as typed (`/report 8`), or in short, `name:args` or a bare name (`opt:fast:on`, `kill`;
 `tapOf` reads both), which keeps the owner's buttons within Telegram's 64 bytes. A tap runs the
-command again and redraws the message tapped with its answer, unless the answer says `keep`. The
-core adds its own commands after the plugins' (§4.11); a plugin's command of one of their names
-fails the load.
+command again and redraws the message tapped with its answer, unless the answer says `keep` (a new
+message) or `remove` (the message tapped deleted, bot-os.md D238). The core adds its own commands
+after the plugins' (§4.11); a plugin's command of one of their names fails the load.
 
 **Answers, their buttons and redraws** (bot-os.md D236). `AnswerOptions` are a text's and a photo's
-alike: `buttons` (rows of `{ label, action }`), `deleteInGroupAfterMs` and `keep`. An answer is sent
-with its buttons wherever it goes: a typed command's, a late answer's (`ctx.answer`, D208), the
-owner's chat's (through the switchboard's `send`, a photo with its `buttons`). A tap is always on a
-message's buttons (tapping a picture only opens it on the player's device, and tells the bot
-nothing); its answer redraws the message tapped by what that message is and what answers it:
+alike: `buttons` (rows of `{ label, action }`), `deleteInGroupAfterMs`, `keep` and `remove` (D238,
+below). An answer is sent with its buttons wherever it goes: a typed command's, a late answer's
+(`ctx.answer`, D208), the owner's chat's (through the switchboard's `send`, a photo with its
+`buttons`). A tap is always on a message's buttons (tapping a picture only opens it on the player's
+device, and tells the bot nothing); its answer redraws the message tapped by what that message is
+and what answers it:
 
 | Message tapped | Answer | Redraw                                                                                                                                                                                |
 | -------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -636,6 +637,30 @@ the options through; a dry run records the answer as any (a photo by its label a
 length) and sends nothing, a redraw included; `photoRefusal` refuses a redraw's photo and caption as
 a new one's. IRC has no photos or buttons; albums, and redrawing a message with no tap, are not
 answers.
+
+**An answer that deletes the message tapped** (bot-os.md D238). `remove: true`, answering a tap,
+deletes the message tapped instead of redrawing it: a side message's "never mind" or "cancel" makes
+it go away. The answer's text, or its photo and caption, is not sent, so an empty one does
+(`answer.text('', undefined, { remove: true })`); it resolves with no id (`undefined`, a photo's
+`{}`), and a pending deletion from a group of that message is dropped. Telegram deletes it with the
+Bot API's `deleteMessage`, and in the owner's chat through the switchboard's `delete`. It is
+refused, thrown (`AnswerRefused`) and logged `refused` before anything is done, where there is no
+message tapped (a typed command's answer, a late answer, D208), with `keep: true`, which says the
+opposite, and by a surface that cannot delete a message. A message Telegram can no longer delete
+(gone already, or older than its 48 hours) is no failure: the surface logs it
+(`<command>: the message tapped was not deleted: …`) and the answer resolves. The core logs it as
+`[message tapped deleted]` (`REMOVE_LABEL`), never its text, and a photo's is not checked
+(`photoRefusal`), since none goes; a dry run records it and deletes nothing. Deleting a message that
+was not tapped is not an answer: a node retires an earlier message's buttons with `clearButtons`
+(D237).
+
+```ts
+// A side message with a way out: its "never mind" deletes it.
+change: { run: (answer) => answer.text('What do you want to change?', undefined, {
+  buttons: [[{ label: 'Name', action: '/rename' }], [{ label: 'Never mind', action: '/dismiss' }]],
+}) },
+dismiss: { run: (answer) => answer.text('', undefined, { remove: true }) },
+```
 
 ### 2.1 Ports and the graph
 

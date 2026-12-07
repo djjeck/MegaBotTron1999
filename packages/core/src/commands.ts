@@ -51,15 +51,26 @@ export interface AnswerOptions {
    * message, which cannot be redrawn as one, D236).
    */
   keep?: boolean;
+  /**
+   * Answering a tap, deletes the message tapped rather than redrawing it (D238: a side message's
+   * "never mind"); the answer's text, caption or photo is not sent, so an empty one does. Refused
+   * (`AnswerRefused`) where there is no message tapped (a typed command, a late answer), with
+   * `keep`, and by a surface that cannot delete one. A message the network can no longer delete
+   * (gone already, too old) is no failure: the surface logs it.
+   */
+  remove?: boolean;
 }
 
 /**
  * Thrown by a chat surface's answer that cannot go, before anything is sent (bot-os.md D236): a
  * photo answering a tap on a text message, without `keep`; a text over `CAPTION_MAX` redrawing a
- * photo message's caption. The core logs it `refused`, as a photo `photoRefusal` refuses, not
- * `failed`.
+ * photo message's caption; `remove` with no message tapped, or with `keep` (D238). The core logs it
+ * `refused`, as a photo `photoRefusal` refuses, not `failed`.
  */
 export class AnswerRefused extends Error {}
+
+/** An answer that deletes the message tapped (`remove`, D238), as the log gives it. */
+export const REMOVE_LABEL = '[message tapped deleted]';
 
 /** The command a button's action runs, and the text after it (`tapOf('opt:fast:on')`). */
 export function tapOf(action: string): { name: string; args: string } | undefined {
@@ -146,18 +157,20 @@ export interface Answer {
    * Sends `text`, plain unless `format` says it is Markdown or Telegram HTML (`'html'`, D164), which
    * a network that cannot show it gets as the text it shows. Answering a tap, it redraws the
    * message tapped (D236): a text message's text, or a photo message's caption, its picture kept (a
-   * text over `CAPTION_MAX` then refused, `AnswerRefused`); unless `keep` sends it anew. The
-   * network's id of the message sent, or redrawn, where it gives one (bot-os.md D237).
+   * text over `CAPTION_MAX` then refused, `AnswerRefused`); unless `keep` sends it anew, or
+   * `remove` deletes it (D238). The network's id of the message sent, or redrawn, where it gives
+   * one (bot-os.md D237); none for a message deleted.
    */
   text(text: string, format?: TextFormat, options?: AnswerOptions): Promise<string | undefined>;
   /**
    * Sends a photo, with `caption` under it if given, plain unless `format` says it is Markdown or
    * HTML (a caption over `CAPTION_MAX`, or a photo `photoRefusal` refuses, is thrown, before
    * sending), with `options` as a text's (bot-os.md D236): its buttons, its deletion from a group,
-   * and `keep`. Answering a tap on a photo message, it redraws that message's picture, caption and
-   * buttons; on a text message, it is refused (`AnswerRefused`) unless `keep` sends it anew. The
-   * network's ids of the message sent (or redrawn) and of the photo (D237: `SentPhoto`, no longer
-   * the photo's id alone).
+   * `keep` and `remove`. Answering a tap on a photo message, it redraws that message's picture,
+   * caption and buttons; on a text message, it is refused (`AnswerRefused`) unless `keep` sends it
+   * anew; with `remove`, it deletes the message tapped, sending nothing (D238). The network's ids
+   * of the message sent (or redrawn) and of the photo (D237: `SentPhoto`, no longer the photo's id
+   * alone); neither for a message deleted.
    */
   photo(
     photo: CommandPhoto,

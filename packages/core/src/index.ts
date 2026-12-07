@@ -49,6 +49,7 @@ export {
   photoFilename,
   photoLabel,
   photoRefusal,
+  REMOVE_LABEL,
   type ReplyAddress,
   type Request,
   type SentPhoto,

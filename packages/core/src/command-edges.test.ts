@@ -59,6 +59,7 @@ const mapper = definePlugin({
         ban: { help: 'ban someone' },
         long: { help: 'a long caption' },
         pic: { help: 'a picture with its buttons' },
+        drop: { help: 'deletes the message tapped' },
       },
     },
   },
@@ -81,6 +82,15 @@ const mapper = definePlugin({
       // A caption over Telegram's limit (D150).
       long: { run: async (a) => void (await a.photo('file-1', 'x'.repeat(CAPTION_MAX + 1))) },
       ban: { run: (a) => a.text('banned'), allow: (who) => who.username === 'alice' },
+      // A side message's "never mind" (D238): a photo too, its caption over the limit unchecked.
+      drop: {
+        run: async (a, r) =>
+          r.args === 'photo'
+            ? void (await a.photo('file-1', 'x'.repeat(CAPTION_MAX + 1), undefined, {
+                remove: true,
+              }))
+            : void (await a.text('never mind', undefined, { remove: true })),
+      },
     },
   }),
 });
@@ -98,7 +108,7 @@ describe('the commands ports (D109)', () => {
     const m = parseManifest(mapper.manifest);
     expect(m.inputs['commands']).toEqual({
       type: 'commands',
-      commands: ['map', 'ban', 'long', 'pic'],
+      commands: ['map', 'ban', 'long', 'pic', 'drop'],
       optional: true,
       help: 'Its chat commands: the connectors that answer them, where, and to whom',
     });
@@ -226,7 +236,7 @@ describe('what the core serves a chat surface (D109)', () => {
     ]);
     expect(served.every((c) => c.where === undefined)).toBe(true);
     // The admin side still lists every plugin's.
-    expect(core.commands().filter((c) => c.plugin === 'mapper')).toHaveLength(4);
+    expect(core.commands().filter((c) => c.plugin === 'mapper')).toHaveLength(5);
     await core.stop();
   });
 
@@ -365,6 +375,58 @@ describe('what the core serves a chat surface (D109)', () => {
       outcome: 'dry-run',
       caption: 14,
     });
+    await dry.core.stop();
+  });
+
+  it('logs an answer that deletes the message tapped by its label, and a dry run deletes nothing (D238)', async () => {
+    const edge = { from: 'bot.commands', to: 'mapper.commands', serves: ['drop'], chats: [GROUP] };
+    const given: unknown[] = [];
+    const surface: Answer = {
+      text: (text, _format, options) => (given.push({ text, options }), Promise.resolve(undefined)),
+      photo: (photo, _caption, _format, options) => (
+        given.push({ photo, options }),
+        Promise.resolve({})
+      ),
+    };
+    const live = await start([edge]);
+    const drop = live.served.find((c) => c.name === 'drop') as ChatCommand;
+    await drop.run(surface, { args: '', chat: GROUP });
+    await drop.run(surface, { args: 'photo', chat: GROUP });
+    expect(given).toEqual([
+      { text: 'never mind', options: { remove: true } },
+      { photo: 'file-1', options: { remove: true } },
+    ]);
+    // Refused by the surface (no message tapped): logged so.
+    const refusing: Answer = {
+      ...surface,
+      text: () => Promise.reject(new AnswerRefused('this answer is to no tap')),
+    };
+    await expect(drop.run(refusing, { args: '', chat: GROUP })).rejects.toThrow('no tap');
+    expect(
+      live.records
+        .filter((r) => r.type === 'core.send')
+        .map((r) => [r['text'], r['outcome'], r['reason'], r['caption']])
+    ).toEqual([
+      ['[message tapped deleted]', 'sent', undefined, undefined],
+      ['[message tapped deleted]', 'sent', undefined, undefined],
+      ['[message tapped deleted]', 'refused', 'this answer is to no tap', undefined],
+    ]);
+    await live.core.stop();
+    // A dry run: logged, and nothing deleted.
+    given.length = 0;
+    const dry = await start([{ ...edge, dryRun: true }]);
+    const dryDrop = dry.served.find((c) => c.name === 'drop') as ChatCommand;
+    await dryDrop.run(surface, { args: '' });
+    await dryDrop.run(surface, { args: 'photo' });
+    expect(given).toEqual([]);
+    expect(
+      dry.records
+        .filter((r) => r.type === 'core.send')
+        .map((r) => [r['text'], r['mode'], r['outcome']])
+    ).toEqual([
+      ['[message tapped deleted]', 'dry-run', 'dry-run'],
+      ['[message tapped deleted]', 'dry-run', 'dry-run'],
+    ]);
     await dry.core.stop();
   });
 

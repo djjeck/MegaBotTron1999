@@ -15,19 +15,22 @@ other plugins a handle:
   picture's id, but in the owner's chat, whose switchboard gives none), or its caption alone for a
   text, the picture kept (`editMessageCaption`; in the owner's chat, the switchboard's edit with the
   picture it has), a text over 1024 characters refused before sending; a photo answering a tap on a
-  text message is refused unless it says `keep`, which sends it as a new message; it reports nothing
-  on its own (docs/bot-os.md D94), and sends the buttons of an `owner-notice` message to the owner's
-  chat through the surface, so that a tap runs the owner's command; its gate (docs/bot-os.md D128,
-  `telegram-gate.ts`) says where and for whom it works, each list picked among its chats: `groups`,
-  any group it is added to (but those in `blockGroups`) or only those in `onlyGroups`, a group it
-  does not work in hearing nothing, no command answered there and no message read; `people`, anyone
-  (but those in `blockPeople`) or only those in `onlyPeople`, its owner always, in groups and
-  private chats alike, a person's commands and taps dropped (what they say still read); each command
-  dropped before any plugin sees it, recorded (`telegram-bot.denied`) and counted in its node's
-  view, silent unless `denyReply` sets one line for people; each group's menu set in its chat scope,
-  as its commands edges name it, but in a group it does not work in; its `home` (docs/bot-os.md
-  D105), the command of the owner's main card, puts a button back to it (`homeLabel`) at the foot of
-  the core's own cards;
+  text message is refused unless it says `keep`, which sends it as a new message; an answer to a tap
+  that says `remove` deletes the message tapped instead, sending nothing (docs/bot-os.md D238:
+  `deleteMessage`, in the owner's chat the switchboard's `delete`; refused on an answer to no tap,
+  and with `keep`; a message Telegram can no longer delete, gone or too old, logged and no failure);
+  it reports nothing on its own (docs/bot-os.md D94), and sends the buttons of an `owner-notice`
+  message to the owner's chat through the surface, so that a tap runs the owner's command; its gate
+  (docs/bot-os.md D128, `telegram-gate.ts`) says where and for whom it works, each list picked among
+  its chats: `groups`, any group it is added to (but those in `blockGroups`) or only those in
+  `onlyGroups`, a group it does not work in hearing nothing, no command answered there and no
+  message read; `people`, anyone (but those in `blockPeople`) or only those in `onlyPeople`, its
+  owner always, in groups and private chats alike, a person's commands and taps dropped (what they
+  say still read); each command dropped before any plugin sees it, recorded (`telegram-bot.denied`)
+  and counted in its node's view, silent unless `denyReply` sets one line for people; each group's
+  menu set in its chat scope, as its commands edges name it, but in a group it does not work in; its
+  `home` (docs/bot-os.md D105), the command of the owner's main card, puts a button back to it
+  (`homeLabel`) at the foot of the core's own cards;
 - `telegram-user`: a Telegram user account (GramJS), reading and sending in the chats it monitors
   (every chat, until its `chats` config ticks some);
 

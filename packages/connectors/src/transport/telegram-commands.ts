@@ -49,6 +49,12 @@
  * through the Bot API carry the command as their callback data, which the switchboard passes on,
  * and so do a node's reply's (bot-os.md D237). Each answer resolves with its message's id (the
  * message tapped, for a redraw), a photo's with its picture's too.
+ *
+ * An answer to a tap with `remove` deletes the message tapped instead (bot-os.md D238): through the
+ * Bot API's `deleteMessage`, or the switchboard's `delete` in the author's chat, its deletion from
+ * a group pending no more, nothing sent and no id; a message Telegram can no longer delete (gone
+ * already, too old) is reported and no failure. With no message tapped (a typed command, a late
+ * answer), or with `keep`, it is refused before anything is done.
  */
 import {
   type Answer,
@@ -331,6 +337,24 @@ export function installPublicCommands(
         remove().catch((err: unknown) => warn(`${command}: delete failed: ${String(err)}`));
       });
     };
+  /**
+   * How a tap's answer deletes the message tapped (D238), the answer `key` (its chat and message),
+   * by `remove`: its deletion from a group, if pending, dropped once it is gone.
+   */
+  const deletion = (
+    command: string,
+    key: string,
+    remove: () => Promise<unknown>
+  ): Pick<Redraws, 'delete' | 'undeleted'> => ({
+    delete: async () => {
+      await remove();
+      pending.delete(key);
+    },
+    undeleted: (why) => {
+      pending.delete(key);
+      warn(`${command}: the message tapped was not deleted: ${why}`);
+    },
+  });
   const allowed = (command: string, asker: Asker | undefined): boolean => {
     const check = o.allow?.[command];
     return check === undefined || (asker !== undefined && check(asker));
@@ -392,6 +416,7 @@ export function installPublicCommands(
     const remove = expire(command, false);
     return {
       text: async (text, format, options) => {
+        untapped(options);
         const sent = await switchboard.send({
           topic,
           text,
@@ -404,6 +429,7 @@ export function installPublicCommands(
         return idOf(sent.messageIds[0]);
       },
       photo: async (photo, caption, format, options) => {
+        untapped(options);
         const sent = await switchboard.send({
           topic,
           photo: media(photo),
@@ -488,6 +514,9 @@ export function installPublicCommands(
           })),
         expire: (options) =>
           remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId })),
+        ...deletion(t.command, `${topic}:${messageId}`, () =>
+          switchboard.delete({ topic, messageId })
+        ),
         // A new message, the one tapped left as it is (a kill under a notice).
         fresh: inTopic(topic, undefined, t.command),
       }),
@@ -583,6 +612,7 @@ export function installPublicCommands(
         },
         expire: (options) =>
           remove(options, `${chat}:${id}`, () => ctx.api.deleteMessage(chat, id)),
+        ...deletion(t.command, `${chat}:${id}`, () => ctx.api.deleteMessage(chat, id)),
         // A new message in the chat, the one tapped left as it is.
         fresh: inChat(ctx.api, chat, undefined, remove),
       }),
@@ -654,6 +684,10 @@ interface Redraws {
   ): Promise<string | undefined>;
   /** Counts the message's deletion from a group again, as `options` ask. */
   expire(options: AnswerOptions | undefined): void;
+  /** Deletes the message, for `remove` (D238), its deletion from a group pending no more. */
+  delete(): Promise<void>;
+  /** Reports a message Telegram could no longer delete (`why`), its deletion pending no more. */
+  undeleted(why: string): void;
   /** Answers in a new message, for `keep`. */
   fresh: Answer;
 }
@@ -662,17 +696,50 @@ interface Redraws {
 const NO_PHOTO_REDRAW =
   'a text message cannot be redrawn as a photo: keep: true sends the photo as a new message';
 
+/** Why `remove` does not go with `keep` (D238). */
+const REMOVE_AND_KEEP =
+  'remove: true deletes the message tapped and keep: true leaves it as it is: not both';
+
+/** Why `remove` does not go without a tap (D238). */
+const NO_TAP = 'remove: true deletes the message tapped: this answer is to no tap';
+
+/**
+ * Telegram's refusals to delete a message it no longer can (D238): gone already ("message to
+ * delete not found"), or too old, past its 48 hours ("message can't be deleted", for everyone too).
+ */
+const UNDELETABLE = ['message to delete not found', "message can't be deleted"];
+
+/** Refuses `remove` on an answer to no tap (D238): a typed command's, a late one's. */
+function untapped(options: AnswerOptions | undefined): void {
+  if (options?.remove === true) throw new AnswerRefused(NO_TAP);
+}
+
+/**
+ * Deletes the message tapped, for `remove` (D238): refused with `keep`; a message Telegram can no
+ * longer delete is reported, and no failure.
+ */
+async function deleteTapped(r: Redraws, options: AnswerOptions): Promise<void> {
+  if (options.keep === true) throw new AnswerRefused(REMOVE_AND_KEEP);
+  try {
+    await r.delete();
+  } catch (err) {
+    if (!UNDELETABLE.some((s) => String(err).includes(s))) throw err;
+    r.undeleted(String(err));
+  }
+}
+
 /**
  * An answer to a tap (bot-os.md D236), by what the message tapped is: a photo message, by its
  * picture's id (`picture`), or a text message. A text redraws a text message's text, or a photo
  * message's caption, its picture kept (one over `CAPTION_MAX` refused); a photo redraws a photo
  * message's picture and caption at once, and is refused on a text message. With `keep`, either goes
- * as a new message, the one tapped left as it is. Each redraw counts the deletion from a group
- * again.
+ * as a new message, the one tapped left as it is; with `remove`, the one tapped is deleted, and
+ * nothing sent (D238). Each redraw counts the deletion from a group again.
  */
 function redraw(picture: string | undefined, message: string, r: Redraws): Answer {
   return {
     text: async (text, format, options) => {
+      if (options?.remove === true) return void (await deleteTapped(r, options));
       if (options?.keep === true) return r.fresh.text(text, format, options);
       const buttons = options?.buttons ?? [];
       if (picture === undefined) await unlessUnchanged(r.text(text, format, buttons));
@@ -685,6 +752,10 @@ function redraw(picture: string | undefined, message: string, r: Redraws): Answe
       return message;
     },
     photo: async (photo, caption, format, options) => {
+      if (options?.remove === true) {
+        await deleteTapped(r, options);
+        return {};
+      }
       if (options?.keep === true) return r.fresh.photo(photo, caption, format, options);
       if (picture === undefined) throw new AnswerRefused(NO_PHOTO_REDRAW);
       const id = await unlessUnchanged(r.media(photo, caption, format, options?.buttons ?? []));
@@ -818,6 +889,7 @@ function inChat(
         };
   return {
     text: async (text, format, options) => {
+      untapped(options);
       const html = telegramHtml(text, format);
       const sent = await api.sendMessage(chatId, html ?? text, {
         ...reply,
@@ -830,6 +902,7 @@ function inChat(
       return String(sent.message_id);
     },
     photo: async (photo, caption, format, options) => {
+      untapped(options);
       const sent = await api.sendPhoto(chatId, media(photo), {
         ...reply,
         ...captionOf(caption, format),
