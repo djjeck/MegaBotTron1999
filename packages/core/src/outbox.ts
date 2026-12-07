@@ -1446,7 +1446,8 @@ export class Outbox {
     const lead = going.find((g) => !g.dryRun) ?? going[0];
     if (lead === undefined) return;
     const live = [...new Set(going.filter((g) => !g.dryRun).map((g) => g.m.plugin))];
-    // A reply through a chat-in handle carries its buttons to any chat (D237): `read` is given there.
+    // A reply through a chat-in handle carries its format (D164) and its buttons to any chat (D237):
+    // `read` is given there.
     const { result, answer } = this.attempt(
       w.chat,
       message,
@@ -1694,7 +1695,9 @@ export class Outbox {
   /**
    * A send the checks allow, against the clock and the network: through the connector's `deliver`
    * where it has one, whose refusal comes back (`answer`, its reason; D95) and is told for
-   * `plugins`, the nodes it goes for live; its `send` otherwise.
+   * `plugins`, the nodes it goes for live; its `send` otherwise. A text goes without its format
+   * (D164), but a `reply` through a chat-in handle (D233, D237): its format and its buttons go to
+   * `deliver` as the connector's own.
    */
   private attempt(
     chat: string,
@@ -1702,7 +1705,7 @@ export class Outbox {
     dryRun: boolean,
     options: SendOptions,
     plugins: readonly string[],
-    tappable = false
+    reply = false
   ): {
     result: SendResult;
     answer?: Promise<{ failed?: string; id?: string; photo?: string }>;
@@ -1720,7 +1723,7 @@ export class Outbox {
     if (connector !== undefined && (rich || connector.deliver !== undefined)) {
       if (connector.status().state !== 'connected') return { result: refuse('not connected') };
       this.recent.push(now);
-      const answer = this.transmit(connector, chat, message, options, false, tappable).then(
+      const answer = this.transmit(connector, chat, message, options, reply, reply).then(
         ({ id, photo: sent }) => ({
           ...(id === undefined ? {} : { id }),
           ...(sent === undefined ? {} : { photo: sent }),
@@ -1742,7 +1745,7 @@ export class Outbox {
     const extra = {
       ...(buttons === undefined ? {} : { buttons }),
       ...(replyTo === undefined ? {} : { replyTo }),
-      ...(tappable && buttons !== undefined ? { tappable: true } : {}),
+      ...(reply && buttons !== undefined ? { tappable: true } : {}),
     };
     let sent: boolean;
     try {

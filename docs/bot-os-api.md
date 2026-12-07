@@ -2399,8 +2399,10 @@ a step the person types (a search by part of a name), three more ways through th
   (through its switchboard in the owner's chat); a connector that cannot carry them (`replyButtons`,
   `telegram-user`'s messages carry none) refuses the reply
   (`<account> cannot put buttons on a reply`). A chat-out send's buttons are unchanged: dropped
-  outside the owner's chat (D94). Its result carries the message's `id` (`QueuedResult.id`), as a
-  queued send's does.
+  outside the owner's chat (D94). Its text goes as `format` says (D164), as `deliver`'s does, with
+  buttons or without: Markdown or Telegram HTML, formatted where the connector formats, unlike an
+  `enqueue`'s text. Its result carries the message's `id` (`QueuedResult.id`), as a queued send's
+  does.
 - **A hold on a person's next message:** `hold({ chat, person, forMs })` gives that person's next
   message in that private chat to this node alone, delivered to the handlers it set through this
   handle (`onMessage`) with `held: true`, before every other reader and every command: no other

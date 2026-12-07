@@ -19,7 +19,10 @@ const ACCOUNT = 'chat:ExampleBot';
 const ALICE = '1000000005';
 const BOB = '1000000006';
 
-/** ExampleBot, whose sends answer with the message's id (`t<n>`), as Telegram's do. */
+/**
+ * ExampleBot, whose sends answer with the message's id (`t<n>`), as Telegram's do, and keep the
+ * format they were given.
+ */
 class IdBot extends FakeConnector {
   private n = 0;
   deliver(
@@ -28,6 +31,8 @@ class IdBot extends FakeConnector {
     options?: ConnectorSendOptions & { format?: TextFormat }
   ): Promise<{ id?: string }> {
     this.send(chat, text, options);
+    const sent = this.sent.at(-1);
+    if (sent !== undefined && options?.format !== undefined) sent.format = options.format;
     return Promise.resolve({ id: `t${++this.n}` });
   }
 }
@@ -314,7 +319,31 @@ describe('a reply with buttons (D237)', () => {
     });
     expect(r).toMatchObject({ outcome: 'sent', id: 't1' });
     expect(bot.sent).toEqual([
-      { chat: ALICE, text: '**Found**', buttons, tappable: true, replyTo: '42' },
+      {
+        chat: ALICE,
+        text: '**Found**',
+        buttons,
+        tappable: true,
+        replyTo: '42',
+        format: 'markdown',
+      },
+    ]);
+    await kit.stop();
+  });
+
+  it('goes as the HTML it was written in, with buttons or without (#118)', async () => {
+    const { kit, bot, chat, shop } = await run({ sends: true });
+    bot.hear(said(ALICE, '42', 'rose'));
+    const buttons = [[{ label: 'Rose', action: '/buy pick rose' }]];
+    const html = '<b>Found</b> &lt;rose&gt;';
+    await chat.reply({ chat: ALICE, id: '42' }, html, { format: 'html', buttons });
+    await chat.reply({ chat: ALICE, id: '42' }, html, { format: 'html' });
+    // A queued send still goes without its format (D164), as before.
+    await shop.outbox('out').enqueue(ALICE, html, { format: 'html' });
+    expect(bot.sent).toEqual([
+      { chat: ALICE, text: html, buttons, tappable: true, replyTo: '42', format: 'html' },
+      { chat: ALICE, text: html, replyTo: '42', format: 'html' },
+      { chat: ALICE, text: 'Found <rose>' },
     ]);
     await kit.stop();
   });
