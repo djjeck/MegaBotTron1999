@@ -26,6 +26,7 @@ import {
   type Connector,
   ConnectorBase,
   type ConnectorEdit,
+  type ConnectorEdited,
   type ConnectorPhotoOptions,
   type ConnectorSendOptions,
   type Inbound,
@@ -159,13 +160,16 @@ export interface FakeSent {
 /**
  * A connector of any network, driven by a test or a simulator. It holds a person's next message
  * (D237) in a chat that does not start with `#` or `-` (a private chat, as a test names one), puts
- * a reply's buttons anywhere, removes a message's buttons and edits a message's text (D239).
+ * a reply's buttons anywhere, removes a message's buttons and edits a message's text (D239) or
+ * picture (D240).
  */
 export class FakeConnector extends ConnectorBase implements Connector {
   /** Every send, in order, photos among them. */
   readonly sent: FakeSent[] = [];
   /** A reply's buttons go in any chat (D237). */
   readonly replyButtons = true;
+  /** It replaces a photo message's picture (D240), unless it sends no photos (`noPhotos`). */
+  readonly replacesPhotos: boolean;
   /**
    * Sends a photo (bot-os.md D150): kept in `sent`; the message's id and the photo's. Absent when
    * the test says it has none (`noPhotos`).
@@ -205,6 +209,7 @@ export class FakeConnector extends ConnectorBase implements Connector {
     this.onSend = o.onSend;
     this.admins = o.admins ?? [];
     this.ownerChat = o.owner;
+    this.replacesPhotos = o.noPhotos !== true;
     if (o.noPhotos !== true)
       this.deliverPhoto = (chat, photo, options = {}) => {
         const text = options.caption ?? '';
@@ -331,11 +336,15 @@ export class FakeConnector extends ConnectorBase implements Connector {
   /**
    * Edits a message's text or caption (D239): kept in `sent`, its new text as `text`, the message
    * as `editedOn` and the edit as the outbox gave it (`edit`); refused as a send is (`onSend`).
+   * A new picture (`edit.newPhoto`, D240) answers its id as a photo sent does: the id it was given
+   * by, `'photo-<n>'` for bytes.
    */
-  editMessage(chat: string, message: string, edit: ConnectorEdit): Promise<void> {
+  editMessage(chat: string, message: string, edit: ConnectorEdit): Promise<ConnectorEdited> {
     if (!(this.onSend?.(chat, edit.text) ?? true)) return Promise.reject(new Error('not sent'));
     this.sent.push({ chat, text: edit.text, editedOn: message, edit });
-    return Promise.resolve();
+    const swap = edit.newPhoto;
+    if (swap === undefined) return Promise.resolve({});
+    return Promise.resolve({ photo: typeof swap === 'string' ? swap : `photo-${++this.photos}` });
   }
 
   /**

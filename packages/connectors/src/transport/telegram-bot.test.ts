@@ -1,4 +1,4 @@
-import { type ConnectorEdit, FloodWait, type Inbound } from '@megabottron1999/core';
+import { type ConnectorEdit, fakeMedia, FloodWait, type Inbound } from '@megabottron1999/core';
 import { BotError, type Context, GrammyError, InputFile } from 'grammy';
 import { type UserFromGetMe } from 'grammy/types';
 import { describe, expect, it } from 'vitest';
@@ -952,9 +952,9 @@ describe('TelegramBotConnector', () => {
       expect(logs.at(-1)).toMatch(/^formatting refused, editing with plain text: /u);
       const edit = () => c.editMessage('5', '41', { text: 'Done', format: 'html', buttons: [] });
       fail = [error('Bad Request: message is not modified')];
-      await expect(edit()).resolves.toBeUndefined();
+      await expect(edit()).resolves.toEqual({});
       fail = [error('Bad Request: message to edit not found')];
-      await expect(edit()).resolves.toBeUndefined();
+      await expect(edit()).resolves.toEqual({});
       expect(logs.at(-1)).toBe('edit of message 41 in 5 not made: it is gone');
       fail = [error('Too Many Requests', 90)];
       await expect(edit()).rejects.toBeInstanceOf(FloodWait);
@@ -975,6 +975,93 @@ describe('TelegramBotConnector', () => {
       await c.editMessage('7', '41', { text: 'Done', buttons: undo });
       expect(edited).toEqual([['41', { text: 'Done', buttons: undo }]]);
       expect(stub.calls).toHaveLength(calls);
+      // A new picture there too, whose id the switchboard does not give (D240).
+      await expect(
+        c.editMessage('7', '42', { text: 'New', photo: true, newPhoto: 'f9', buttons: [] })
+      ).resolves.toEqual({});
+      expect(edited.at(-1)).toEqual([
+        '42',
+        { text: 'New', photo: true, newPhoto: 'f9', buttons: [] },
+      ]);
+    });
+  });
+
+  describe('a photo message’s picture replaced (D240)', () => {
+    const undo = [[{ label: 'Undo', action: '/buy undo' }]];
+    const markup = { inline_keyboard: [[{ text: 'Undo', callback_data: '/buy undo' }]] };
+
+    it('replaces the picture and caption in one editMessageMedia, and answers the new picture’s id', async () => {
+      const { c, stub } = connector();
+      expect(c.replacesPhotos).toBe(true);
+      await expect(
+        c.editMessage('5', '42', {
+          text: '**Framed**',
+          format: 'markdown',
+          photo: true,
+          picture: 'f8',
+          newPhoto: 'f9',
+          buttons: undo,
+        })
+      ).resolves.toEqual({ photo: expect.stringMatching(/^photo-\d+$/u) });
+      expect(stub.calls.at(-1)).toEqual({
+        method: 'editMessageMedia',
+        payload: {
+          chat_id: 5,
+          message_id: 42,
+          media: { type: 'photo', media: 'f9', caption: '<b>Framed</b>', parse_mode: 'HTML' },
+          reply_markup: markup,
+        },
+      });
+      // Bytes go as an upload.
+      await c.editMessage('5', '42', {
+        text: 'Plain',
+        photo: true,
+        newPhoto: fakeMedia('image/jpeg'),
+        buttons: [],
+      });
+      const media = stub.calls.at(-1)?.payload['media'] as { media: unknown; caption: string };
+      expect(media.caption).toBe('Plain');
+      expect(media.media).toBeInstanceOf(InputFile);
+    });
+
+    it('goes plain when Telegram cannot parse the caption; as it is, no failure, with no id', async () => {
+      const { c, stub, logs } = connector();
+      const error = (description: string) =>
+        new GrammyError('x', { ok: false, error_code: 400, description }, 'editMessageMedia', {});
+      const sent: unknown[] = [];
+      let fail: GrammyError[] = [error("Bad Request: can't parse entities")];
+      stub.bot.api.editMessageMedia = ((_chat: unknown, _id: unknown, m: unknown) => {
+        sent.push(m);
+        const e = fail.shift();
+        return e === undefined
+          ? Promise.resolve({
+              message_id: 42,
+              date: 0,
+              chat: { id: 5 },
+              photo: [{ file_id: 'p1' }],
+            })
+          : Promise.reject(e);
+      }) as unknown as typeof stub.bot.api.editMessageMedia;
+      const edit = () =>
+        c.editMessage('5', '42', {
+          text: '<b>New',
+          format: 'html',
+          photo: true,
+          newPhoto: 'f9',
+          buttons: [],
+        });
+      await expect(edit()).resolves.toEqual({ photo: 'p1' });
+      expect(sent).toEqual([
+        { type: 'photo', media: 'f9', caption: '<b>New', parse_mode: 'HTML' },
+        { type: 'photo', media: 'f9', caption: 'New' },
+      ]);
+      expect(logs.at(-1)).toMatch(/^formatting refused, editing with plain text: /u);
+      fail = [error('Bad Request: message is not modified')];
+      await expect(edit()).resolves.toEqual({});
+      fail = [error('Bad Request: message to edit not found')];
+      await expect(edit()).resolves.toEqual({});
+      fail = [error("Bad Request: message can't be edited")];
+      await expect(edit()).rejects.toThrow("message can't be edited");
     });
   });
 

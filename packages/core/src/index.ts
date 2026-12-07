@@ -60,6 +60,7 @@ export {
   type Connector,
   ConnectorBase,
   type ConnectorEdit,
+  type ConnectorEdited,
   type ConnectorHandle,
   type ConnectorPhotoOptions,
   type ConnectorSendOptions,

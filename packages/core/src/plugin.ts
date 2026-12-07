@@ -5,7 +5,13 @@
  */
 import { type BusHandle } from './bus.ts';
 import { type Clock } from './clock.ts';
-import { type Answer, type Buttons, type CommandHandler, type ReplyAddress } from './commands.ts';
+import {
+  type Answer,
+  type Buttons,
+  type CommandHandler,
+  type CommandPhoto,
+  type ReplyAddress,
+} from './commands.ts';
 import {
   type ChatSurface,
   type Connector,
@@ -70,7 +76,8 @@ export interface MessageHold {
 /**
  * A plugin's handle on the connector of one of its chat-in edges (§4.5): what it reads, a reaction
  * or a reply to a message it read (bot-os.md D232, D233), a hold on a person's next message, and
- * the removal of a message's buttons it sent (D237), or an edit of its text (D239).
+ * the removal of a message's buttons it sent (D237), or an edit of its text (D239) or its picture
+ * (D240).
  */
 export interface ChatInHandle extends ConnectorHandle {
   /**
@@ -125,12 +132,15 @@ export interface ChatInHandle extends ConnectorHandle {
    * account's outbox as a clearing is (the same checks, pace, dry run and log). A caption over
    * `CAPTION_MAX`, a text message's text that shows nothing, and a connector that cannot edit are
    * refused with why; a message as it already is, or that the network no longer has, is no
-   * failure. Not its picture: a tap's answer replaces that (D236).
+   * failure. With `photo` (D240), a photo message's picture and caption are replaced at once, and
+   * the result carries the new picture's id (`photo`) where the network gives one; refused for a
+   * text message (no network turns a text into a photo), a photo `photoRefusal` refuses, and a
+   * connector that cannot (`Connector.replacesPhotos`).
    */
   editMessage(edit: MessageEditTarget): QueuedSend;
 }
 
-/** What `ChatInHandle.editMessage` edits, and to what (bot-os.md D239). */
+/** What `ChatInHandle.editMessage` edits, and to what (bot-os.md D239, D240). */
 export interface MessageEditTarget {
   /** The chat, as the connector names it. */
   chat: string;
@@ -142,6 +152,11 @@ export interface MessageEditTarget {
   format?: TextFormat | undefined;
   /** Its buttons now, each a command a tap runs (D237); none removes them; left out, they stay. */
   buttons?: Buttons | undefined;
+  /**
+   * A photo message's new picture (D240): a `Media` (D153), or the network's id of a photo sent
+   * before; `text` is then its caption. Left out, the picture stays.
+   */
+  photo?: CommandPhoto | undefined;
 }
 
 /** What the core gives a plugin; everything in it is bound to that plugin (§4). */

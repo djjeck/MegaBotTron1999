@@ -304,9 +304,10 @@ export const greeter = definePlugin({
   replies to a message it read with buttons (`reply(m, text, { buttons })`, `telegram-bot`); and
   removes the buttons of a message the core sent for it in the last day (`clearButtons`), or edits
   its text, or a photo's caption, its buttons kept unless it names new ones (`editMessage`, D239: a
-  long job's status line under a picture, with no tap; `telegram-bot`). Answers and replies resolve
-  with their messages' ids; a photo answer resolves with `{ message, photo }`, no longer the
-  picture's id alone (a caller reads `.photo`).
+  long job's status line under a picture, with no tap; `telegram-bot`), or a photo's picture with
+  its caption (`photo`, D240: the job's result in the message that showed it working). Answers and
+  replies resolve with their messages' ids; a photo answer resolves with `{ message, photo }`, no
+  longer the picture's id alone (a caller reads `.photo`).
 - **A message's photo** (D151): both Telegram connectors fetch the photo of a message on demand, for
   a plugin an edge binds to their node's interface (`actions.photo`): its bytes, of the largest
   size, at most 10 MiB; never with every message. A bot can fetch only the photos of the messages it

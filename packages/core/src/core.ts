@@ -2729,7 +2729,7 @@ export class Core {
               this.sentMarks(id).has(c.account, t.chat, t.message)
             ),
           // A message's text or caption edited, its reach the same (D239): what the core knows of
-          // the message says which, and the buttons it keeps.
+          // the message says which, and the buttons it keeps; a photo's picture too (D240).
           editMessage: (t) =>
             this.outbox(c.account).editMessage(id, t.chat, {
               edit: 'text',
@@ -2737,6 +2737,7 @@ export class Core {
               text: t.text,
               ...(t.format === undefined ? {} : { format: t.format }),
               ...(t.buttons === undefined ? {} : { buttons: t.buttons }),
+              ...(t.photo === undefined ? {} : { photo: t.photo }),
             }),
           onMessage: (h) => {
             const listener = (m: Inbound): void => {

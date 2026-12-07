@@ -1889,14 +1889,14 @@ interface ConnectorHandle {
 
 // ctx.connector(port): a reaction or a reply to a message the node read there, on this account
 // (bot-os.md D232, D233, §4.6); a hold on a person's next message, a message's buttons removed
-// (bot-os.md D237), and its text or caption edited (bot-os.md D239)
+// (bot-os.md D237), and its text or caption edited (bot-os.md D239), or a photo's picture (D240)
 interface ChatInHandle extends ConnectorHandle {
   react(message: { chat: string; id?: string }, emoji: string | null): QueuedSend;
   // where its edge allows replies; its result's `id`, the message's (D237)
   reply(message: { chat: string; id?: string }, text: string, options?: ReplyOptions): QueuedSend;
   hold(options: { chat: string; person: string; forMs: number }): MessageHold; // thrown if refused
   clearButtons(target: { chat: string; message: string }): QueuedSend; // a message it sent
-  editMessage(edit: MessageEditTarget): QueuedSend; // a message it sent (D239)
+  editMessage(edit: MessageEditTarget): QueuedSend; // a message it sent (D239, D240)
 }
 
 interface MessageEditTarget {
@@ -1905,6 +1905,7 @@ interface MessageEditTarget {
   text: string; // its new text, or a photo's caption (empty: the caption removed)
   format?: TextFormat; // 'markdown' | 'html' (D164)
   buttons?: Buttons; // replaces them; [] removes them; left out, they stay
+  photo?: CommandPhoto; // a photo message's new picture, `text` its caption (D240)
 }
 
 interface ReplyOptions {
@@ -2056,11 +2057,14 @@ message's buttons (`telegram-bot`); `editMessage(chat, message, edit)` (bot-os.m
 replaces a message's text, or a photo's caption (`edit.photo`, with its picture's id where the core
 knows it, `edit.picture`), and its buttons by `edit.buttons`, which the core always gives (those the
 node named, else those it last put on the message), resolving for a message as it already is or one
-the network no longer has, which it logs (`telegram-bot`); and `hold(h)`, which keeps a
-`HoldRequest` (`node`, `chat`, `person`, `take(m)`, `replaced?()`) in its `Holds` and returns the
-way to release it, refusing a chat it does not judge private (both Telegram connectors, a person's
-chat by its positive id; `ConnectorBase.holdIn`): `ConnectorBase.received` lets a hold take a live
-message of a private chat from its person first, delivered to no listener else, and says so, so that
+the network no longer has, which it logs (`telegram-bot`), and, with `edit.newPhoto` (bot-os.md
+D240), replaces a photo message's picture and caption in one edit, resolving with the new picture's
+id where the network gives one (`ConnectorEdited`, `{ photo? }`), where the connector says it can
+(`replacesPhotos`, `telegram-bot`: `editMessageMedia`); and `hold(h)`, which keeps a `HoldRequest`
+(`node`, `chat`, `person`, `take(m)`, `replaced?()`) in its `Holds` and returns the way to release
+it, refusing a chat it does not judge private (both Telegram connectors, a person's chat by its
+positive id; `ConnectorBase.holdIn`): `ConnectorBase.received` lets a hold take a live message of a
+private chat from its person first, delivered to no listener else, and says so, so that
 `telegram-bot` runs no command on it (its middleware stops before the switchboard and the commands,
 after the gate). Only the core calls them, through the chat-in handle's checks.
 
@@ -2492,8 +2496,22 @@ a step the person types (a search by part of a name), more ways through the same
   `editMessageText`, or `editMessageCaption` for a photo, the buttons in `reply_markup` (each
   carrying its command, as a reply's), and in the owner's chat through its switchboard's `edit`; a
   message as it already is ("message is not modified") is no failure, nor one Telegram no longer has
-  ("message to edit not found"), which it logs. Its picture is not replaced: a tap's photo answer
-  does that (D236).
+  ("message to edit not found"), which it logs.
+- **A photo message's picture replaced** (D240): `editMessage` with `photo` (a `Media`, or the
+  network's id of a photo sent before) replaces a photo message's picture and its caption (`text`)
+  in one edit, its buttons by `buttons` where given and kept where left out; its result carries the
+  new picture's id (`photo`) where the network gives one (else the id it was given by), and the core
+  keeps it, for the next edit. A long job's result arrives so in the message that showed it was
+  working, minutes after the tap that asked for it, with no duplicate in the chat. The same reach,
+  queue, checks and log as D239's (`MessageEdit.photo`; the label still `[message <id> edited]`,
+  never the picture's bytes), the picture checked as a photo sent is (`photoRefusal`: its caption's
+  length, its bytes' type). Refused before sending, with why: a text message
+  (`a text message cannot be edited into a photo: send the photo as a new message`), as the core
+  keeps it, and a connector that cannot (`<account> cannot replace a message's picture`: only
+  `telegram-bot`, `replacesPhotos`, can). `telegram-bot` edits with one `editMessageMedia`, the
+  caption with its parse mode (plain again if Telegram cannot parse it), the buttons in
+  `reply_markup`; in the owner's chat, through its switchboard's `edit` with `photo`, which gives no
+  id for the new picture.
 
 ```ts
 // A search typed in the person's private chat: held, answered with the matches as buttons.
@@ -2526,6 +2544,18 @@ if (sent.message !== undefined)
         format: 'html',
       })
   );
+```
+
+```ts
+// The job's picture, done: it replaces the preview in the same message (D240).
+const done = await chat.editMessage({
+  chat: where,
+  message: sent.message,
+  text: 'Done',
+  photo: result, // a Media, or a picture's id
+  buttons: [], // its Cancel removed
+});
+// done.photo: the new picture's id, to send it again by
 ```
 
 Nothing else is widened: a photo or an unprompted text still needs a chat-out edge naming its chat
@@ -2884,9 +2914,10 @@ public API (`packages/core/src/devkit.ts`):
   buttons (`replyButtons`, kept with `tappable: true`), removes a message's buttons (`clearButtons`,
   kept with `text` `''` and the message as `clearedOn`), edits a message (`editMessage`, bot-os.md
   D239, kept with its new text as `text`, the message as `editedOn` and the `ConnectorEdit` as
-  `edit`), and holds a person's next message (`hold`) in any chat that does not start with `#` or
-  `-`, a private one as a test names it (a message held only when `hear` says `private: true`). The
-  plugins read it through their handles and send through their outboxes, as they do live.
+  `edit`; a new picture, D240, answering its id as a photo sent does, `replacesPhotos` but with
+  `noPhotos`), and holds a person's next message (`hold`) in any chat that does not start with `#`
+  or `-`, a private one as a test names it (a message held only when `hear` says `private: true`).
+  The plugins read it through their handles and send through their outboxes, as they do live.
 - **`fakeMedia(mime?, { size?, width?, height? })`** and **`assertMedia(value, limits?)`** (§4.18,
   bot-os.md D153): a `Media` made up for a test (a PNG by default), its first bytes those of its
   type where `sniffMime` reads it, padded to `size` (64 bytes by default): bytes that pass

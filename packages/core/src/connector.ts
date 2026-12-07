@@ -532,10 +532,22 @@ export interface ConnectorEdit {
   /** The picture's network id, where the core knows it (a photo's), to keep it by. */
   picture?: string;
   /**
+   * A photo message's new picture (bot-os.md D240): a `Media`, or the network's id of a photo sent
+   * before, replacing its picture and its caption (`text`) at once; only for a photo message
+   * (`photo`), through a connector that says it can (`Connector.replacesPhotos`), the outbox having
+   * checked it as a photo sent (`photoRefusal`). Without it, the picture is kept.
+   */
+  newPhoto?: CommandPhoto;
+  /**
    * Its buttons once edited: those the edit names, or else those the core last put on it, given
    * again since a network's edit drops what it is not given; none removes them.
    */
   buttons: Buttons;
+}
+
+/** What a connector's edit answers (bot-os.md D240): the new picture's network id, where given. */
+export interface ConnectorEdited {
+  photo?: string;
 }
 
 /** A connector, as its plugin implements it. */
@@ -599,9 +611,17 @@ export interface Connector extends ConnectorHandle {
    * answer: a message as it already is ("not modified") is no failure, nor one the network no
    * longer has, which it logs. Only the outbox calls it, through its checks, for a message the core
    * sent for the node that asks; a connector without it cannot edit, and the outbox refuses with
-   * why. Rejects as `deliver` does.
+   * why. Rejects as `deliver` does. With `edit.newPhoto` (D240), it replaces the photo message's
+   * picture and caption in one edit, and resolves with the new picture's id where the network
+   * gives one (`ConnectorEdited`).
    */
-  editMessage?(chat: string, message: string, edit: ConnectorEdit): Promise<void>;
+  editMessage?(chat: string, message: string, edit: ConnectorEdit): Promise<void | ConnectorEdited>;
+  /**
+   * It replaces a photo message's picture through `editMessage` (`ConnectorEdit.newPhoto`,
+   * bot-os.md D240): `telegram-bot`. The outbox refuses an edit with a new picture through any
+   * other.
+   */
+  readonly replacesPhotos?: boolean;
   /**
    * Holds a person's next message in a private chat for a node (bot-os.md D237): `HoldRequest`,
    * kept in memory until it takes one or is released (the way returned). Refused (thrown) for a

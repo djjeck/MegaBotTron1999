@@ -36,7 +36,8 @@
  * not held); a reply's buttons go as its inline keyboard in any chat, each carrying its command; and
  * a message's buttons are removed with `editMessageReplyMarkup`. A message a node sent is edited
  * (D239) with `editMessageText`, or `editMessageCaption` for a photo, its buttons given again, and in
- * the owner's chat through the surface's switchboard (`edit`).
+ * the owner's chat through the surface's switchboard (`edit`); a photo's picture with its caption
+ * in one `editMessageMedia` (D240).
  */
 import { autoRetry } from '@grammyjs/auto-retry';
 import {
@@ -45,6 +46,7 @@ import {
   type Connector,
   ConnectorBase,
   type ConnectorEdit,
+  type ConnectorEdited,
   type ConnectorPhotoOptions,
   type ConnectorSendOptions,
   FloodWait,
@@ -406,7 +408,8 @@ export interface BotConnectorOptions {
     ): Promise<{ id?: string }>;
     /**
      * Edits message `message` of the owner's chat (bot-os.md D239) through the same surface, its
-     * buttons its own, whose taps come back to it. Rejects as the surface does.
+     * buttons its own, whose taps come back to it; a photo's picture too (`newPhoto`, D240), the
+     * new picture's id unknown (the switchboard gives none). Rejects as the surface does.
      */
     edit(message: string, edit: ConnectorEdit): Promise<void>;
   };
@@ -442,6 +445,8 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
   readonly bot: Bot;
   /** A reply's buttons go in any chat, each carrying its command (D237). */
   readonly replyButtons = true;
+  /** It replaces a photo message's picture through `editMessage` (D240). */
+  readonly replacesPhotos = true;
   private readonly o: BotConnectorOptions;
   private started = false;
   /** When it connected, in seconds: a message sent before was missed while it was down. */
@@ -952,32 +957,54 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
    * written, sent again plain if Telegram cannot parse it, as `deliver` does; in the owner's chat,
    * through its surface's switchboard (`ownerChat.edit`), whose buttons are its own. A message as it
    * already is ("message is not modified") is no failure; nor one Telegram no longer has ("message to
-   * edit not found"), which is logged; a 429 becomes `FloodWait`.
+   * edit not found"), which is logged; a 429 becomes `FloodWait`. A new picture (`edit.newPhoto`,
+   * D240) replaces a photo message's picture and caption in one `editMessageMedia`, the caption
+   * with its parse mode and the buttons in `reply_markup`, and resolves with the new picture's id
+   * (none through the owner's chat's switchboard, which gives none).
    */
-  async editMessage(chat: string, message: string, edit: ConnectorEdit): Promise<void> {
+  async editMessage(chat: string, message: string, edit: ConnectorEdit): Promise<ConnectorEdited> {
     const id = Number(message);
     if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id))
       throw new Error(`${message} is not a message id`);
     const to = this.to(chat);
     try {
       const owner = this.o.ownerChat;
-      if (owner !== undefined && String(to) === owner.chat) await owner.edit(message, edit);
-      else await this.editByApi(to, id, edit);
+      if (owner !== undefined && String(to) === owner.chat) {
+        await owner.edit(message, edit);
+        return {};
+      }
+      return await this.editByApi(to, id, edit);
     } catch (e) {
-      if (String(e).includes('message is not modified')) return;
+      if (String(e).includes('message is not modified')) return {};
       if (String(e).includes('message to edit not found')) {
         this.o.log(`edit of message ${message} in ${chat} not made: it is gone`);
-        return;
+        return {};
       }
       const ms = floodMs(e);
       throw ms === undefined ? e : new FloodWait(ms);
     }
   }
 
-  /** An edit through the Bot API (D239), plain again if Telegram cannot parse its formatting. */
-  private async editByApi(to: number | string, id: number, edit: ConnectorEdit): Promise<void> {
+  /**
+   * An edit through the Bot API (D239), plain again if Telegram cannot parse its formatting; with a
+   * new picture (D240), its id as Telegram gives it, in its largest size.
+   */
+  private async editByApi(
+    to: number | string,
+    id: number,
+    edit: ConnectorEdit
+  ): Promise<ConnectorEdited> {
     const reply_markup = keyboard(edit.buttons);
+    const swap = edit.newPhoto;
     const go = async (text: string, format: TextFormat | undefined): Promise<unknown> => {
+      // One edit: the picture, its caption with its parse mode, and the buttons (D240).
+      if (swap !== undefined)
+        return this.bot.api.editMessageMedia(
+          to,
+          id,
+          { type: 'photo', media: media(swap), ...captionOf(text, format) },
+          { reply_markup }
+        );
       if (edit.photo === true)
         return this.bot.api.editMessageCaption(to, id, {
           ...captionOf(text, format),
@@ -989,15 +1016,21 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
         reply_markup,
       });
     };
+    const edited = (result: unknown): ConnectorEdited => {
+      const photo =
+        typeof result === 'object' && result !== null && 'photo' in result
+          ? (result as Message).photo?.at(-1)?.file_id
+          : undefined;
+      return photo === undefined ? {} : { photo };
+    };
     if (edit.format !== undefined)
       try {
-        await go(edit.text, edit.format);
-        return;
+        return edited(await go(edit.text, edit.format));
       } catch (e) {
         if (!(e instanceof GrammyError && /can't parse entities/iu.test(e.description))) throw e;
         this.o.log(`formatting refused, editing with plain text: ${e.description}`);
       }
-    await go(plainOf(edit.text, edit.format), undefined);
+    return edited(await go(plainOf(edit.text, edit.format), undefined));
   }
 
   /**

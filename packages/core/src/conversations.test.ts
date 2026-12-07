@@ -2,12 +2,18 @@
  * Conversations in a private chat (bot-os.md D237): a node holds a person's next message there
  * through its chat-in handle, which then reaches it alone, `held: true`; it replies with buttons to
  * a message it read; and it removes the buttons of a message the core sent for it, its answers and
- * its replies resolving with their messages' ids, or edits its text or caption (D239).
+ * its replies resolving with their messages' ids, or edits its text or caption (D239), or a
+ * photo's picture (D240).
  */
 import { describe, expect, it } from 'vitest';
 import { type Answer, type ChatCommand, type Request } from './commands.ts';
-import { type ConnectorEdit, type ConnectorSendOptions, type Inbound } from './connector.ts';
-import { DevKit, FakeConnector } from './devkit.ts';
+import {
+  type ConnectorEdit,
+  type ConnectorEdited,
+  type ConnectorSendOptions,
+  type Inbound,
+} from './connector.ts';
+import { DevKit, FakeConnector, fakeMedia } from './devkit.ts';
 import { type GraphInput } from './graph.ts';
 import { HOLD_MAX_MS } from './holds.ts';
 import { type TextFormat } from './outbox.ts';
@@ -642,6 +648,136 @@ describe('a message’s text or caption edited (D239)', () => {
     await expect(
       chat.editMessage({ chat: ALICE, message: 'a7', text: 'Done' })
     ).resolves.toMatchObject({ outcome: 'failed', reason: 'Bad Request: message can’t be edited' });
+    await kit.stop();
+  });
+});
+
+describe('a photo message’s picture replaced (D240)', () => {
+  const undo = [[{ label: 'Undo', action: '/buy undo' }]];
+  const search = [[{ label: 'Search', action: '/buy search' }]];
+  /** An answer the surface sends as message `message`, a text; or a photo, with its picture. */
+  const answered = (message: string, picture?: string): Answer => ({
+    text: () => Promise.resolve(message),
+    photo: () => Promise.resolve(picture === undefined ? { message } : { message, photo: picture }),
+  });
+  /** The edits the connector was given, by message. */
+  const edits = (bot: FakeConnector) =>
+    bot.sent
+      .filter((s) => s.editedOn !== undefined)
+      .map((s): [string | undefined, ConnectorEdit | undefined] => [s.editedOn, s.edit]);
+
+  it('replaces the picture and caption at once, its buttons kept, and keeps the new picture’s id', async () => {
+    const { kit, bot, chat, buy, shop, records } = await run({ sends: true });
+    await buy.run(answered('a8', 'f8'), { args: 'pic', chat: ALICE });
+    const picture = fakeMedia('image/jpeg');
+    await expect(
+      chat.editMessage({ chat: ALICE, message: 'a8', text: 'Done', photo: picture })
+    ).resolves.toMatchObject({ outcome: 'sent', text: '[message a8 edited]', photo: 'photo-1' });
+    // The next edit of its caption keeps the new picture, by the id the network gave.
+    await chat.editMessage({ chat: ALICE, message: 'a8', text: 'Done, framed', buttons: undo });
+    // A photo the outbox sent, by the id of a picture sent before: that id is its new one.
+    const sent = await shop.outbox('out').enqueue(ALICE, { photo: 'file-9', caption: 'Queued' });
+    expect(sent).toMatchObject({ outcome: 'sent', id: 'm2' });
+    await expect(
+      chat.editMessage({
+        chat: ALICE,
+        message: 'm2',
+        text: '**Ready**',
+        format: 'markdown',
+        photo: 'file-7',
+      })
+    ).resolves.toMatchObject({ outcome: 'sent', photo: 'file-7' });
+    await chat.editMessage({ chat: ALICE, message: 'm2', text: 'Ready' });
+    expect(edits(bot)).toEqual([
+      ['a8', { text: 'Done', photo: true, picture: 'f8', newPhoto: picture, buttons: search }],
+      ['a8', { text: 'Done, framed', photo: true, picture: 'photo-1', buttons: undo }],
+      [
+        'm2',
+        {
+          text: '**Ready**',
+          format: 'markdown',
+          photo: true,
+          picture: 'file-9',
+          newPhoto: 'file-7',
+          buttons: [],
+        },
+      ],
+      ['m2', { text: 'Ready', photo: true, picture: 'file-7', buttons: [] }],
+    ]);
+    // Logged by its label, never its picture's bytes nor its caption.
+    const logged = records.filter((r) => r.type === 'core.send' && r['message'] === 'a8');
+    expect(logged[0]).toMatchObject({ text: '[message a8 edited]', outcome: 'sent' });
+    expect(JSON.stringify(logged)).not.toContain('Done');
+    await kit.stop();
+  });
+
+  it('knows no picture while the new one is on its way: an edit right behind keeps none', async () => {
+    const { kit, bot, chat, buy } = await run();
+    await buy.run(answered('a8', 'f8'), { args: 'pic', chat: ALICE });
+    let answer: (photo: string) => void = () => {};
+    const edit = bot.editMessage.bind(bot);
+    bot.editMessage = (c, m, e) =>
+      e.newPhoto === undefined
+        ? edit(c, m, e)
+        : edit(c, m, e).then(
+            () => new Promise<ConnectorEdited>((r) => (answer = (photo) => r({ photo })))
+          );
+    const swapped = chat.editMessage({
+      chat: ALICE,
+      message: 'a8',
+      text: 'New',
+      photo: fakeMedia(),
+    });
+    const behind = chat.editMessage({ chat: ALICE, message: 'a8', text: 'Newer' });
+    await behind;
+    answer('f9');
+    await expect(swapped).resolves.toMatchObject({ outcome: 'sent', photo: 'f9' });
+    await chat.editMessage({ chat: ALICE, message: 'a8', text: 'Newest' });
+    expect(edits(bot).map(([, e]) => e?.picture)).toEqual(['f8', undefined, 'f9']);
+    await kit.stop();
+  });
+
+  it('refuses a text message, a photo or caption a photo may not be, and a connector that cannot', async () => {
+    const { kit, bot, chat, buy } = await run();
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    await buy.run(answered('a8', 'f8'), { args: 'pic', chat: ALICE });
+    const refused = (message: string, more: object, reason: string) =>
+      expect(
+        chat.editMessage({ chat: ALICE, message, text: 'x', photo: fakeMedia(), ...more })
+      ).resolves.toMatchObject({ outcome: 'refused', reason });
+    await refused(
+      'a7',
+      {},
+      'a text message cannot be edited into a photo: send the photo as a new message'
+    );
+    await refused(
+      'a8',
+      { photo: fakeMedia('application/pdf') },
+      expect.stringMatching(/^the photo: /u)
+    );
+    await refused(
+      'a8',
+      { text: 'x'.repeat(1025) },
+      'a caption of 1025 characters, over the 1024 a photo may carry'
+    );
+    await refused('9', {}, `shop did not send message 9 to ${ALICE} in the last 24 h`);
+    expect(edits(bot)).toEqual([]);
+    Object.defineProperty(bot, 'replacesPhotos', { value: false });
+    await refused('a8', {}, `${ACCOUNT} cannot replace a message's picture`);
+    // Its caption alone still goes.
+    await expect(
+      chat.editMessage({ chat: ALICE, message: 'a8', text: 'x' })
+    ).resolves.toMatchObject({ outcome: 'sent' });
+    await kit.stop();
+  });
+
+  it('goes as a dry run when every chat-out edge of the node to the account is one', async () => {
+    const { kit, bot, chat, buy } = await run({ dry: true });
+    await buy.run(answered('a8', 'f8'), { args: 'pic', chat: ALICE });
+    await expect(
+      chat.editMessage({ chat: ALICE, message: 'a8', text: 'Done', photo: 'file-7' })
+    ).resolves.toMatchObject({ outcome: 'dry-run', text: '[message a8 edited]' });
+    expect(edits(bot)).toEqual([]);
     await kit.stop();
   });
 });

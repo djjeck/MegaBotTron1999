@@ -66,7 +66,10 @@
  * put on it) says what is edited, a text's text or a photo's caption (over `CAPTION_MAX` refused),
  * and the buttons it keeps when the edit names none, which a network drops otherwise. Each edit and
  * clearing that goes tells the core the message's buttons now (`sent`), so that the next one keeps
- * those. A connector that cannot edit (no `editMessage`) refuses it at once.
+ * those. A connector that cannot edit (no `editMessage`) refuses it at once. With a new picture
+ * (D240, `MessageEdit.photo`), a photo message's picture and caption go in one edit, checked as a
+ * photo sent (`photoRefusal`), refused for a text message and through a connector that cannot
+ * (`replacesPhotos`); its result carries the new picture's id (`photo`), which the core keeps.
  *
  * **A send the network refuses** (bot-os.md D95), whichever way it went: a queued or immediate send
  * goes through the connector's `deliver` where it has one, so its answer comes back to the outbox
@@ -94,7 +97,7 @@ import {
   photoLabel,
   photoRefusal,
 } from './commands.ts';
-import { type Connector } from './connector.ts';
+import { type Connector, type ConnectorEdited } from './connector.ts';
 import { htmlToPlain } from './html.ts';
 import { type Notice } from './notices.ts';
 import { READ_REACH_MS } from './read-marks.ts';
@@ -168,7 +171,8 @@ export interface ButtonsClear {
  * A message's text, or a photo's caption, to replace (bot-os.md D239): that of the message of the
  * chat whose network id is `message`, one the core sent for the node that asks
  * (`ChatInHandle.editMessage`); `text` written as `format` says (D164), plain without; its buttons
- * replaced by `buttons` where given (none removes them), kept otherwise.
+ * replaced by `buttons` where given (none removes them), kept otherwise. With `photo` (D240), a
+ * photo message's picture too, `text` its caption, in one edit.
  */
 export interface MessageEdit {
   edit: 'text';
@@ -176,6 +180,7 @@ export interface MessageEdit {
   text: string;
   format?: TextFormat | undefined;
   buttons?: Buttons | undefined;
+  photo?: CommandPhoto | undefined;
 }
 
 /**
@@ -232,21 +237,35 @@ export function messageEditLabel(e: MessageEdit): string {
   return `[message ${e.message} edited]`;
 }
 
+/** Why a new picture does not go on a text message (D240). */
+export const NO_PHOTO_EDIT =
+  'a text message cannot be edited into a photo: send the photo as a new message';
+
 /**
  * Why an edit cannot go, whatever the network (bot-os.md D239): no text; a photo's caption
  * (`photo`) over `CAPTION_MAX` (`captionRefusal`); a text message's text that shows nothing, which
- * no text message may be (a caption may: it is then removed). Undefined when it may.
+ * no text message may be (a caption may: it is then removed). A new picture (`e.photo`, D240) on a
+ * text message, which no network turns into a photo, or one `photoRefusal` refuses. Undefined when
+ * it may.
  */
 export function editRefusal(e: MessageEdit, photo: boolean): string | undefined {
   if (typeof e.text !== 'string') return 'an edit gives the new text';
+  if (e.photo !== undefined) {
+    if (!photo) return NO_PHOTO_EDIT;
+    return photoRefusal(e.photo, e.text, e.format);
+  }
   if (photo) return captionRefusal(e.text, e.format);
   const shown = e.format === 'html' ? htmlToPlain(e.text) : e.text;
   return shown.trim() === '' ? 'a text message cannot be edited to show nothing' : undefined;
 }
 
-/** The photo a send carries, if it is one. */
+/** A photo's network id, if it is sent by one (D150); none for a `Media`'s bytes. */
+const idOf = (photo: CommandPhoto): string | undefined =>
+  typeof photo === 'string' ? photo : undefined;
+
+/** The photo a send carries, if it is one (an edit's new picture is no photo sent, D240). */
 const photoOf = (m: Outgoing): PhotoSend | undefined =>
-  typeof m !== 'string' && 'photo' in m ? m : undefined;
+  typeof m !== 'string' && 'photo' in m && !('edit' in m) ? m : undefined;
 
 /** The edit a send is, if it is one (D239). */
 const editOf = (m: Outgoing): MessageEdit | undefined =>
@@ -1026,10 +1045,14 @@ export class Outbox {
     connector: Connector,
     message: PhotoSend | ReactionSend | ButtonsClear | MessageEdit
   ): string | undefined {
-    if (editOf(message) !== undefined)
-      return connector.editMessage === undefined
-        ? `${this.account} cannot edit a message`
+    const edit = editOf(message);
+    if (edit !== undefined) {
+      if (connector.editMessage === undefined) return `${this.account} cannot edit a message`;
+      // A new picture (D240) only through a connector that says it can.
+      return edit.photo !== undefined && connector.replacesPhotos !== true
+        ? `${this.account} cannot replace a message's picture`
         : undefined;
+    }
     if (reactionOf(message) !== undefined)
       return connector.react === undefined
         ? `${this.account} cannot react to messages: its network has no reactions`
@@ -1090,6 +1113,10 @@ export class Outbox {
       // Left out, the buttons it has stay: given again, since a network's edit drops them otherwise.
       const buttons = edit.buttons ?? known?.buttons ?? [];
       this.buttonsNow(plugin, chat, edit.message, buttons);
+      // A new picture (D240): known by the id it was given by, else by none until the network
+      // answers, so that an edit queued right behind never puts the old one back.
+      const swap = edit.photo;
+      if (swap !== undefined) this.pictureNow(plugin, chat, edit.message, idOf(swap));
       return (connector.editMessage as NonNullable<Connector['editMessage']>)
         .call(connector, chat, edit.message, {
           text: edit.text,
@@ -1097,9 +1124,15 @@ export class Outbox {
           ...(known?.photo === true
             ? { photo: true, ...(known.picture === undefined ? {} : { picture: known.picture }) }
             : {}),
+          ...(swap === undefined ? {} : { newPhoto: swap }),
           buttons,
         })
-        .then(() => ({}));
+        .then((edited) => {
+          const given = (edited as ConnectorEdited | undefined)?.photo;
+          const photo = swap === undefined ? undefined : (given ?? idOf(swap));
+          if (photo !== undefined) this.pictureNow(plugin, chat, edit.message, photo);
+          return photo === undefined ? {} : { photo };
+        });
     }
     const photo = message as PhotoSend;
     const extra = {
@@ -1251,6 +1284,20 @@ export class Outbox {
   private buttonsNow(plugin: string, chat: string, id: string, buttons: Buttons): void {
     const known = this.o.sentMessage?.(plugin, chat, id);
     if (known !== undefined) this.o.sent?.([plugin], chat, id, { ...known, buttons });
+  }
+
+  /**
+   * A photo message `plugin` sent has a new picture (D240): its network id, or none while unknown;
+   * told to the core, for the next edit, which keeps a picture by it.
+   */
+  private pictureNow(plugin: string, chat: string, id: string, picture: string | undefined): void {
+    const known = this.o.sentMessage?.(plugin, chat, id);
+    if (known === undefined) return;
+    this.o.sent?.([plugin], chat, id, {
+      photo: known.photo,
+      ...(picture === undefined ? {} : { picture }),
+      buttons: known.buttons,
+    });
   }
 
   /**

@@ -12,7 +12,7 @@
  * It reports nothing on its own (bot-os.md D94): a message with buttons a node sends to the owner's chat through the connector (an
  * `owner-notice` telling a plugin's `ctx.notify`) goes through its switchboard (`send`), so that a
  * tap runs the owner's command as a card's does; and so does a node's edit of a message there
- * (`edit`, D239).
+ * (`edit`, D239), its picture too (D240).
  */
 import {
   type Answer,
@@ -31,6 +31,7 @@ import {
   chatMenus,
   installPublicCommands,
   type Later,
+  media,
   registerPrivateMenu,
   surfaceOf,
 } from './telegram-commands.ts';
@@ -171,7 +172,9 @@ export class TelegramSurface implements ChatSurface {
    * text; a photo message's caption, with the picture the core knows it by (the switchboard edits a
    * caption only with a picture, as a tap's redraw does). Of a photo whose picture the core does not
    * know (a tap redrew it through the switchboard, which gives no id), the caption by the Bot API's
-   * `editMessageCaption`, then the buttons through the switchboard. Rejects as either does.
+   * `editMessageCaption`, then the buttons through the switchboard. A new picture (`newPhoto`,
+   * D240) goes with its caption and buttons in the switchboard's `edit` with `photo`. Rejects as
+   * either does.
    */
   async edit(message: string, edit: ConnectorEdit): Promise<void> {
     const switchboard = await this.switchboard;
@@ -179,6 +182,16 @@ export class TelegramSurface implements ChatSurface {
     const messageId = Number(message);
     const buttons = edit.buttons.map((row) => [...row]);
     const format = edit.format === undefined ? {} : { format: edit.format };
+    // A new picture (D240): the switchboard's edit with it, which gives no id for it.
+    if (edit.newPhoto !== undefined)
+      return switchboard.edit({
+        topic,
+        messageId,
+        photo: media(edit.newPhoto),
+        text: edit.text,
+        ...format,
+        buttons,
+      });
     if (edit.photo !== true)
       return switchboard.edit({ topic, messageId, text: edit.text, ...format, buttons });
     if (edit.picture !== undefined)

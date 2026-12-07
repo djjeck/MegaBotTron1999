@@ -227,7 +227,7 @@ describe('the telegram-bot plugin', () => {
     await core.stop();
   });
 
-  it('edits a message of the owner’s chat through its surface, its buttons its own (D239)', async () => {
+  it('edits a message of the owner’s chat through its surface, its buttons its own (D239, D240)', async () => {
     const stub = stubBot();
     stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);
     stub.bot.start = () => new Promise<void>(() => {});
@@ -283,6 +283,18 @@ describe('the telegram-bot plugin', () => {
     await expect(
       c?.editMessage?.(owner, '46', { text: 'Framed', photo: true, buttons })
     ).rejects.toThrow("message can't be edited");
+    // A new picture (D240): the switchboard's edit with it, which gives no id for it.
+    await expect(
+      c?.editMessage?.(owner, '47', {
+        text: 'New',
+        photo: true,
+        picture: 'f8',
+        newPhoto: 'f9',
+        buttons,
+      })
+    ).resolves.toEqual({});
+    expect(edits().at(-1)?.[0]).toBe('editMessageMedia');
+    expect(edits().at(-1)?.[1]).toContain('"media":"f9","caption":"New"');
     await core.stop();
   });
 
