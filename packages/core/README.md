@@ -25,7 +25,8 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
 - `src/devkit.ts`: a core on a virtual clock with fake connectors, for tests and simulators; a fake
   connector given the photos of its messages answers the action `photo` (D151); media made up for a
   test and checked (`fakeMedia`, `assertMedia`, D153); a run's stores seeded with files as with
-  documents (`files`, D155).
+  documents (`files`, D155), or kept on disk from one kit to the next (`dataDir`, D241: the Telegram
+  chat simulator's restart, `@megabottron1999/connectors/test/telegram-chat.ts`).
 - `src/holds.ts`: a connector's holds on people's next messages in private chats (docs/bot-os.md
   D237, `Holds`, `HOLD_MAX_MS`), which `ConnectorBase.received` lets take a message first; a node
   takes one through its chat-in handle (`hold`).

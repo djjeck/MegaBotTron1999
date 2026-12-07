@@ -2937,7 +2937,76 @@ public API (`packages/core/src/devkit.ts`):
   level is an instance's, `info` (bot-os.md D204: `kit.log` leaves out the `debug` records);
   `logLevel: 'debug'` keeps them, for a test of a routine step; its `print` gets every line as it
   comes (`collapseMs`, 0 unless the run says). `start` refuses a setting refused and a run with a
-  plugin failed; `runUntil(t)` runs the clock. The core is the instance's own, unchanged.
+  plugin failed; `runUntil(t)` runs the clock. The core is the instance's own, unchanged. With
+  `dataDir` (bot-os.md D241), its stores are on disk there (`documents` and `files` then ignored:
+  written first through `Stores`), so that a new kit on the same directory finds them as an instance
+  restarted does, all else in memory lost.
+- **The Telegram chat simulator** (`TelegramChat`, bot-os.md D241,
+  `@megabottron1999/connectors/test/telegram-chat.ts`, a test-only export: production code never
+  imports it): a module's conversations in a bot's private chats, tested whole as a person drives
+  them. It runs the plugins under test on a kit beside a real `telegram-bot` node (its owner set, so
+  that it serves commands; its chat surface, switchboard, gate, holds and outbox all real), and
+  simulates the Bot API alone: a grammY transformer answers each call from a model of the chats,
+  their messages (each with its id, text or photo and caption, formatting, buttons, the message it
+  replies to, where it was forwarded from, its reactions), applies edits, button changes and
+  deletions as Telegram does, and refuses what Telegram refuses, in Telegram's words where the shell
+  reads them (`GrammyError`s): a photo message's text edited
+  (`there is no text in the message to edit`), a text turned into a photo
+  (`there is no media in the message to edit`), a caption over 1024 characters or a text over 4096,
+  an edit that changes nothing (`message is not modified`, which the shell takes as no failure), a
+  message gone (`message to edit not found`, `message to delete not found`), a deletion past 48
+  hours (`message can't be deleted`), a reply to a message that is not there, formatting it cannot
+  parse (`can't parse entities`), a picture it never sent, a person who blocked the bot or never
+  wrote to it (403). A method it does not model answers 501, saying so.
+  `TelegramChat.start({ plugins, graph?, config?, settings?, documents?, files?, start?, bot?, owner?, people?, paceMs?, print?, logLevel? })`
+  starts a run, the bot connected and its menus set; by default each node but the bot's gets a
+  commands edge serving its commands in every private chat and a chat-in edge reading every chat for
+  each chat-in input no edge binds (`graph(defaults, ids)` changes it; `ids`, the run's made-up user
+  ids, `sim.people`). **People:** `sim.owner` (the bot's `owner`, whose chat is the switchboard's)
+  and `sim.person(name, { started? })` (`alice` by default), each driven as a person:
+  `send(text, { replyTo? })` types a text or a command (marked as Telegram marks it),
+  `tap(label | { label?, data?, message? })` taps any button they can see, an old message's too (its
+  result says whether the bot answered the tap), `forward({ text, from })` forwards a message from a
+  user or bot (`{ user: '@QuestBot', bot: true }`), a hidden user or a channel, or one of their chat
+  as it is, and `block()`/`unblock()`. Each action moves the clock `paceMs` first (2 s by default,
+  past a command's throttle of one per person every 2 s), and resolves once the bot has done with it
+  (`settle()`: the updates fed, the calls they made, the timers due). **The world:** `advance(ms)`
+  runs the clock, each timer at its time (24-hour windows, durable timers, delays); `restart()`
+  stops the core and starts a new one on the same stores (a kit on a `dataDir`, removed by
+  `stop()`), at the same time: holds, the messages each node sent (D237, D239) and other memory are
+  lost, Telegram's chats kept, a call still delayed answered first;
+  `fail(method, failure | Error | description, { times?, when? })` makes the next calls of a method
+  fail (Telegram's refusal, a 429 with `retryAfter`, or a network's error) and
+  `delay(method, ms, …)` answers them later on the clock. **Inspection:** a person's
+  `messages({ deleted? })` (`SimMessage`: `id`, `from` (`bot` or the person's name), `text` or
+  `photo` and `caption` as shown, `html` as written, `buttons` (`{ label, data }`), `replyTo`,
+  `forward`, `edited`, `deleted`, `reactions`, `pinned`), `last({ bot? })`, `buttons()` and
+  `menu()`; the run's `calls` and `callsOf(...methods)` (every Bot API call, its payload, an upload
+  by its file name, and Telegram's refusal if any), `lines` and `records` (across restarts), `kit`
+  (its core and clock now) and `api` (the running bot's, to call it as the bot would). Not modelled:
+  groups, a person's own edits, deletions and photos, albums, file downloads (`getFile`), inline
+  queries, and Telegram's own rate limits (inject them with `fail`).
+
+```ts
+import { TelegramChat } from '@megabottron1999/connectors/test/telegram-chat.ts';
+
+it('sells a rose', async () => {
+  const sim = await TelegramChat.start({ plugins: [shop()] });
+  const alice = sim.person('alice');
+  await alice.send('/shop');
+  await alice.tap('Rose'); // the rose's picture, a new message, with Buy and Cancel
+  await alice.tap('Buy'); // its caption redrawn, its buttons gone
+  expect(alice.last()).toMatchObject({ from: 'bot', caption: 'Bought a rose', buttons: [] });
+  await expect(alice.tap('Buy')).rejects.toThrow('alice sees no button');
+  // The stores kept, the memory lost.
+  await sim.restart();
+  await alice.send('/shop count');
+  expect(alice.last()?.text).toBe('Bought 1');
+  expect(sim.callsOf('editMessageCaption')).toHaveLength(1);
+  await sim.stop();
+});
+```
+
 - **Script nodes** (§5, bot-os.md D76) run on a kit in the main thread
   (`scriptPlugin({ isolation: 'in-process' })`), on its virtual clock, so that a test of one stays
   deterministic.

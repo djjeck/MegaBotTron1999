@@ -337,7 +337,9 @@ export const greeter = definePlugin({
   node, the chat and what to do; `owner-notice`'s own failures are only recorded and shown on its
   panel and card, never sent again.
 - **The dev kit** (`DevKit`, `FakeConnector`, `VirtualClock`) runs plugins on a virtual clock with
-  fake connectors, for tests and simulators.
+  fake connectors, for tests and simulators; a Telegram chat simulator (`TelegramChat`, D241,
+  `@megabottron1999/connectors/test/telegram-chat.ts`) runs a module's conversations whole, as a
+  person types and taps, through the real core and `telegram-bot`, against a model of Telegram.
 
 Games and their automation come as _modules_ in the data volume (`/data/modules/<id>/`, a directory
 of `.ts` files and a `module.json`), installed by the owner through the control API (from a folder,

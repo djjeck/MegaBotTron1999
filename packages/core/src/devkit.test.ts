@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineSimulator, DevKit, FakeConnector, fakeConnectorPlugin } from './devkit.ts';
 import { ManifestError } from './manifest.ts';
 import { definePlugin, type PluginContext } from './plugin.ts';
-import { type MigrationStore } from './store.ts';
+import { type MigrationStore, Stores } from './store.ts';
 
 /** An actor that answers `ping` with `!pong`, every 10 s on its clock, keeping a count. */
 function pinger() {
@@ -257,6 +260,27 @@ describe('DevKit', () => {
     expect(records.filter((r) => r.type === 'core.send').map((r) => r.outcome)).toEqual([
       'dry-run',
     ]);
+  });
+
+  it('keeps the stores on disk from one kit to the next on its data directory, as a restart does', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devkit-'));
+    try {
+      const counter = definePlugin({
+        manifest: { id: 'counter', kinds: ['stats'], description: 'counts its starts' },
+        create: (ctx) => {
+          ctx.store.write('starts', (ctx.store.read<number>('starts') ?? 0) + 1);
+          return {};
+        },
+      });
+      for (const expected of [1, 2]) {
+        const kit = new DevKit({ dataDir: dir, plugins: [counter] });
+        await kit.start();
+        expect(new Stores(dir).open('counter').read('starts')).toBe(expected);
+        await kit.stop();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses a run with a setting refused or a plugin failed', async () => {

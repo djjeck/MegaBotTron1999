@@ -195,4 +195,7 @@ belongs in the shell (§7.1).
 **6.3 A plugin has no version of its own: its module's is.** ([D166](bot-os.md), §7).
 
 **6.4 Test with the dev kit, on a virtual clock and a log in memory.** Tests stay deterministic and
-need no network (§4.10).
+need no network (§4.10). A conversation in a bot's private chat is tested whole with the Telegram
+chat simulator (`@megabottron1999/connectors/test/telegram-chat.ts`, [D241](bot-os.md)): a person
+types, taps and forwards through the real core and `telegram-bot`, against a model of Telegram that
+refuses what Telegram refuses.

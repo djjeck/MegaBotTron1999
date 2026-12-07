@@ -11,7 +11,7 @@
  * - `fakeMedia` and `assertMedia`: a `Media` (bot-os.md D153) made up for a test, its bytes the
  *   type it says; and a value checked to be one, within limits.
  * - `DevKit`: a core on a virtual clock (packages/core/src/clock.ts), its stores in memory, their
- *   files (`ctx.store.files`) too,
+ *   files (`ctx.store.files`) too (or on disk, `dataDir`, kept from one kit to the next),
  *   with the plugins given, their configuration, the owner's kept settings, and the
  *   documents and files their stores start with: the state of a run, set before it starts.
  * - `defineSimulator`: a simulator plugin, a model of a game that runs other plugins on the kit
@@ -398,6 +398,14 @@ export interface DevKitOptions {
    * value.
    */
   settings?: Record<string, Record<string, unknown>>;
+  /**
+   * The stores on disk (`CoreOptions.dataDir`): kept from one kit to the next on the same
+   * directory, as a restart of an instance keeps them, while all else in memory is lost (the
+   * Telegram chat simulator's restart, `@megabottron1999/connectors/test/telegram-chat.ts`).
+   * `documents` and `files` are then ignored: write them first through `Stores`. In memory by
+   * default.
+   */
+  dataDir?: string;
   /** The documents each plugin instance's store starts with, by instance id and name. */
   documents?: Record<string, Record<string, unknown>>;
   /**
@@ -462,6 +470,7 @@ export class DevKit {
       clock: this.clock as Clock,
       ...(o.config === undefined ? {} : { config: o.config }),
       ...(o.graph === undefined ? {} : { graph: o.graph }),
+      ...(o.dataDir === undefined ? {} : { dataDir: o.dataDir }),
       ...(o.documents === undefined ? {} : { documents: o.documents }),
       ...(o.files === undefined ? {} : { files: o.files }),
       ...(o.fileLimits === undefined ? {} : { fileLimits: o.fileLimits }),

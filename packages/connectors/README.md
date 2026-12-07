@@ -160,3 +160,11 @@ hash, then a QR code or the phone, the code (which it can have resent, docs/bot-
 2FA password; each keeps what it gets in its store (`login`), its only place, and without it runs
 needing a login (`LoginNeeded`). A bot or an account is one node's: the login refuses a bot token or
 an account another node of the plugin holds, naming it (docs/bot-os.md D121).
+
+For a module's tests (docs/bot-os.md D241, docs/bot-os-api.md §4.10), `test/telegram-chat.ts`
+(`@megabottron1999/connectors/test/telegram-chat.ts`, a test helper: production code never imports
+it) is a Telegram chat simulator: the plugins under test run on the dev kit's core beside a real
+`telegram-bot` node, whose Bot API alone is simulated, a grammY transformer answering each call from
+a model of the bot's private chats and refusing what Telegram refuses; people type, tap any button
+they can see and forward, the test moves the clock, restarts the instance (the stores on disk kept,
+the memory lost), fails or delays a call, and reads the messages, their buttons and every call.
