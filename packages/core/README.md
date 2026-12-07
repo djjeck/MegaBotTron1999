@@ -62,12 +62,13 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
 - `src/outbox.ts`: an account's outbox: the reach, dry runs and the pace of every send, a photo's
   and a reaction's too (D150, D231; one to a message the node read, by provenance, D232,
   `src/read-marks.ts`, and a text reply to one, where its chat-in edge allows replies, D233, with
-  buttons, D237; and the removal of a message's buttons the core sent for the node, D237), and its
-  queue (docs/bot-os.md D73): one per (connector, chat), the same text of different nodes coalesced,
-  each command spaced by its interval, each live send waiting while its account connects (D108),
-  each send dropped when its cancel holds, its node stops or the instance does, and the merges
-  counted since the start, by pair of nodes; and its watchdog (docs/bot-os.md D93), which stops an
-  actor whose sends of a command go unanswered too many times in a row.
+  buttons, D237; the removal of a message's buttons the core sent for the node, D237, and the edit
+  of its text or caption, by what the core keeps of it, D239), and its queue (docs/bot-os.md D73):
+  one per (connector, chat), the same text of different nodes coalesced, each command spaced by its
+  interval, each live send waiting while its account connects (D108), each send dropped when its
+  cancel holds, its node stops or the instance does, and the merges counted since the start, by pair
+  of nodes; and its watchdog (docs/bot-os.md D93), which stops an actor whose sends of a command go
+  unanswered too many times in a row.
 - `src/answers.ts`: command answers (docs/bot-os.md D98): the parsers' declared answers (a
   manifest's `answers`), the sends waiting for theirs (`await enqueue(…)` settles with `answer`),
   and the retry-loop guard, which backs off a node refused again and again for one reason, by a

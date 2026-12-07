@@ -11,7 +11,8 @@
  * once connected), and only then lets the bot poll, so that no update arrives before its handlers.
  * It reports nothing on its own (bot-os.md D94): a message with buttons a node sends to the owner's chat through the connector (an
  * `owner-notice` telling a plugin's `ctx.notify`) goes through its switchboard (`send`), so that a
- * tap runs the owner's command as a card's does.
+ * tap runs the owner's command as a card's does; and so does a node's edit of a message there
+ * (`edit`, D239).
  */
 import {
   type Answer,
@@ -19,12 +20,14 @@ import {
   type ChatCommand,
   type ChatSurface,
   type CommandButton,
+  type ConnectorEdit,
   type ConnectorStatus,
   type TextFormat,
 } from '@megabottron1999/core';
 import { type Bot } from 'grammy';
 import { type Logger, type Switchboard } from 'grammy-switchboard';
 import {
+  captionOf,
   chatMenus,
   installPublicCommands,
   type Later,
@@ -160,6 +163,45 @@ export class TelegramSurface implements ChatSurface {
     });
     const id = sent.messageIds[0];
     return id === undefined ? {} : { id: String(id) };
+  }
+
+  /**
+   * Edits message `message` of the owner's chat (bot-os.md D239) through the switchboard, once
+   * served, its buttons the switchboard's own, whose taps run the owner's commands: a text message's
+   * text; a photo message's caption, with the picture the core knows it by (the switchboard edits a
+   * caption only with a picture, as a tap's redraw does). Of a photo whose picture the core does not
+   * know (a tap redrew it through the switchboard, which gives no id), the caption by the Bot API's
+   * `editMessageCaption`, then the buttons through the switchboard. Rejects as either does.
+   */
+  async edit(message: string, edit: ConnectorEdit): Promise<void> {
+    const switchboard = await this.switchboard;
+    const topic = AUTHOR_TOPIC;
+    const messageId = Number(message);
+    const buttons = edit.buttons.map((row) => [...row]);
+    const format = edit.format === undefined ? {} : { format: edit.format };
+    if (edit.photo !== true)
+      return switchboard.edit({ topic, messageId, text: edit.text, ...format, buttons });
+    if (edit.picture !== undefined)
+      return switchboard.edit({
+        topic,
+        messageId,
+        photo: edit.picture,
+        text: edit.text,
+        ...format,
+        buttons,
+      });
+    try {
+      await this.o.bot.api.editMessageCaption(
+        this.o.owner,
+        messageId,
+        captionOf(edit.text, edit.format)
+      );
+    } catch (e) {
+      // The caption as it was: its buttons may still change.
+      if (!String(e).includes('message is not modified')) throw e;
+    }
+    // The caption's edit dropped its buttons: given again, if it has any.
+    if (buttons.length > 0) await switchboard.edit({ topic, messageId, buttons });
   }
 
   /**

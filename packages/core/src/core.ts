@@ -117,6 +117,7 @@ import {
   type SenderPolicy,
   type SendFailedRecord,
   type SendRecord,
+  type SentMessage,
 } from './outbox.ts';
 import { CORE_COMMANDS, coreCommands } from './owner-commands.ts';
 import { peopleOf } from './people.ts';
@@ -461,9 +462,10 @@ export class Core {
   private readonly outboxes = new Map<string, Outbox>();
   /**
    * The messages the core sent for each node, by account, chat and id, live, for a day (D237):
-   * those whose buttons it may clear. In memory: a restart forgets them.
+   * those whose buttons it may clear and whose text it may edit (D239), each with what it is (a
+   * photo or a text, its picture, the buttons last put on it). In memory: a restart forgets them.
    */
-  private readonly sentFor = new Map<string, ReadMarks>();
+  private readonly sentFor = new Map<string, ReadMarks<SentMessage>>();
   /** The holds each node has taken (D237), each with the way to end it, why given. */
   private readonly holdsOf = new Map<string, Set<(why: string) => void>>();
   private readonly driftMonitor: DriftMonitor;
@@ -949,10 +951,11 @@ export class Core {
         expects: (chat, command) => this.answerWindow(account, chat, command),
         // A queued send waits while the account connects, at the start too (D108).
         connection: () => this.connection(account),
-        // The messages a node sent, whose buttons it may clear (D237).
-        sent: (plugins, chat, id) => {
-          for (const plugin of plugins) this.sentMarks(plugin).mark({ account, chat, id });
+        // The messages a node sent, whose buttons it may clear (D237) and text it may edit (D239).
+        sent: (plugins, chat, id, what) => {
+          for (const plugin of plugins) this.sentMarks(plugin).mark({ account, chat, id }, what);
         },
+        sentMessage: (plugin, chat, id) => this.sentMarks(plugin).get(account, chat, id),
       });
       this.outboxes.set(account, outbox);
     }
@@ -1304,15 +1307,24 @@ export class Core {
         throw e;
       }
     };
-    // A message sent (or redrawn) for its node: one whose buttons it may clear (D237).
-    const sent = (id: string | undefined): void => {
-      if (id !== undefined) this.sentMarks(c.plugin).mark({ account, chat, id });
+    // A message sent (or redrawn) for its node: one whose buttons it may clear (D237) and whose
+    // text it may edit (D239), with the buttons the answer put on it (a redraw replaces them all).
+    const marks = this.sentMarks(c.plugin);
+    const sent = (id: string | undefined, what: SentMessage): void => {
+      if (id !== undefined) marks.mark({ account, chat, id }, what);
     };
     return {
       text: async (text, format, options) => {
         const shown = options?.remove === true ? REMOVE_LABEL : text;
         const id = await held(shown, () => answer.text(text, format, options));
-        sent(id);
+        // A tap's text on a photo message redraws its caption (D236): still a photo, its picture
+        // kept. Any other text answer is a text message.
+        const was = id === undefined ? undefined : marks.get(account, chat, id);
+        sent(id, {
+          photo: was?.photo === true,
+          ...(was?.picture === undefined ? {} : { picture: was.picture }),
+          buttons: options?.buttons ?? [],
+        });
         return id;
       },
       photo: async (photo, caption, format, options) => {
@@ -1331,7 +1343,11 @@ export class Core {
           () => answer.photo(photo, caption, format, options),
           caption
         );
-        sent(ids?.message);
+        sent(ids?.message, {
+          photo: true,
+          ...(ids?.photo === undefined ? {} : { picture: ids.photo }),
+          buttons: options?.buttons ?? [],
+        });
         return ids ?? {};
       },
     };
@@ -1425,11 +1441,11 @@ export class Core {
     return { release: () => stop('by its node') };
   }
 
-  /** The messages the core sent for `plugin` (D237), kept from its first. */
-  private sentMarks(plugin: string): ReadMarks {
+  /** The messages the core sent for `plugin` (D237, D239), kept from its first. */
+  private sentMarks(plugin: string): ReadMarks<SentMessage> {
     let marks = this.sentFor.get(plugin);
     if (marks === undefined) {
-      marks = new ReadMarks(() => this.o.clock.now());
+      marks = new ReadMarks<SentMessage>(() => this.o.clock.now());
       this.sentFor.set(plugin, marks);
     }
     return marks;
@@ -2712,6 +2728,16 @@ export class Core {
               t.message,
               this.sentMarks(id).has(c.account, t.chat, t.message)
             ),
+          // A message's text or caption edited, its reach the same (D239): what the core knows of
+          // the message says which, and the buttons it keeps.
+          editMessage: (t) =>
+            this.outbox(c.account).editMessage(id, t.chat, {
+              edit: 'text',
+              message: t.message,
+              text: t.text,
+              ...(t.format === undefined ? {} : { format: t.format }),
+              ...(t.buttons === undefined ? {} : { buttons: t.buttons }),
+            }),
           onMessage: (h) => {
             const listener = (m: Inbound): void => {
               if (entry.up !== true) return;

@@ -3,7 +3,8 @@
  * account, chat and network id, for `READ_REACH_MS` and the latest `READ_REACH_MAX` of them. A
  * reaction to one of them reaches its chat without a chat-out edge naming it: the node received it,
  * so the chat is one it already hears. Kept in memory: a restart forgets them, and a message played
- * back from history (D83) is never one.
+ * back from history (D83) is never one. The messages the core sent for a node (D237) are kept the
+ * same way, each with what the core knows of it (`V`: a photo or a text, its buttons, D239).
  */
 
 /** How long a message read stays one a node may react to: a day. */
@@ -19,9 +20,9 @@ export interface ReadMessage {
   playback?: boolean | undefined;
 }
 
-export class ReadMarks {
-  /** By key, when it was read; in the order read. */
-  private readonly read = new Map<string, number>();
+export class ReadMarks<V = true> {
+  /** By key, when it was read and what is kept of it; in the order read. */
+  private readonly read = new Map<string, { t: number; value: V | undefined }>();
 
   private readonly now: () => number;
 
@@ -33,12 +34,15 @@ export class ReadMarks {
     return JSON.stringify([account, chat, id]);
   }
 
-  /** A message delivered to the node: kept, unless it has no id or was played back. */
-  mark(m: ReadMessage): void {
+  /**
+   * A message delivered to the node (or sent for it): kept, with `value` if given, unless it has no
+   * id or was played back; marked again, it is kept from now.
+   */
+  mark(m: ReadMessage, value?: V): void {
     if (m.id === undefined || m.playback === true) return;
     const key = ReadMarks.key(m.account, m.chat, m.id);
     this.read.delete(key);
-    this.read.set(key, this.now());
+    this.read.set(key, { t: this.now(), value });
     this.prune();
   }
 
@@ -46,6 +50,12 @@ export class ReadMarks {
   has(account: string, chat: string, id: string): boolean {
     this.prune();
     return this.read.has(ReadMarks.key(account, chat, id));
+  }
+
+  /** What is kept of message `id` of `chat` on `account`, within `READ_REACH_MS`; none: undefined. */
+  get(account: string, chat: string, id: string): V | undefined {
+    this.prune();
+    return this.read.get(ReadMarks.key(account, chat, id))?.value;
   }
 
   /** How many it keeps now. */
@@ -56,7 +66,7 @@ export class ReadMarks {
   /** Drops the oldest past `READ_REACH_MAX`, and those read longer than `READ_REACH_MS` ago. */
   private prune(): void {
     const since = this.now() - READ_REACH_MS;
-    for (const [key, t] of this.read) {
+    for (const [key, { t }] of this.read) {
       if (this.read.size <= READ_REACH_MAX && t > since) break;
       this.read.delete(key);
     }

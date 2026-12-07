@@ -101,18 +101,24 @@ id, so the outbox refuses a reply to one with why. For a conversation in a priva
 `telegram-bot` sends a reply's buttons as its inline keyboard in any chat, each carrying its
 command, a tap running it where a commands edge serves it (`telegram-user`, whose messages carry no
 buttons, refuses such a reply); it removes the buttons of a message a node sent
-(`editMessageReplyMarkup`, a message with none already no failure); and both hold a person's next
-message in a private chat for a node (`hold`), which then reaches that node alone: on `telegram-bot`
-after its gate and before its switchboard and every command, the owner's controls included, taps
-never held. Its answers resolve with their messages' ids, a photo answer with `{ message, photo }`
-(D237: no longer the picture's id alone). An emoji the chat does not allow comes back as Telegram's
-`REACTION_INVALID`, a failed send the outbox reports and never retries. `irc` has no reactions, and
-the outbox refuses one with why. Both fetch a message's photo on demand (D151), for a plugin an edge
-binds to their node's interface (`actions.photo`, answering a `MediaResult`, D153: its `media`, the
-largest size, at most 10 MiB; `null` for none; else why not): `telegram-user` fetches the message by
-its id (GramJS's `getMessages`, `downloadMedia`); `telegram-bot`, which the Bot API lets fetch no
-message by its id, only the photos of the messages it heard or sent, the latest 1000 kept by their
-`file_id` in its store.
+(`editMessageReplyMarkup`, a message with none already no failure); it edits such a message's text,
+or a photo's caption (D239: `editMessageText`, `editMessageCaption`, its buttons in `reply_markup`
+as the core gives them, those the node named or else those it had, Markdown as Telegram HTML and
+plain again if Telegram cannot parse it; in the owner's chat through its switchboard's `edit`, a
+photo's caption with the picture the core knows, or else `editMessageCaption` and then the buttons
+through the switchboard; a message as it already is, or that Telegram no longer has, no failure, the
+latter logged), which `telegram-user` and `irc` cannot, the outbox refusing with why; and both hold
+a person's next message in a private chat for a node (`hold`), which then reaches that node alone:
+on `telegram-bot` after its gate and before its switchboard and every command, the owner's controls
+included, taps never held. Its answers resolve with their messages' ids, a photo answer with
+`{ message, photo }` (D237: no longer the picture's id alone). An emoji the chat does not allow
+comes back as Telegram's `REACTION_INVALID`, a failed send the outbox reports and never retries.
+`irc` has no reactions, and the outbox refuses one with why. Both fetch a message's photo on demand
+(D151), for a plugin an edge binds to their node's interface (`actions.photo`, answering a
+`MediaResult`, D153: its `media`, the largest size, at most 10 MiB; `null` for none; else why not):
+`telegram-user` fetches the message by its id (GramJS's `getMessages`, `downloadMedia`);
+`telegram-bot`, which the Bot API lets fetch no message by its id, only the photos of the messages
+it heard or sent, the latest 1000 kept by their `file_id` in its store.
 
 - `anthropic`: the Claude API (the Anthropic SDK), whose jobs the plugins bound to it submit, with
   structured output by a zod schema, and images the model sees before the prompt's text (each a

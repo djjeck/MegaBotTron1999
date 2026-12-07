@@ -2,11 +2,11 @@
  * Conversations in a private chat (bot-os.md D237): a node holds a person's next message there
  * through its chat-in handle, which then reaches it alone, `held: true`; it replies with buttons to
  * a message it read; and it removes the buttons of a message the core sent for it, its answers and
- * its replies resolving with their messages' ids.
+ * its replies resolving with their messages' ids, or edits its text or caption (D239).
  */
 import { describe, expect, it } from 'vitest';
 import { type Answer, type ChatCommand, type Request } from './commands.ts';
-import { type ConnectorSendOptions, type Inbound } from './connector.ts';
+import { type ConnectorEdit, type ConnectorSendOptions, type Inbound } from './connector.ts';
 import { DevKit, FakeConnector } from './devkit.ts';
 import { type GraphInput } from './graph.ts';
 import { HOLD_MAX_MS } from './holds.ts';
@@ -42,10 +42,11 @@ class IdBot extends FakeConnector {
  * that reads every chat of it (only `senders` if given) and answers `/buy` in private chats; and
  * `other`, a second reader of every chat, which notes what it hears.
  */
-async function run(o: { senders?: string[]; dry?: boolean; sends?: boolean } = {}) {
-  const bot = new IdBot({ account: ACCOUNT });
+async function run(o: { senders?: string[]; dry?: boolean; sends?: boolean; owner?: string } = {}) {
+  const bot = new IdBot({ account: ACCOUNT, ...(o.owner === undefined ? {} : { owner: o.owner }) });
   const served: ChatCommand[] = [];
   const lines: string[] = [];
+  const records: CoreRecord[] = [];
   const heard: Record<string, Inbound[]> = { shop: [], other: [] };
   const ctxs: Record<string, PluginContext> = {};
   const reader = (id: string) =>
@@ -115,6 +116,7 @@ async function run(o: { senders?: string[]; dry?: boolean; sends?: boolean } = {
     start: T0,
     graph,
     print: (line) => void lines.push(line),
+    record: (r) => void records.push(r as CoreRecord),
     plugins: [
       definePlugin({
         manifest: {
@@ -137,8 +139,21 @@ async function run(o: { senders?: string[]; dry?: boolean; sends?: boolean } = {
   bot.open();
   const shop = ctxs['shop'] as PluginContext;
   const buy = served.find((c) => c.name === 'buy') as ChatCommand;
-  return { kit, bot, heard, lines, shop, chat: shop.connector('chat'), other: ctxs['other'], buy };
+  return {
+    kit,
+    bot,
+    heard,
+    lines,
+    records,
+    shop,
+    chat: shop.connector('chat'),
+    other: ctxs['other'],
+    buy,
+  };
 }
+
+/** A record of the core's, as the kit hands it on. */
+type CoreRecord = { type: string } & Record<string, unknown>;
 
 /** A message of `who` in their private chat with the bot. */
 const said = (who: string, id: string, text: string, time = T0) => ({
@@ -450,6 +465,183 @@ describe('a message’s buttons removed (D237)', () => {
       outcome: 'refused',
       reason: `${ACCOUNT} cannot clear a message's buttons: its messages carry none`,
     });
+    await kit.stop();
+  });
+});
+
+describe('a message’s text or caption edited (D239)', () => {
+  const pick = [[{ label: 'Rose', action: '/buy pick rose' }]];
+  const search = [[{ label: 'Search', action: '/buy search' }]];
+  const undo = [[{ label: 'Undo', action: '/buy undo' }]];
+  /** An answer the surface sends as message `message`, a text; or a photo, with its picture. */
+  const answered = (message: string, picture?: string): Answer => ({
+    text: () => Promise.resolve(message),
+    photo: () => Promise.resolve(picture === undefined ? { message } : { message, photo: picture }),
+  });
+  /** The edits the connector was given, by message. */
+  const edits = (bot: FakeConnector) =>
+    bot.sent
+      .filter((s) => s.editedOn !== undefined)
+      .map((s): [string | undefined, ConnectorEdit | undefined] => [s.editedOn, s.edit]);
+
+  it('replaces a reply’s, an answer’s and a send’s text, and a photo’s caption, its buttons kept', async () => {
+    const { kit, bot, chat, buy, shop, records } = await run({ sends: true });
+    bot.hear(said(ALICE, '42', 'rose'));
+    await chat.reply({ chat: ALICE, id: '42' }, 'Found', { buttons: pick });
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    await buy.run(answered('a8', 'f8'), { args: 'pic', chat: ALICE });
+    await shop.outbox('out').enqueue(ALICE, 'An offer');
+    const edit = (message: string, text: string, more: object = {}) =>
+      chat.editMessage({ chat: ALICE, message, text, ...more });
+    await expect(edit('t1', 'Working…')).resolves.toMatchObject({
+      outcome: 'sent',
+      text: '[message t1 edited]',
+    });
+    await edit('a7', '**Done**', { format: 'markdown' });
+    await edit('a8', 'A rose, framed');
+    await edit('t2', 'Offer taken', { buttons: undo });
+    expect(edits(bot)).toEqual([
+      ['t1', { text: 'Working…', buttons: pick }],
+      ['a7', { text: '**Done**', format: 'markdown', buttons: search }],
+      ['a8', { text: 'A rose, framed', photo: true, picture: 'f8', buttons: search }],
+      ['t2', { text: 'Offer taken', buttons: undo }],
+    ]);
+    // Logged by its label and the message, never its new text.
+    const logged = records.filter((r) => r.type === 'core.send' && r['message'] !== undefined);
+    expect(logged).toHaveLength(4);
+    expect(logged[0]).toMatchObject({
+      plugin: 'shop',
+      chat: ALICE,
+      text: '[message t1 edited]',
+      message: 't1',
+      outcome: 'sent',
+      mode: 'live',
+    });
+    await kit.stop();
+  });
+
+  it('keeps the buttons last put on it: an edit’s, or none once removed', async () => {
+    const { kit, bot, chat } = await run();
+    bot.hear(said(ALICE, '42', 'rose'));
+    await chat.reply({ chat: ALICE, id: '42' }, 'Found', { buttons: pick });
+    const edit = (text: string, buttons?: typeof pick) =>
+      chat.editMessage({ chat: ALICE, message: 't1', text, buttons });
+    // Queued at once, each keeps the buttons of the one before it as it goes.
+    const queued = [edit('Step 1', undo), edit('Step 2')];
+    await Promise.all(queued);
+    await chat.clearButtons({ chat: ALICE, message: 't1' });
+    await edit('Step 3');
+    await edit('Step 4', pick);
+    await edit('Step 5', []);
+    await edit('Step 6');
+    expect(edits(bot).map(([, e]) => e?.buttons)).toEqual([undo, undo, [], pick, [], []]);
+    await kit.stop();
+  });
+
+  it('keeps a photo a photo when a tap’s text redraws its caption, its picture known or not', async () => {
+    const { kit, bot, chat, buy } = await run();
+    await buy.run(answered('a8', 'f8'), { args: 'pic', chat: ALICE });
+    // A tap's text on it redraws its caption: the answer resolves with the message tapped.
+    await buy.run(answered('a8'), { args: '', chat: ALICE });
+    // A tap's photo redraws it through a surface that gives no picture's id.
+    await buy.run(answered('a9'), { args: 'pic', chat: ALICE });
+    for (const message of ['a8', 'a9'])
+      await chat.editMessage({ chat: ALICE, message, text: 'Framed' });
+    expect(edits(bot)).toEqual([
+      ['a8', { text: 'Framed', photo: true, picture: 'f8', buttons: search }],
+      ['a9', { text: 'Framed', photo: true, buttons: search }],
+    ]);
+    await kit.stop();
+  });
+
+  it('knows the buttons a send carried: to the owner’s chat, not elsewhere; a photo’s, none', async () => {
+    const { kit, bot, chat, shop } = await run({ sends: true, owner: ALICE });
+    const out = shop.outbox('out');
+    await out.enqueue(ALICE, 'Pick one', { buttons: pick });
+    await out.enqueue('#lobby', 'Pick one', { buttons: pick });
+    await out.deliver(ALICE, 'Or this', { buttons: undo });
+    const photo = await out.enqueue(ALICE, { photo: 'file-9', caption: 'A rose' });
+    expect(photo).toMatchObject({ outcome: 'sent', id: 'm1', photo: 'file-9' });
+    for (const [where, message] of [
+      [ALICE, 't1'],
+      ['#lobby', 't2'],
+      [ALICE, 't3'],
+      [ALICE, 'm1'],
+    ] as const)
+      await chat.editMessage({ chat: where, message, text: 'Taken' });
+    expect(edits(bot)).toEqual([
+      ['t1', { text: 'Taken', buttons: pick }],
+      ['t2', { text: 'Taken', buttons: [] }],
+      ['t3', { text: 'Taken', buttons: undo }],
+      ['m1', { text: 'Taken', photo: true, picture: 'file-9', buttons: [] }],
+    ]);
+    await kit.stop();
+  });
+
+  it('refuses a message the core did not send for it, a long caption and an empty text', async () => {
+    const { kit, bot, chat, buy, shop } = await run({ sends: true });
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    await buy.run(answered('a8', 'f8'), { args: 'pic', chat: ALICE });
+    const refused = (o: { chat?: string; message: string; text: unknown }, reason: string) =>
+      expect(
+        chat.editMessage({
+          chat: o.chat ?? ALICE,
+          message: o.message,
+          text: o.text as string,
+          format: 'html',
+        })
+      ).resolves.toMatchObject({ outcome: 'refused', reason });
+    const notSent = (chatId: string, message: string) =>
+      `shop did not send message ${message} to ${chatId} in the last 24 h`;
+    await refused({ message: '9', text: 'x' }, notSent(ALICE, '9'));
+    await refused({ chat: BOB, message: 'a7', text: 'x' }, notSent(BOB, 'a7'));
+    await refused({ message: ' ', text: 'x' }, 'an edit names the message it edits');
+    await refused({ message: 'a7', text: undefined }, 'an edit gives the new text');
+    await refused(
+      { message: 'a7', text: '<b> </b>' },
+      'a text message cannot be edited to show nothing'
+    );
+    await refused(
+      { message: 'a8', text: `<b>${'x'.repeat(1025)}</b>` },
+      'a caption of 1025 characters, over the 1024 a photo may carry'
+    );
+    // Its outbox's own queue gives it no such reach.
+    await expect(
+      shop.outbox('out').enqueue(ALICE, { edit: 'text', message: 'a7', text: 'x' })
+    ).resolves.toMatchObject({ outcome: 'refused', reason: notSent(ALICE, 'a7') });
+    expect(edits(bot)).toEqual([]);
+    // A caption may go empty: it is removed.
+    await expect(chat.editMessage({ chat: ALICE, message: 'a8', text: '' })).resolves.toMatchObject(
+      { outcome: 'sent' }
+    );
+    kit.runUntil(T0 + READ_REACH_MS + 1);
+    await refused({ message: 'a7', text: 'x' }, notSent(ALICE, 'a7'));
+    await kit.stop();
+  });
+
+  it('goes as a dry run when every chat-out edge of the node to the account is one', async () => {
+    const { kit, bot, chat, buy } = await run({ dry: true });
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    await expect(
+      chat.editMessage({ chat: ALICE, message: 'a7', text: 'Done' })
+    ).resolves.toMatchObject({ outcome: 'dry-run', text: '[message a7 edited]' });
+    expect(edits(bot)).toEqual([]);
+    await kit.stop();
+  });
+
+  it('is refused on a connector that cannot edit, and fails as the network refuses', async () => {
+    const { kit, bot, chat, buy } = await run();
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    Object.defineProperty(bot, 'editMessage', { value: undefined, configurable: true });
+    await expect(
+      chat.editMessage({ chat: ALICE, message: 'a7', text: 'Done' })
+    ).resolves.toMatchObject({ outcome: 'refused', reason: `${ACCOUNT} cannot edit a message` });
+    Object.defineProperty(bot, 'editMessage', {
+      value: () => Promise.reject(new Error('Bad Request: message can’t be edited')),
+    });
+    await expect(
+      chat.editMessage({ chat: ALICE, message: 'a7', text: 'Done' })
+    ).resolves.toMatchObject({ outcome: 'failed', reason: 'Bad Request: message can’t be edited' });
     await kit.stop();
   });
 });

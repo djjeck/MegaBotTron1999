@@ -1,10 +1,11 @@
-import { FloodWait, type Inbound } from '@megabottron1999/core';
+import { type ConnectorEdit, FloodWait, type Inbound } from '@megabottron1999/core';
 import { BotError, type Context, GrammyError, InputFile } from 'grammy';
 import { type UserFromGetMe } from 'grammy/types';
 import { describe, expect, it } from 'vitest';
 import { BOT_INFO, stubBot } from '#test/telegram.ts';
 import {
   adminIn,
+  type BotConnectorOptions,
   createBot,
   downloadFile,
   forwardOf,
@@ -137,6 +138,7 @@ describe('TelegramBotConnector', () => {
       now?: number;
       gate?: Gate;
       unmarked?: ReadonlySet<string>;
+      ownerChat?: BotConnectorOptions['ownerChat'];
     } = {}
   ) {
     const stub = stubBot();
@@ -174,6 +176,7 @@ describe('TelegramBotConnector', () => {
       ...(o.download === undefined ? {} : { download: o.download }),
       ...(o.gate === undefined ? {} : { gate: o.gate, onDenied: (d) => denied.push(d) }),
       ...(o.unmarked === undefined ? {} : { unmarked: () => o.unmarked ?? new Set() }),
+      ...(o.ownerChat === undefined ? {} : { ownerChat: o.ownerChat }),
     });
     c.onStatus((s) => states.push(`${s.state} ${s.phase}`));
     return { c, stub, logs, states, docs, denied, polls: () => polls };
@@ -861,6 +864,117 @@ describe('TelegramBotConnector', () => {
       await expect(c.clearButtons('5', '41')).rejects.toBeInstanceOf(FloodWait);
       refuse(400, 'Bad Request: message to edit not found');
       await expect(c.clearButtons('5', '41')).rejects.toThrow('message to edit not found');
+    });
+  });
+
+  describe('an edit of a message a node sent (D239)', () => {
+    const undo = [[{ label: 'Undo', action: '/buy undo' }]];
+    const markup = { inline_keyboard: [[{ text: 'Undo', callback_data: '/buy undo' }]] };
+    const none = { inline_keyboard: [] };
+
+    it('edits a text’s text, or a photo’s caption, its buttons given again', async () => {
+      const { c, stub } = connector();
+      await c.editMessage('5', '41', { text: 'Working', buttons: undo });
+      expect(stub.calls.at(-1)).toEqual({
+        method: 'editMessageText',
+        payload: { chat_id: 5, message_id: 41, text: 'Working', reply_markup: markup },
+      });
+      await c.editMessage('5', '41', { text: '<b>Done</b>', format: 'html', buttons: [] });
+      expect(stub.calls.at(-1)?.payload).toEqual({
+        chat_id: 5,
+        message_id: 41,
+        text: '<b>Done</b>',
+        parse_mode: 'HTML',
+        reply_markup: none,
+      });
+      await c.editMessage('5', '42', {
+        text: '**Framed**',
+        format: 'markdown',
+        photo: true,
+        picture: 'f8',
+        buttons: undo,
+      });
+      expect(stub.calls.at(-1)).toEqual({
+        method: 'editMessageCaption',
+        payload: {
+          chat_id: 5,
+          message_id: 42,
+          caption: '<b>Framed</b>',
+          parse_mode: 'HTML',
+          reply_markup: markup,
+        },
+      });
+      await c.editMessage('5', '42', { text: 'Plain', photo: true, buttons: [] });
+      expect(stub.calls.at(-1)?.payload).toEqual({
+        chat_id: 5,
+        message_id: 42,
+        caption: 'Plain',
+        reply_markup: none,
+      });
+      const calls = stub.calls.length;
+      await expect(c.editMessage('5', 'x', { text: 'x', buttons: [] })).rejects.toThrow(
+        'x is not a message id'
+      );
+      expect(stub.calls).toHaveLength(calls);
+    });
+
+    it('edits plain when Telegram cannot parse it; a message as it is, or gone, no failure', async () => {
+      const { c, stub, logs } = connector();
+      const error = (description: string, retry_after?: number) =>
+        new GrammyError(
+          'x',
+          {
+            ok: false,
+            error_code: retry_after === undefined ? 400 : 429,
+            description,
+            ...(retry_after === undefined ? {} : { parameters: { retry_after } }),
+          },
+          'editMessageText',
+          {}
+        );
+      const texts: unknown[] = [];
+      let fail: GrammyError[] = [error("Bad Request: can't parse entities")];
+      stub.bot.api.editMessageText = ((
+        _chat: unknown,
+        _id: unknown,
+        text: string,
+        other: unknown
+      ) => {
+        texts.push([text, other]);
+        const e = fail.shift();
+        return e === undefined ? Promise.resolve(true) : Promise.reject(e);
+      }) as unknown as typeof stub.bot.api.editMessageText;
+      await c.editMessage('5', '41', { text: '<b>Done', format: 'html', buttons: [] });
+      expect(texts).toEqual([
+        ['<b>Done', { parse_mode: 'HTML', reply_markup: none }],
+        ['Done', { reply_markup: none }],
+      ]);
+      expect(logs.at(-1)).toMatch(/^formatting refused, editing with plain text: /u);
+      const edit = () => c.editMessage('5', '41', { text: 'Done', format: 'html', buttons: [] });
+      fail = [error('Bad Request: message is not modified')];
+      await expect(edit()).resolves.toBeUndefined();
+      fail = [error('Bad Request: message to edit not found')];
+      await expect(edit()).resolves.toBeUndefined();
+      expect(logs.at(-1)).toBe('edit of message 41 in 5 not made: it is gone');
+      fail = [error('Too Many Requests', 90)];
+      await expect(edit()).rejects.toBeInstanceOf(FloodWait);
+      fail = [error("Bad Request: message can't be edited")];
+      await expect(edit()).rejects.toThrow("message can't be edited");
+    });
+
+    it('edits in the owner’s chat through its surface', async () => {
+      const edited: [string, ConnectorEdit][] = [];
+      const { c, stub } = connector({
+        ownerChat: {
+          chat: '7',
+          send: () => Promise.resolve({}),
+          edit: (message, e) => (edited.push([message, e]), Promise.resolve()),
+        },
+      });
+      const calls = stub.calls.length;
+      await c.editMessage('7', '41', { text: 'Done', buttons: undo });
+      expect(edited).toEqual([['41', { text: 'Done', buttons: undo }]]);
+      expect(stub.calls).toHaveLength(calls);
     });
   });
 

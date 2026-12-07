@@ -518,6 +518,26 @@ export interface ConnectorPhotoOptions {
   replyTo?: string;
 }
 
+/**
+ * An edit of a message the core sent (bot-os.md D239), as the outbox hands it to its connector:
+ * what the core knows of that message says what it edits.
+ */
+export interface ConnectorEdit {
+  /** The new text, or caption; the outbox has checked a caption's length (`CAPTION_MAX`). */
+  text: string;
+  /** How `text` is written (D164): Markdown or Telegram HTML; plain without. */
+  format?: TextFormat;
+  /** The message is a photo, as the core sent it: `text` is its caption, its picture kept. */
+  photo?: boolean;
+  /** The picture's network id, where the core knows it (a photo's), to keep it by. */
+  picture?: string;
+  /**
+   * Its buttons once edited: those the edit names, or else those the core last put on it, given
+   * again since a network's edit drops what it is not given; none removes them.
+   */
+  buttons: Buttons;
+}
+
 /** A connector, as its plugin implements it. */
 export interface Connector extends ConnectorHandle {
   /** Its account's limits, which the outbox keeps to: below the network's own. */
@@ -573,6 +593,15 @@ export interface Connector extends ConnectorHandle {
    * without it cannot (one whose messages carry no buttons), and the outbox refuses with why.
    */
   clearButtons?(chat: string, message: string): Promise<void>;
+  /**
+   * Replaces the text of message `message` (its network id) in `chat`, or a photo message's caption
+   * (`edit.photo`), and its buttons by `edit.buttons` (bot-os.md D239), and waits for the network's
+   * answer: a message as it already is ("not modified") is no failure, nor one the network no
+   * longer has, which it logs. Only the outbox calls it, through its checks, for a message the core
+   * sent for the node that asks; a connector without it cannot edit, and the outbox refuses with
+   * why. Rejects as `deliver` does.
+   */
+  editMessage?(chat: string, message: string, edit: ConnectorEdit): Promise<void>;
   /**
    * Holds a person's next message in a private chat for a node (bot-os.md D237): `HoldRequest`,
    * kept in memory until it takes one or is released (the way returned). Refused (thrown) for a

@@ -227,6 +227,65 @@ describe('the telegram-bot plugin', () => {
     await core.stop();
   });
 
+  it('edits a message of the owner’s chat through its surface, its buttons its own (D239)', async () => {
+    const stub = stubBot();
+    stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);
+    stub.bot.start = () => new Promise<void>(() => {});
+    stub.bot.stop = () => Promise.resolve();
+    const core = new Core({
+      clock: new VirtualClock(),
+      documents: { 'telegram-bot': { login: { token: '1:abcdef' } } },
+      config: { 'telegram-bot': { owner: AUTHOR } },
+    });
+    core.register(telegramBotPlugin({ bot: () => stub.bot }));
+    await core.start();
+    await new Promise((r) => setTimeout(r, 20));
+    const c = core.connector('telegram-bot');
+    const owner = String(AUTHOR);
+    const buttons = [[{ label: 'Kill', action: 'kill' }]];
+    const edits = () =>
+      stub.calls
+        .filter((x) => x.method.startsWith('edit'))
+        .map((x): [string, string] => [x.method, JSON.stringify(x.payload)]);
+    await c?.editMessage?.(owner, '41', { text: 'Done', buttons });
+    // A photo's caption with the picture the core knows, as a tap's redraw does.
+    await c?.editMessage?.(owner, '42', {
+      text: 'Framed',
+      photo: true,
+      picture: 'f8',
+      buttons: [],
+    });
+    // With none known: the caption by the Bot API, then the buttons through the switchboard.
+    await c?.editMessage?.(owner, '43', { text: 'Framed', photo: true, buttons });
+    await c?.editMessage?.(owner, '44', { text: 'Framed', photo: true, buttons: [] });
+    expect(edits().map(([method]) => method)).toEqual([
+      'editMessageText',
+      'editMessageMedia',
+      'editMessageCaption',
+      'editMessageReplyMarkup',
+      'editMessageCaption',
+    ]);
+    const [text, media] = edits();
+    // The switchboard's own buttons: not the command as typed (`/…`), as a reply's elsewhere.
+    expect(text?.[1]).toContain('"text":"Kill","callback_data":"~');
+    expect(media?.[1]).toContain('"media":"f8"');
+    // A caption as it was: its buttons still given; any other refusal fails the edit.
+    stub.bot.api.editMessageCaption = (() =>
+      Promise.reject(
+        new Error('Bad Request: message is not modified')
+      )) as unknown as typeof stub.bot.api.editMessageCaption;
+    await c?.editMessage?.(owner, '45', { text: 'Framed', photo: true, buttons });
+    expect(edits().at(-1)?.[0]).toBe('editMessageReplyMarkup');
+    stub.bot.api.editMessageCaption = (() =>
+      Promise.reject(
+        new Error("Bad Request: message can't be edited")
+      )) as unknown as typeof stub.bot.api.editMessageCaption;
+    await expect(
+      c?.editMessage?.(owner, '46', { text: 'Framed', photo: true, buttons })
+    ).rejects.toThrow("message can't be edited");
+    await core.stop();
+  });
+
   it('drops the commands of those it does not work for, records and counts each (D128)', async () => {
     const run = async (config: Record<string, unknown>) => {
       const stub = stubBot();

@@ -60,6 +60,14 @@
  * core saw that node send on this account in the last day (`sent`, told by the outbox's live sends
  * and by the core's answers); refused otherwise, whatever chat-out edges name the chat.
  *
+ * **An edit of a message's text or caption** (bot-os.md D239, `MessageEdit`) goes as a clearing
+ * does, through a node's chat-in handle (`editMessage`), its reach the same provenance: what the
+ * core knows of that message (`sentMessage`: a text or a photo, its picture, the buttons it last
+ * put on it) says what is edited, a text's text or a photo's caption (over `CAPTION_MAX` refused),
+ * and the buttons it keeps when the edit names none, which a network drops otherwise. Each edit and
+ * clearing that goes tells the core the message's buttons now (`sent`), so that the next one keeps
+ * those. A connector that cannot edit (no `editMessage`) refuses it at once.
+ *
  * **A send the network refuses** (bot-os.md D95), whichever way it went: a queued or immediate send
  * goes through the connector's `deliver` where it has one, so its answer comes back to the outbox
  * rather than to the container's log alone. A refusal (not a flood wait, which holds the account)
@@ -79,7 +87,13 @@ import {
   type ReadAnswer,
 } from './answers.ts';
 import { type Clock, type TimerHandle } from './clock.ts';
-import { type Buttons, type CommandPhoto, photoLabel, photoRefusal } from './commands.ts';
+import {
+  type Buttons,
+  captionRefusal,
+  type CommandPhoto,
+  photoLabel,
+  photoRefusal,
+} from './commands.ts';
 import { type Connector } from './connector.ts';
 import { htmlToPlain } from './html.ts';
 import { type Notice } from './notices.ts';
@@ -150,8 +164,35 @@ export interface ButtonsClear {
   message: string;
 }
 
-/** What a send carries: a text, a photo, a reaction, or a message's buttons to remove. */
-export type Outgoing = string | PhotoSend | ReactionSend | ButtonsClear;
+/**
+ * A message's text, or a photo's caption, to replace (bot-os.md D239): that of the message of the
+ * chat whose network id is `message`, one the core sent for the node that asks
+ * (`ChatInHandle.editMessage`); `text` written as `format` says (D164), plain without; its buttons
+ * replaced by `buttons` where given (none removes them), kept otherwise.
+ */
+export interface MessageEdit {
+  edit: 'text';
+  message: string;
+  text: string;
+  format?: TextFormat | undefined;
+  buttons?: Buttons | undefined;
+}
+
+/**
+ * What the core knows of a message it sent for a node (bot-os.md D237, D239): a photo or a text,
+ * the picture's network id where it has it, and the buttons it last put on it (none: `[]`).
+ */
+export interface SentMessage {
+  photo: boolean;
+  picture?: string | undefined;
+  buttons: Buttons;
+}
+
+/**
+ * What a send carries: a text, a photo, a reaction, a message's buttons to remove, or its text to
+ * replace.
+ */
+export type Outgoing = string | PhotoSend | ReactionSend | ButtonsClear | MessageEdit;
 
 /** The longest a reaction's emoji may be, in code points (a flag, a skin tone, a joined family). */
 export const REACTION_MAX = 16;
@@ -183,9 +224,33 @@ export function buttonsClearLabel(c: ButtonsClear): string {
   return `[buttons cleared on ${c.message}]`;
 }
 
+/**
+ * An edit's label, as results and the log give it (D239): the message it edits, never its new text,
+ * as a clearing's.
+ */
+export function messageEditLabel(e: MessageEdit): string {
+  return `[message ${e.message} edited]`;
+}
+
+/**
+ * Why an edit cannot go, whatever the network (bot-os.md D239): no text; a photo's caption
+ * (`photo`) over `CAPTION_MAX` (`captionRefusal`); a text message's text that shows nothing, which
+ * no text message may be (a caption may: it is then removed). Undefined when it may.
+ */
+export function editRefusal(e: MessageEdit, photo: boolean): string | undefined {
+  if (typeof e.text !== 'string') return 'an edit gives the new text';
+  if (photo) return captionRefusal(e.text, e.format);
+  const shown = e.format === 'html' ? htmlToPlain(e.text) : e.text;
+  return shown.trim() === '' ? 'a text message cannot be edited to show nothing' : undefined;
+}
+
 /** The photo a send carries, if it is one. */
 const photoOf = (m: Outgoing): PhotoSend | undefined =>
   typeof m !== 'string' && 'photo' in m ? m : undefined;
+
+/** The edit a send is, if it is one (D239). */
+const editOf = (m: Outgoing): MessageEdit | undefined =>
+  typeof m !== 'string' && 'edit' in m ? m : undefined;
 
 /** The reaction a send carries, if it is one (D231). */
 const reactionOf = (m: Outgoing): ReactionSend | undefined =>
@@ -195,17 +260,23 @@ const reactionOf = (m: Outgoing): ReactionSend | undefined =>
 const clearOf = (m: Outgoing): ButtonsClear | undefined =>
   typeof m !== 'string' && 'clear' in m ? m : undefined;
 
-/** The message a reaction goes on, or whose buttons a clearing removes: as the log names it. */
-const targetOf = (m: Outgoing): string | undefined => reactionOf(m)?.message ?? clearOf(m)?.message;
+/**
+ * The message a reaction goes on, whose buttons a clearing removes, or that an edit edits: as the
+ * log names it.
+ */
+const targetOf = (m: Outgoing): string | undefined =>
+  reactionOf(m)?.message ?? clearOf(m)?.message ?? editOf(m)?.message;
 
 /**
- * A send's text as results and the log give it: the text, or the photo's, the reaction's or the
- * clearing's label, never a photo's bytes.
+ * A send's text as results and the log give it: the text, or the photo's, the reaction's, the
+ * clearing's or the edit's label, never a photo's bytes.
  */
 const textOf = (m: Outgoing): string => {
   if (typeof m === 'string') return m;
   const photo = photoOf(m);
   if (photo !== undefined) return photoLabel(photo.photo);
+  const edit = editOf(m);
+  if (edit !== undefined) return messageEditLabel(edit);
   const clear = clearOf(m);
   return clear === undefined ? reactionLabel(m as ReactionSend) : buttonsClearLabel(clear);
 };
@@ -243,7 +314,8 @@ export type SendRecord = DeliverResult & {
   caption?: number;
   /**
    * A reaction's (D231): the message it went on, its text the reaction's label; a clearing's
-   * (D237): the message whose buttons it removed, its text the clearing's label.
+   * (D237): the message whose buttons it removed, its text the clearing's label; an edit's (D239):
+   * the message it edited, its text the edit's label.
    */
   message?: string;
 };
@@ -364,9 +436,16 @@ export interface OutboxOptions {
   connection?: () => 'connected' | 'connecting' | 'down';
   /**
    * A text or a photo went live, for `plugins`, as message `id` of `chat` (bot-os.md D237): the
-   * messages a node sent, whose buttons it may clear.
+   * messages a node sent, whose buttons it may clear and whose text it may edit (D239), with what
+   * it is (`what`: a photo, its picture, the buttons it carried). Told again, with its buttons now,
+   * when a clearing or an edit of it goes.
    */
-  sent?: (plugins: readonly string[], chat: string, id: string) => void;
+  sent?: (plugins: readonly string[], chat: string, id: string, what: SentMessage) => void;
+  /**
+   * What the core knows of message `id` of `chat` it sent for `plugin` on this account in the last
+   * `READ_REACH_MS` (D239): an edit's reach, and what it edits; undefined for any other.
+   */
+  sentMessage?: (plugin: string, chat: string, id: string) => SentMessage | undefined;
 }
 
 export interface SendOptions {
@@ -617,11 +696,11 @@ interface Member {
  */
 interface Waiting {
   chat: string;
-  /** Its text, or a photo's, a reaction's or a clearing's label. */
+  /** Its text, or a photo's, a reaction's, a clearing's or an edit's label. */
   text: string;
-  /** A photo's (D150), a reaction's (D231) or a clearing's (D237): what goes. */
-  rich?: PhotoSend | ReactionSend | ButtonsClear;
-  /** Its first word; `''` for a photo, a reaction or a clearing, which is no command. */
+  /** A photo's (D150), a reaction's (D231), a clearing's (D237) or an edit's (D239): what goes. */
+  rich?: PhotoSend | ReactionSend | ButtonsClear | MessageEdit;
+  /** Its first word; `''` for a photo, a reaction, a clearing or an edit, which is no command. */
   command: string;
   queuedAt: number;
   members: Member[];
@@ -728,7 +807,9 @@ export class Outbox {
       const attempt =
         hold === undefined ? this.attempt(chat, message, v.dryRun, options, [plugin]) : undefined;
       result = hold ?? (attempt as NonNullable<typeof attempt>).result;
-      this.track([plugin], chat, attempt?.answer);
+      this.track([plugin], chat, attempt?.answer, (picture) =>
+        this.sentAs(chat, message, options, false, picture)
+      );
     }
     this.sent(chat, message, result);
     if (result.outcome === 'sent' && typeof message === 'string') {
@@ -741,17 +822,37 @@ export class Outbox {
 
   /**
    * A live send's message, once the network gives its id: told as one `plugins` sent (D237), whose
-   * buttons they may clear.
+   * buttons they may clear and whose text they may edit (D239), as `what` says it is.
    */
   private track(
     plugins: readonly string[],
     chat: string,
-    answer: Promise<{ failed?: string; id?: string }> | undefined
+    answer: Promise<{ failed?: string; id?: string; photo?: string }> | undefined,
+    what: (picture: string | undefined) => SentMessage
   ): void {
     void answer?.then((a) => {
       if (a.failed === undefined && a.id !== undefined && plugins.length > 0)
-        this.o.sent?.(plugins, chat, a.id);
+        this.o.sent?.(plugins, chat, a.id, what(a.photo));
     });
+  }
+
+  /**
+   * What a text or a photo that went live is (D237, D239): a photo, with its picture where the
+   * network gave its id, and no buttons (none goes with one); a text, with the buttons it carried:
+   * a reply's through a chat-in handle (`reply`, D237), any other's only in the owner's chat, where
+   * the connector runs them (D94), and none elsewhere, where it drops them.
+   */
+  private sentAs(
+    chat: string,
+    message: Outgoing,
+    options: SendOptions,
+    reply: boolean,
+    picture: string | undefined
+  ): SentMessage {
+    if (typeof message !== 'string')
+      return { photo: true, ...(picture === undefined ? {} : { picture }), buttons: [] };
+    const carried = reply || chat === this.o.connector()?.owner?.();
+    return { photo: false, buttons: carried ? (options.buttons ?? []) : [] };
   }
 
   /**
@@ -865,7 +966,7 @@ export class Outbox {
         // Waiting before the network acks it: the bot may answer first. A photo waits for none.
         pending = isText ? this.expect([plugin], chat, text) : undefined;
         try {
-          const sent = await this.transmit(connector, chat, message, options, true);
+          const sent = await this.transmit(connector, chat, message, options, true, false, plugin);
           result = {
             text,
             outcome: 'sent',
@@ -874,7 +975,12 @@ export class Outbox {
           };
           if (sent.id !== undefined) {
             pending?.identify(sent.id);
-            this.o.sent?.([plugin], chat, sent.id);
+            this.o.sent?.(
+              [plugin],
+              chat,
+              sent.id,
+              this.sentAs(chat, message, options, false, sent.photo)
+            );
           }
         } catch (e) {
           pending?.drop();
@@ -913,13 +1019,17 @@ export class Outbox {
   }
 
   /**
-   * What a running connector cannot send of a photo, a reaction or a clearing (D237): it has no way
-   * to.
+   * What a running connector cannot send of a photo, a reaction, a clearing (D237) or an edit
+   * (D239): it has no way to.
    */
   private incapable(
     connector: Connector,
-    message: PhotoSend | ReactionSend | ButtonsClear
+    message: PhotoSend | ReactionSend | ButtonsClear | MessageEdit
   ): string | undefined {
+    if (editOf(message) !== undefined)
+      return connector.editMessage === undefined
+        ? `${this.account} cannot edit a message`
+        : undefined;
     if (reactionOf(message) !== undefined)
       return connector.react === undefined
         ? `${this.account} cannot react to messages: its network has no reactions`
@@ -934,7 +1044,9 @@ export class Outbox {
   /**
    * A send through the connector, awaited: a text through its `deliver` (its `format` only where
    * `format` says, as `deliver` alone sends it formatted; HTML without it, as the text it shows), a
-   * photo through its `deliverPhoto`, a reaction through its `react` (D231).
+   * photo through its `deliverPhoto`, a reaction through its `react` (D231), a clearing through its
+   * `clearButtons` (D237) and an edit through its `editMessage` (D239), each of these two telling
+   * the core the message's buttons now, as it goes, for `plugin`'s next edit.
    */
   private transmit(
     connector: Connector,
@@ -942,7 +1054,8 @@ export class Outbox {
     message: Outgoing,
     options: SendOptions,
     format: boolean,
-    tappable = false
+    tappable = false,
+    plugin = ''
   ): Promise<{ id?: string; photo?: string }> {
     if (typeof message === 'string') {
       const text = format ? message : unformatted(message, options);
@@ -965,10 +1078,29 @@ export class Outbox {
         .call(connector, chat, reaction.message, reaction.react)
         .then(() => ({}));
     const clear = clearOf(message);
-    if (clear !== undefined)
+    if (clear !== undefined) {
+      this.buttonsNow(plugin, chat, clear.message, []);
       return (connector.clearButtons as NonNullable<Connector['clearButtons']>)
         .call(connector, chat, clear.message)
         .then(() => ({}));
+    }
+    const edit = editOf(message);
+    if (edit !== undefined) {
+      const known = this.o.sentMessage?.(plugin, chat, edit.message);
+      // Left out, the buttons it has stay: given again, since a network's edit drops them otherwise.
+      const buttons = edit.buttons ?? known?.buttons ?? [];
+      this.buttonsNow(plugin, chat, edit.message, buttons);
+      return (connector.editMessage as NonNullable<Connector['editMessage']>)
+        .call(connector, chat, edit.message, {
+          text: edit.text,
+          ...(edit.format === undefined ? {} : { format: edit.format }),
+          ...(known?.photo === true
+            ? { photo: true, ...(known.picture === undefined ? {} : { picture: known.picture }) }
+            : {}),
+          buttons,
+        })
+        .then(() => ({}));
+    }
     const photo = message as PhotoSend;
     const extra = {
       ...(photo.caption === undefined ? {} : { caption: photo.caption }),
@@ -1093,6 +1225,32 @@ export class Outbox {
     options: QueueOptions = {}
   ): QueuedSend {
     return this.queue(plugin, chat, { clear: 'buttons', message }, options, sent);
+  }
+
+  /**
+   * A message's text, or a photo's caption, replaced through a node's chat-in handle (bot-os.md
+   * D239): queued as a clearing is, through the same checks; its reach the same provenance, what the
+   * core knows of that message (`sentMessage`, asked at each check and as it goes), which says
+   * whether it edits a text or a caption and which buttons it keeps when `edit.buttons` names none;
+   * refused otherwise, whatever chat-out edges name the chat. A send's `enqueue` of an edit is
+   * refused: it has no such reach.
+   */
+  editMessage(
+    plugin: string,
+    chat: string,
+    edit: MessageEdit,
+    options: QueueOptions = {}
+  ): QueuedSend {
+    return this.queue(plugin, chat, edit, options, true);
+  }
+
+  /**
+   * A message `plugin` sent has `buttons` now (a clearing, D237; an edit, D239), as it goes: told
+   * to the core, for the next edit that names none.
+   */
+  private buttonsNow(plugin: string, chat: string, id: string, buttons: Buttons): void {
+    const known = this.o.sentMessage?.(plugin, chat, id);
+    if (known !== undefined) this.o.sent?.([plugin], chat, id, { ...known, buttons });
   }
 
   /**
@@ -1448,15 +1606,18 @@ export class Outbox {
     const live = [...new Set(going.filter((g) => !g.dryRun).map((g) => g.m.plugin))];
     // A reply through a chat-in handle carries its format (D164) and its buttons to any chat (D237):
     // `read` is given there.
+    const reply = typeof message === 'string' && lead.m.read !== undefined;
     const { result, answer } = this.attempt(
       w.chat,
       message,
       lead.dryRun,
       lead.m.options,
       live,
-      typeof message === 'string' && lead.m.read !== undefined
+      reply
     );
-    this.track(live, w.chat, answer);
+    this.track(live, w.chat, answer, (picture) =>
+      this.sentAs(w.chat, message, lead.m.options, reply, picture)
+    );
     // It waits for the game's answer from now (D98): the bot may answer before the network acks.
     const pending =
       result.outcome === 'sent' && live.length > 0 && w.rich === undefined
@@ -1559,8 +1720,8 @@ export class Outbox {
     const reaction = reactionOf(message);
     const policy = this.o.policy?.(plugin, options.port) ?? {};
     const reaches = this.reachesOf(policy);
-    const clear = clearOf(message);
-    if (clear !== undefined) return this.checkClear(plugin, chat, clear, options, policy, read);
+    const own = clearOf(message) ?? editOf(message);
+    if (own !== undefined) return this.checkOwn(plugin, chat, own, options, policy, read);
     const word = text.split(/\s/u, 1)[0] ?? '';
     // The edges that let it send this: through a live one, it goes for real (D64). A photo has no
     // first word: an edge that names its commands lets it through only if it says photos (D150). A
@@ -1628,36 +1789,50 @@ export class Outbox {
   }
 
   /**
-   * A clearing's checks (D237): its reach is its provenance alone, `sent`, the core saw this node
-   * send that message on this account in the last `READ_REACH_MS`, whatever chat-out edges name its
-   * chat; then the caller's refusal, a message named, the connector's way to, and a stop. A dry run
-   * when every chat-out edge of the node to this account is one, live otherwise (with none too).
+   * A clearing's (D237) and an edit's (D239) checks: the reach is the provenance alone, whatever
+   * chat-out edges name the chat: the core saw this node send that message on this account in the
+   * last `READ_REACH_MS` (a clearing's `sent`, which the core told; an edit's, asked of it now,
+   * `sentMessage`, through a chat-in handle alone, `via`); then the caller's refusal, a message
+   * named, an edit's text (`editRefusal`: a caption over `CAPTION_MAX`), the connector's way to, and
+   * a stop. A dry run when every chat-out edge of the node to this account is one, live otherwise
+   * (with none too).
    */
-  private checkClear(
+  private checkOwn(
     plugin: string,
     chat: string,
-    clear: ButtonsClear,
+    own: ButtonsClear | MessageEdit,
     options: SendOptions,
     policy: SenderPolicy,
-    sent: boolean | undefined
+    via: boolean | undefined
   ): ({ refused: SendResult } | { dryRun: boolean }) & { mode: SendMode } {
     const reaches = this.reachesOf(policy);
     const dryRun =
       reaches !== undefined && reaches.length > 0 && reaches.every((r) => r.dryRun === true);
     const mode: SendMode = dryRun ? 'dry-run' : 'live';
     const refuse = (reason: string) => ({
-      refused: { text: buttonsClearLabel(clear), outcome: 'refused' as const, reason },
+      refused: { text: textOf(own), outcome: 'refused' as const, reason },
       mode,
     });
+    const edit = editOf(own);
     if (options.refuse !== undefined) return refuse(options.refuse);
-    if (typeof clear.message !== 'string' || clear.message.trim() === '')
-      return refuse('clearing buttons names the message they are on');
-    if (sent !== true)
+    if (typeof own.message !== 'string' || own.message.trim() === '')
       return refuse(
-        `${plugin} did not send message ${clear.message} to ${chat} in the last ${READ_REACH_MS / 3_600_000} h`
+        edit === undefined
+          ? 'clearing buttons names the message they are on'
+          : 'an edit names the message it edits'
       );
+    const known =
+      edit === undefined || via !== true
+        ? undefined
+        : this.o.sentMessage?.(plugin, chat, own.message);
+    if (edit === undefined ? via !== true : known === undefined)
+      return refuse(
+        `${plugin} did not send message ${own.message} to ${chat} in the last ${READ_REACH_MS / 3_600_000} h`
+      );
+    const why = edit === undefined ? undefined : editRefusal(edit, known?.photo === true);
+    if (why !== undefined) return refuse(why);
     const connector = this.o.connector();
-    const cannot = connector === undefined ? undefined : this.incapable(connector, clear);
+    const cannot = connector === undefined ? undefined : this.incapable(connector, own);
     if (cannot !== undefined) return refuse(cannot);
     if (policy.held !== undefined) return refuse(policy.held);
     return { dryRun, mode };
@@ -1723,7 +1898,15 @@ export class Outbox {
     if (connector !== undefined && (rich || connector.deliver !== undefined)) {
       if (connector.status().state !== 'connected') return { result: refuse('not connected') };
       this.recent.push(now);
-      const answer = this.transmit(connector, chat, message, options, reply, reply).then(
+      const answer = this.transmit(
+        connector,
+        chat,
+        message,
+        options,
+        reply,
+        reply,
+        plugins[0]
+      ).then(
         ({ id, photo: sent }) => ({
           ...(id === undefined ? {} : { id }),
           ...(sent === undefined ? {} : { photo: sent }),

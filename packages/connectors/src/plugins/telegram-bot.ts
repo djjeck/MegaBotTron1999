@@ -315,6 +315,7 @@ export function telegramBotPlugin(
                 chat: String(config.owner),
                 send: (text, buttons, format, replyTo) =>
                   surface.send(text, buttons, format, replyTo),
+                edit: (message, edit) => surface.edit(message, edit),
               },
             }),
       });

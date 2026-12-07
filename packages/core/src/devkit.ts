@@ -25,6 +25,7 @@ import { type Buttons, type CommandPhoto } from './commands.ts';
 import {
   type Connector,
   ConnectorBase,
+  type ConnectorEdit,
   type ConnectorPhotoOptions,
   type ConnectorSendOptions,
   type Inbound,
@@ -136,7 +137,9 @@ export type Heard = Omit<Inbound, 'account' | 'network' | 'playback'> & { playba
  * message it answers (`replyTo`), and the id it was given (`id`, `'photo-<n>'` for bytes, the id
  * it was sent by otherwise); or a reaction (bot-os.md D231), `text` its emoji (`''` to clear), with
  * the message it went on (`reactedTo`); or a message's buttons removed (bot-os.md D237), `text`
- * `''`, with the message (`clearedOn`). A reply's buttons through a chat-in handle say `tappable`.
+ * `''`, with the message (`clearedOn`); or a message edited (bot-os.md D239), `text` its new text,
+ * with the message (`editedOn`) and the edit (`edit`). A reply's buttons through a chat-in handle
+ * say `tappable`.
  */
 export interface FakeSent {
   chat: string;
@@ -144,6 +147,8 @@ export interface FakeSent {
   buttons?: Buttons;
   tappable?: boolean;
   clearedOn?: string;
+  editedOn?: string;
+  edit?: ConnectorEdit;
   photo?: CommandPhoto;
   reactedTo?: string;
   format?: TextFormat;
@@ -154,7 +159,7 @@ export interface FakeSent {
 /**
  * A connector of any network, driven by a test or a simulator. It holds a person's next message
  * (D237) in a chat that does not start with `#` or `-` (a private chat, as a test names one), puts
- * a reply's buttons anywhere, and removes a message's buttons.
+ * a reply's buttons anywhere, removes a message's buttons and edits a message's text (D239).
  */
 export class FakeConnector extends ConnectorBase implements Connector {
   /** Every send, in order, photos among them. */
@@ -320,6 +325,16 @@ export class FakeConnector extends ConnectorBase implements Connector {
   clearButtons(chat: string, message: string): Promise<void> {
     if (!(this.onSend?.(chat, '') ?? true)) return Promise.reject(new Error('not sent'));
     this.sent.push({ chat, text: '', clearedOn: message });
+    return Promise.resolve();
+  }
+
+  /**
+   * Edits a message's text or caption (D239): kept in `sent`, its new text as `text`, the message
+   * as `editedOn` and the edit as the outbox gave it (`edit`); refused as a send is (`onSend`).
+   */
+  editMessage(chat: string, message: string, edit: ConnectorEdit): Promise<void> {
+    if (!(this.onSend?.(chat, edit.text) ?? true)) return Promise.reject(new Error('not sent'));
+    this.sent.push({ chat, text: edit.text, editedOn: message, edit });
     return Promise.resolve();
   }
 
