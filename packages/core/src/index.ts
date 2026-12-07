@@ -51,6 +51,7 @@ export {
   photoRefusal,
   type ReplyAddress,
   type Request,
+  type SentPhoto,
   tapOf,
 } from './commands.ts';
 export {
@@ -273,6 +274,7 @@ export {
   healthServer,
   type HealthSource,
 } from './health.ts';
+export { HOLD_MAX_MS, type HoldRequest, Holds } from './holds.ts';
 export { escapeHtml, htmlToPlain } from './html.ts';
 export {
   INSTANCE_DOC,
@@ -467,6 +469,8 @@ export {
   type NoticesHandle,
 } from './notices.ts';
 export {
+  type ButtonsClear,
+  buttonsClearLabel,
   type CancelEvent,
   type CancelWhen,
   type CoalescedView,
@@ -521,13 +525,16 @@ export {
   type ChatInHandle,
   definePlugin,
   type EventQuery,
+  type HoldOptions,
   type Instance,
   type Logger,
+  type MessageHold,
   type Plugin,
   type PluginContext,
   type PluginInterface,
   type PluginSettingsHandle,
   type RecordOptions,
+  type ReplyOptions,
 } from './plugin.ts';
 export {
   ANY_CHAT,

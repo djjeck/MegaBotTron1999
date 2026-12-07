@@ -298,6 +298,13 @@ export const greeter = definePlugin({
   it, with the same reach as a reaction, where its chat-in edge allows replies (`replies`, a box in
   the edge's panel, ticked by default); both Telegram connectors send it as a reply, and `irc`,
   whose messages have no id, never has one to answer.
+- **Conversations in a private chat** (D237): through its chat-in handle a node holds a person's
+  next message in a private chat (`hold({ chat, person, forMs })`, at most an hour, in memory),
+  which then reaches it alone, before every other reader and every command (taps are not held);
+  replies to a message it read with buttons (`reply(m, text, { buttons })`, `telegram-bot`); and
+  removes the buttons of a message the core sent for it in the last day (`clearButtons`). Answers
+  and replies resolve with their messages' ids; a photo answer resolves with `{ message, photo }`,
+  no longer the picture's id alone (a caller reads `.photo`).
 - **A message's photo** (D151): both Telegram connectors fetch the photo of a message on demand, for
   a plugin an edge binds to their node's interface (`actions.photo`): its bytes, of the largest
   size, at most 10 MiB; never with every message. A bot can fetch only the photos of the messages it

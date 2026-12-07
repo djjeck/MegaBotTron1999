@@ -52,7 +52,13 @@
  * never retried. It is logged by its label (`[reaction ✅ to 42]`). A reaction through a node's
  * chat-in handle (`reactTo`, D232) reaches the chat of a message the node read, too, with no edge
  * naming it: the core vouches that it read it. So does a text reply through it (`replyTo`, D233),
- * in reply to that message, when the edge that delivered it allows replies.
+ * in reply to that message, when the edge that delivered it allows replies, with its buttons sent
+ * as the connector's own in any chat where it carries them (D237).
+ *
+ * **A clearing of a message's buttons** (bot-os.md D237, `ButtonsClear`) goes as a reaction does,
+ * through a node's chat-in handle (`clearButtons`), its reach its provenance alone: a message the
+ * core saw that node send on this account in the last day (`sent`, told by the outbox's live sends
+ * and by the core's answers); refused otherwise, whatever chat-out edges name the chat.
  *
  * **A send the network refuses** (bot-os.md D95), whichever way it went: a queued or immediate send
  * goes through the connector's `deliver` where it has one, so its answer comes back to the outbox
@@ -135,8 +141,17 @@ export interface ReactionSend {
   message: string;
 }
 
-/** What a send carries: a text, a photo, or a reaction. */
-export type Outgoing = string | PhotoSend | ReactionSend;
+/**
+ * A message's buttons to remove (bot-os.md D237): those of the message of the chat whose network id
+ * is `message`, one the core sent for the node that asks (`ChatInHandle.clearButtons`).
+ */
+export interface ButtonsClear {
+  clear: 'buttons';
+  message: string;
+}
+
+/** What a send carries: a text, a photo, a reaction, or a message's buttons to remove. */
+export type Outgoing = string | PhotoSend | ReactionSend | ButtonsClear;
 
 /** The longest a reaction's emoji may be, in code points (a flag, a skin tone, a joined family). */
 export const REACTION_MAX = 16;
@@ -163,6 +178,11 @@ export function reactionLabel(r: ReactionSend): string {
     : `[reaction ${r.react} to ${r.message}]`;
 }
 
+/** A clearing of a message's buttons' label, as results and the log give it (D237). */
+export function buttonsClearLabel(c: ButtonsClear): string {
+  return `[buttons cleared on ${c.message}]`;
+}
+
 /** The photo a send carries, if it is one. */
 const photoOf = (m: Outgoing): PhotoSend | undefined =>
   typeof m !== 'string' && 'photo' in m ? m : undefined;
@@ -171,14 +191,23 @@ const photoOf = (m: Outgoing): PhotoSend | undefined =>
 const reactionOf = (m: Outgoing): ReactionSend | undefined =>
   typeof m !== 'string' && 'react' in m ? m : undefined;
 
+/** The buttons a send removes, if it is a clearing (D237). */
+const clearOf = (m: Outgoing): ButtonsClear | undefined =>
+  typeof m !== 'string' && 'clear' in m ? m : undefined;
+
+/** The message a reaction goes on, or whose buttons a clearing removes: as the log names it. */
+const targetOf = (m: Outgoing): string | undefined => reactionOf(m)?.message ?? clearOf(m)?.message;
+
 /**
- * A send's text as results and the log give it: the text, or the photo's or the reaction's label,
- * never a photo's bytes.
+ * A send's text as results and the log give it: the text, or the photo's, the reaction's or the
+ * clearing's label, never a photo's bytes.
  */
 const textOf = (m: Outgoing): string => {
   if (typeof m === 'string') return m;
   const photo = photoOf(m);
-  return photo === undefined ? reactionLabel(m as ReactionSend) : photoLabel(photo.photo);
+  if (photo !== undefined) return photoLabel(photo.photo);
+  const clear = clearOf(m);
+  return clear === undefined ? reactionLabel(m as ReactionSend) : buttonsClearLabel(clear);
 };
 
 /** A text as it goes without its format (D164): HTML as the text it shows, any other as written. */
@@ -212,7 +241,10 @@ export type SendRecord = DeliverResult & {
   with?: string[];
   /** A photo's caption's length, in characters (D150); its text, the photo's label. */
   caption?: number;
-  /** A reaction's (D231): the message it went on; its text, the reaction's label. */
+  /**
+   * A reaction's (D231): the message it went on, its text the reaction's label; a clearing's
+   * (D237): the message whose buttons it removed, its text the clearing's label.
+   */
   message?: string;
 };
 
@@ -330,6 +362,11 @@ export interface OutboxOptions {
    * None: never waited for.
    */
   connection?: () => 'connected' | 'connecting' | 'down';
+  /**
+   * A text or a photo went live, for `plugins`, as message `id` of `chat` (bot-os.md D237): the
+   * messages a node sent, whose buttons it may clear.
+   */
+  sent?: (plugins: readonly string[], chat: string, id: string) => void;
 }
 
 export interface SendOptions {
@@ -452,6 +489,11 @@ export interface QueuedResult {
   retryAt?: number;
   /** A photo sent: the network's id of it, to send it again by (D150). */
   photo?: string;
+  /**
+   * A text or a photo sent: the network's id of the message (bot-os.md D237), where it gives one;
+   * its buttons to clear by later (`ChatInHandle.clearButtons`).
+   */
+  id?: string;
   /** The event that cancelled it. */
   event?: CancelEvent;
   /**
@@ -575,11 +617,11 @@ interface Member {
  */
 interface Waiting {
   chat: string;
-  /** Its text, or a photo's or a reaction's label. */
+  /** Its text, or a photo's, a reaction's or a clearing's label. */
   text: string;
-  /** A photo's (D150) or a reaction's (D231): what goes. */
-  rich?: PhotoSend | ReactionSend;
-  /** Its first word; `''` for a photo or a reaction, which is no command. */
+  /** A photo's (D150), a reaction's (D231) or a clearing's (D237): what goes. */
+  rich?: PhotoSend | ReactionSend | ButtonsClear;
+  /** Its first word; `''` for a photo, a reaction or a clearing, which is no command. */
   command: string;
   queuedAt: number;
   members: Member[];
@@ -679,11 +721,15 @@ export class Outbox {
 
   send(plugin: string, chat: string, message: Outgoing, options: SendOptions = {}): SendResult {
     const v = this.check(plugin, chat, message, options);
-    const result =
-      'refused' in v
-        ? v.refused
-        : (this.holdOf(plugin, chat, message, v.dryRun) ??
-          this.attempt(chat, message, v.dryRun, options, [plugin]).result);
+    let result: SendResult;
+    if ('refused' in v) result = v.refused;
+    else {
+      const hold = this.holdOf(plugin, chat, message, v.dryRun);
+      const attempt =
+        hold === undefined ? this.attempt(chat, message, v.dryRun, options, [plugin]) : undefined;
+      result = hold ?? (attempt as NonNullable<typeof attempt>).result;
+      this.track([plugin], chat, attempt?.answer);
+    }
     this.sent(chat, message, result);
     if (result.outcome === 'sent' && typeof message === 'string') {
       this.went(plugin, chat, message);
@@ -691,6 +737,21 @@ export class Outbox {
     }
     this.log(plugin, chat, options, result, v.mode, [], message);
     return result;
+  }
+
+  /**
+   * A live send's message, once the network gives its id: told as one `plugins` sent (D237), whose
+   * buttons they may clear.
+   */
+  private track(
+    plugins: readonly string[],
+    chat: string,
+    answer: Promise<{ failed?: string; id?: string }> | undefined
+  ): void {
+    void answer?.then((a) => {
+      if (a.failed === undefined && a.id !== undefined && plugins.length > 0)
+        this.o.sent?.(plugins, chat, a.id);
+    });
   }
 
   /**
@@ -811,7 +872,10 @@ export class Outbox {
             ...(sent.id === undefined ? {} : { id: sent.id }),
             ...(sent.photo === undefined ? {} : { photo: sent.photo }),
           };
-          if (sent.id !== undefined) pending?.identify(sent.id);
+          if (sent.id !== undefined) {
+            pending?.identify(sent.id);
+            this.o.sent?.([plugin], chat, sent.id);
+          }
         } catch (e) {
           pending?.drop();
           if (e instanceof FloodWait) {
@@ -848,11 +912,21 @@ export class Outbox {
     return this.incapable(connector, message);
   }
 
-  /** What a running connector cannot send of a photo or a reaction: it has no way to. */
-  private incapable(connector: Connector, message: PhotoSend | ReactionSend): string | undefined {
+  /**
+   * What a running connector cannot send of a photo, a reaction or a clearing (D237): it has no way
+   * to.
+   */
+  private incapable(
+    connector: Connector,
+    message: PhotoSend | ReactionSend | ButtonsClear
+  ): string | undefined {
     if (reactionOf(message) !== undefined)
       return connector.react === undefined
         ? `${this.account} cannot react to messages: its network has no reactions`
+        : undefined;
+    if (clearOf(message) !== undefined)
+      return connector.clearButtons === undefined
+        ? `${this.account} cannot clear a message's buttons: its messages carry none`
         : undefined;
     return connector.deliverPhoto === undefined ? `${this.account} cannot send photos` : undefined;
   }
@@ -867,7 +941,8 @@ export class Outbox {
     chat: string,
     message: Outgoing,
     options: SendOptions,
-    format: boolean
+    format: boolean,
+    tappable = false
   ): Promise<{ id?: string; photo?: string }> {
     if (typeof message === 'string') {
       const text = format ? message : unformatted(message, options);
@@ -875,6 +950,7 @@ export class Outbox {
         ...(!format || options.format === undefined ? {} : { format: options.format }),
         ...(options.buttons === undefined ? {} : { buttons: options.buttons }),
         ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
+        ...(tappable && options.buttons !== undefined ? { tappable: true } : {}),
       };
       return (connector.deliver as NonNullable<Connector['deliver']>).call(
         connector,
@@ -887,6 +963,11 @@ export class Outbox {
     if (reaction !== undefined)
       return (connector.react as NonNullable<Connector['react']>)
         .call(connector, chat, reaction.message, reaction.react)
+        .then(() => ({}));
+    const clear = clearOf(message);
+    if (clear !== undefined)
+      return (connector.clearButtons as NonNullable<Connector['clearButtons']>)
+        .call(connector, chat, clear.message)
         .then(() => ({}));
     const photo = message as PhotoSend;
     const extra = {
@@ -999,11 +1080,29 @@ export class Outbox {
   }
 
   /**
+   * A message's buttons removed through a node's chat-in handle (bot-os.md D237): queued as a
+   * reaction is, through the same checks but its reach, which is its provenance alone: `sent`, the
+   * core saw that node send that message on this account in the last `READ_REACH_MS`; refused
+   * otherwise, whatever chat-out edges name the chat.
+   */
+  clearButtons(
+    plugin: string,
+    chat: string,
+    message: string,
+    sent: boolean,
+    options: QueueOptions = {}
+  ): QueuedSend {
+    return this.queue(plugin, chat, { clear: 'buttons', message }, options, sent);
+  }
+
+  /**
    * A text reply through a node's chat-in handle (bot-os.md D233): `text` queued to `chat` in reply
    * to `message` (`replyTo`), as `enqueue` queues one, through the same checks; its reach by
    * provenance as `reactTo`'s: `read`, the node read that message through an edge that allows
    * replies, lets it through to that chat with no chat-out edge naming it. With no message to
-   * answer, it is refused.
+   * answer, it is refused. Its buttons (`options.buttons`, D237) go as the connector's own, which
+   * run their commands where a commands edge serves them, in any chat, where the connector can
+   * carry them (`replyButtons`); refused through any other. Its result carries the message's id.
    */
   replyTo(
     plugin: string,
@@ -1347,7 +1446,16 @@ export class Outbox {
     const lead = going.find((g) => !g.dryRun) ?? going[0];
     if (lead === undefined) return;
     const live = [...new Set(going.filter((g) => !g.dryRun).map((g) => g.m.plugin))];
-    const { result, answer } = this.attempt(w.chat, message, lead.dryRun, lead.m.options, live);
+    // A reply through a chat-in handle carries its buttons to any chat (D237): `read` is given there.
+    const { result, answer } = this.attempt(
+      w.chat,
+      message,
+      lead.dryRun,
+      lead.m.options,
+      live,
+      typeof message === 'string' && lead.m.read !== undefined
+    );
+    this.track(live, w.chat, answer);
     // It waits for the game's answer from now (D98): the bot may answer before the network acks.
     const pending =
       result.outcome === 'sent' && live.length > 0 && w.rich === undefined
@@ -1365,7 +1473,7 @@ export class Outbox {
     for (const g of going) {
       const outcome = result.outcome === 'sent' && g.dryRun ? 'dry-run' : result.outcome;
       if (outcome === 'sent' && w.rich === undefined) this.went(g.m.plugin, w.chat, w.text);
-      const settle = (a: { failed?: string; photo?: string } | undefined): void => {
+      const settle = (a: { failed?: string; id?: string; photo?: string } | undefined): void => {
         const failed = a?.failed;
         const reason = failed ?? result.reason;
         const r: QueuedResult = {
@@ -1373,6 +1481,7 @@ export class Outbox {
           outcome: failed === undefined ? outcome : 'failed',
           ...(reason === undefined ? {} : { reason }),
           ...(a?.photo === undefined ? {} : { photo: a.photo }),
+          ...(a?.id === undefined ? {} : { id: a.id }),
         };
         this.queueLog(g.m.plugin, w.chat, w.text, r.outcome, reason);
         if (r.outcome !== 'sent' || pending === undefined) {
@@ -1449,6 +1558,8 @@ export class Outbox {
     const reaction = reactionOf(message);
     const policy = this.o.policy?.(plugin, options.port) ?? {};
     const reaches = this.reachesOf(policy);
+    const clear = clearOf(message);
+    if (clear !== undefined) return this.checkClear(plugin, chat, clear, options, policy, read);
     const word = text.split(/\s/u, 1)[0] ?? '';
     // The edges that let it send this: through a live one, it goes for real (D64). A photo has no
     // first word: an edge that names its commands lets it through only if it says photos (D150). A
@@ -1501,6 +1612,52 @@ export class Outbox {
           : this.incapable(connector, (photo ?? reaction) as PhotoSend | ReactionSend);
       if (cannot !== undefined) return refuse(cannot);
     }
+    // A reply's buttons through a chat-in handle (D237): only a connector that carries them.
+    const connector = this.o.connector();
+    if (
+      typeof message === 'string' &&
+      read !== undefined &&
+      (options.buttons?.length ?? 0) > 0 &&
+      connector !== undefined &&
+      connector.replyButtons !== true
+    )
+      return refuse(`${this.account} cannot put buttons on a reply`);
+    if (policy.held !== undefined) return refuse(policy.held);
+    return { dryRun, mode };
+  }
+
+  /**
+   * A clearing's checks (D237): its reach is its provenance alone, `sent`, the core saw this node
+   * send that message on this account in the last `READ_REACH_MS`, whatever chat-out edges name its
+   * chat; then the caller's refusal, a message named, the connector's way to, and a stop. A dry run
+   * when every chat-out edge of the node to this account is one, live otherwise (with none too).
+   */
+  private checkClear(
+    plugin: string,
+    chat: string,
+    clear: ButtonsClear,
+    options: SendOptions,
+    policy: SenderPolicy,
+    sent: boolean | undefined
+  ): ({ refused: SendResult } | { dryRun: boolean }) & { mode: SendMode } {
+    const reaches = this.reachesOf(policy);
+    const dryRun =
+      reaches !== undefined && reaches.length > 0 && reaches.every((r) => r.dryRun === true);
+    const mode: SendMode = dryRun ? 'dry-run' : 'live';
+    const refuse = (reason: string) => ({
+      refused: { text: buttonsClearLabel(clear), outcome: 'refused' as const, reason },
+      mode,
+    });
+    if (options.refuse !== undefined) return refuse(options.refuse);
+    if (typeof clear.message !== 'string' || clear.message.trim() === '')
+      return refuse('clearing buttons names the message they are on');
+    if (sent !== true)
+      return refuse(
+        `${plugin} did not send message ${clear.message} to ${chat} in the last ${READ_REACH_MS / 3_600_000} h`
+      );
+    const connector = this.o.connector();
+    const cannot = connector === undefined ? undefined : this.incapable(connector, clear);
+    if (cannot !== undefined) return refuse(cannot);
     if (policy.held !== undefined) return refuse(policy.held);
     return { dryRun, mode };
   }
@@ -1544,7 +1701,8 @@ export class Outbox {
     message: Outgoing,
     dryRun: boolean,
     options: SendOptions,
-    plugins: readonly string[]
+    plugins: readonly string[],
+    tappable = false
   ): {
     result: SendResult;
     answer?: Promise<{ failed?: string; id?: string; photo?: string }>;
@@ -1562,7 +1720,7 @@ export class Outbox {
     if (connector !== undefined && (rich || connector.deliver !== undefined)) {
       if (connector.status().state !== 'connected') return { result: refuse('not connected') };
       this.recent.push(now);
-      const answer = this.transmit(connector, chat, message, options, false).then(
+      const answer = this.transmit(connector, chat, message, options, false, tappable).then(
         ({ id, photo: sent }) => ({
           ...(id === undefined ? {} : { id }),
           ...(sent === undefined ? {} : { photo: sent }),
@@ -1584,6 +1742,7 @@ export class Outbox {
     const extra = {
       ...(buttons === undefined ? {} : { buttons }),
       ...(replyTo === undefined ? {} : { replyTo }),
+      ...(tappable && buttons !== undefined ? { tappable: true } : {}),
     };
     let sent: boolean;
     try {
@@ -1645,7 +1804,7 @@ export class Outbox {
     message: Outgoing = result.text
   ): void {
     const caption = photoOf(message)?.caption;
-    const reacted = reactionOf(message)?.message;
+    const reacted = targetOf(message);
     this.o.record?.({
       type: 'core.send',
       t: this.o.clock.now(),

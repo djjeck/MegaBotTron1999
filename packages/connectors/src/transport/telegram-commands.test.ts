@@ -58,7 +58,8 @@ function chats(handlers?: Handlers, allow?: PublicCommandsOptions['allow']) {
   const answering: Handlers = handlers ?? {
     map: async (a) =>
       void fileIds.push(
-        await a.photo({ data: Buffer.from([1]), mime: 'image/png' }, 'the **map**', 'markdown')
+        (await a.photo({ data: Buffer.from([1]), mime: 'image/png' }, 'the **map**', 'markdown'))
+          .photo
       ),
     ping: (a) => a.text('pong'),
     bold: (a) => a.text('**pong** & <ping>', 'markdown'),
@@ -428,7 +429,7 @@ describe('installPublicCommands', () => {
       'report help',
     ]);
     expect(Object.keys(surface.allow)).toEqual(['report']);
-    const answer = { text: () => Promise.resolve(), photo: () => Promise.resolve(undefined) };
+    const answer = { text: () => Promise.resolve(undefined), photo: () => Promise.resolve({}) };
     await surface.handlers['report']?.(answer, { args: '8' });
     expect(ran).toEqual(['report 8']);
   });
@@ -601,6 +602,36 @@ describe('installPublicCommands', () => {
       expect(c.deleted()).toEqual([[GROUP, c.lastId(GROUP)]]);
     });
 
+    it('resolves each answer with its message’s id: sent, redrawn or kept anew (D237)', async () => {
+      const got: (string | undefined)[] = [];
+      const pics: unknown[] = [];
+      const buttons = [[{ label: 'Again', action: '/span 1' }]];
+      const c = chats({
+        span: async (a, r) =>
+          void got.push(
+            await a.text(`span ${r.args}`, undefined, {
+              buttons,
+              ...(r.args === 'new' && { keep: true }),
+            })
+          ),
+        map: async (a) => void pics.push(await a.photo('file-a', 'A map', undefined, { buttons })),
+      });
+      // Through the Bot API, then redrawn in place: the message tapped.
+      await c.feed(PLAYER, PLAYER, '/span');
+      const id = c.lastId(PLAYER);
+      await c.press(PLAYER, PLAYER, '/span 1');
+      await c.press(PLAYER, PLAYER, '/span new');
+      const kept = c.lastId(PLAYER);
+      // Through the switchboard, in the author's chat.
+      await c.feed(AUTHOR, AUTHOR, '/span');
+      await c.feed(PLAYER, PLAYER, '/map');
+      expect(kept).not.toBe(id);
+      expect(got).toEqual([String(id), String(id), String(kept), String(c.lastId(AUTHOR))]);
+      expect(pics).toEqual([
+        { message: String(c.lastId(PLAYER)), photo: `photo-${c.lastId(PLAYER)}` },
+      ]);
+    });
+
     it('sends them through the Bot API in a group, and redraws there on a tap', async () => {
       const c = chats(
         {
@@ -687,10 +718,15 @@ describe('installPublicCommands', () => {
         pic: async (a, r) => {
           const [arg = '', brief] = r.args.split(' ');
           const n = Number(arg);
-          const id = await a.photo(PICTURES[n] ?? '', `Picture ${n + 1} of 3`, undefined, {
-            buttons: nav(n),
-            ...(brief === 'brief' && { deleteInGroupAfterMs: 1000 }),
-          });
+          const { photo: id } = await a.photo(
+            PICTURES[n] ?? '',
+            `Picture ${n + 1} of 3`,
+            undefined,
+            {
+              buttons: nav(n),
+              ...(brief === 'brief' && { deleteInGroupAfterMs: 1000 }),
+            }
+          );
           ids.push(id);
         },
         pick: (a, r) => a.text(`**Picked** ${r.args}`, 'markdown', { buttons: [] }),
@@ -854,7 +890,8 @@ describe('installPublicCommands', () => {
             [{ label: 'Pick', action: '/countdown' }],
           ];
           ids.push(
-            await a.photo(PICTURES[n] ?? '', `Picture ${n + 1} of 3`, undefined, { buttons })
+            (await a.photo(PICTURES[n] ?? '', `Picture ${n + 1} of 3`, undefined, { buttons }))
+              .photo
           );
         },
         countdown: (a) => a.text('**Picked**', 'markdown', { buttons: [] }),
@@ -925,7 +962,8 @@ describe('installPublicCommands', () => {
         undefined,
         { buttons: nav(1) }
       );
-      expect(id).toMatch(/^photo-/u);
+      expect(id?.photo).toMatch(/^photo-/u);
+      expect(id?.message).toMatch(/^\d+$/u);
       expect(callbackData(stub.calls)).toEqual(['/pic 0', '/pic 2', '/pick 1']);
     });
   });
@@ -1265,9 +1303,9 @@ describe('a late answer (D208)', () => {
     expect(s.later('ask', { chat: String(GROUP), message: '31' })).toBeDefined();
     await s.later('ask', { chat: String(GROUP), message: '31' })?.text('**done**', 'markdown');
     await s.later('ask', { chat: String(PLAYER), message: '8' })?.text('yours');
-    expect(await s.later('ask', { chat: String(PLAYER) })?.photo('file-9', 'a map')).toMatch(
-      /^photo-/u
-    );
+    expect(
+      (await s.later('ask', { chat: String(PLAYER) })?.photo('file-9', 'a map'))?.photo
+    ).toMatch(/^photo-/u);
     // A group the edge names by its @username, which the connector has seen.
     await s.later('ask', { chat: '-100555', message: '4' })?.text('lobby');
     expect(s.sent().map((c) => c.payload)).toEqual([

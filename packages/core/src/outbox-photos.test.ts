@@ -133,7 +133,13 @@ describe('a photo through the outbox (D150)', () => {
     const c = outbox.as('r').enqueue('#lobby', '[photo]');
     expect(outbox.waiting).toBe(3);
     clock.advance(3000);
-    await expect(a).resolves.toEqual({ text: '[photo]', outcome: 'sent', photo: 'file-7' });
+    await expect(a).resolves.toEqual({
+      text: '[photo]',
+      outcome: 'sent',
+      photo: 'file-7',
+      // The message's id too (D237).
+      id: expect.any(String),
+    });
     clock.advance(3000);
     await expect(b).resolves.toMatchObject({ outcome: 'sent', photo: 'file-7' });
     clock.advance(3000);

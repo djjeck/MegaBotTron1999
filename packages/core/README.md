@@ -26,6 +26,9 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
   connector given the photos of its messages answers the action `photo` (D151); media made up for a
   test and checked (`fakeMedia`, `assertMedia`, D153); a run's stores seeded with files as with
   documents (`files`, D155).
+- `src/holds.ts`: a connector's holds on people's next messages in private chats (docs/bot-os.md
+  D237, `Holds`, `HOLD_MAX_MS`), which `ConnectorBase.received` lets take a message first; a node
+  takes one through its chat-in handle (`hold`).
 - `src/media.ts`: media (docs/bot-os.md D153): `Media`, bytes and their type, shared by every plugin
   that passes a picture, its schema, its kind, a type read from the bytes (`sniffMime`), the checks
   that the bytes are the type they say and within limits (`mediaMismatch`, `mediaRefusal`), what an
@@ -58,12 +61,13 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
   through the outbox (docs/bot-os-api.md §4.15).
 - `src/outbox.ts`: an account's outbox: the reach, dry runs and the pace of every send, a photo's
   and a reaction's too (D150, D231; one to a message the node read, by provenance, D232,
-  `src/read-marks.ts`, and a text reply to one, where its chat-in edge allows replies, D233), and
-  its queue (docs/bot-os.md D73): one per (connector, chat), the same text of different nodes
-  coalesced, each command spaced by its interval, each live send waiting while its account connects
-  (D108), each send dropped when its cancel holds, its node stops or the instance does, and the
-  merges counted since the start, by pair of nodes; and its watchdog (docs/bot-os.md D93), which
-  stops an actor whose sends of a command go unanswered too many times in a row.
+  `src/read-marks.ts`, and a text reply to one, where its chat-in edge allows replies, D233, with
+  buttons, D237; and the removal of a message's buttons the core sent for the node, D237), and its
+  queue (docs/bot-os.md D73): one per (connector, chat), the same text of different nodes coalesced,
+  each command spaced by its interval, each live send waiting while its account connects (D108),
+  each send dropped when its cancel holds, its node stops or the instance does, and the merges
+  counted since the start, by pair of nodes; and its watchdog (docs/bot-os.md D93), which stops an
+  actor whose sends of a command go unanswered too many times in a row.
 - `src/answers.ts`: command answers (docs/bot-os.md D98): the parsers' declared answers (a
   manifest's `answers`), the sends waiting for theirs (`await enqueue(…)` settles with `answer`),
   and the retry-loop guard, which backs off a node refused again and again for one reason, by a

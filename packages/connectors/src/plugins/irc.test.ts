@@ -189,6 +189,10 @@ describe('the irc plugin in the core', () => {
     });
     expect(Object.keys(got as object).sort()).toEqual([
       'account',
+      // A message's buttons removed (D237), which the outbox refuses for IRC, which has none.
+      'clearButtons',
+      // A hold on a person's next message (D237), which IRC refuses: its messages have no ids.
+      'hold',
       'network',
       // Every connector's handle offers deletions (D158) and edits (D144); IRC never has either.
       'onDelete',

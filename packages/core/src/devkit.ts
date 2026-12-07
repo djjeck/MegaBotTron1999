@@ -33,6 +33,7 @@ import {
 } from './connector.ts';
 import { Core, type CoreOptions } from './core.ts';
 import { type LogEntry, MemoryEventLog } from './event-log.ts';
+import { type HoldRequest } from './holds.ts';
 import { type Manifest, ManifestError, type ManifestInput, parseManifest } from './manifest.ts';
 import { type Media, type MediaLimits, mediaRefusal } from './media.ts';
 import { PHOTO_ACTION, photoAction } from './message-photo.ts';
@@ -134,12 +135,15 @@ export type Heard = Omit<Inbound, 'account' | 'network' | 'playback'> & { playba
  * the message it answers (`replyTo`, D208); or a photo (bot-os.md D150), `text` its caption (`''` without one), with its `format`, the
  * message it answers (`replyTo`), and the id it was given (`id`, `'photo-<n>'` for bytes, the id
  * it was sent by otherwise); or a reaction (bot-os.md D231), `text` its emoji (`''` to clear), with
- * the message it went on (`reactedTo`).
+ * the message it went on (`reactedTo`); or a message's buttons removed (bot-os.md D237), `text`
+ * `''`, with the message (`clearedOn`). A reply's buttons through a chat-in handle say `tappable`.
  */
 export interface FakeSent {
   chat: string;
   text: string;
   buttons?: Buttons;
+  tappable?: boolean;
+  clearedOn?: string;
   photo?: CommandPhoto;
   reactedTo?: string;
   format?: TextFormat;
@@ -147,10 +151,16 @@ export interface FakeSent {
   id?: string;
 }
 
-/** A connector of any network, driven by a test or a simulator. */
+/**
+ * A connector of any network, driven by a test or a simulator. It holds a person's next message
+ * (D237) in a chat that does not start with `#` or `-` (a private chat, as a test names one), puts
+ * a reply's buttons anywhere, and removes a message's buttons.
+ */
 export class FakeConnector extends ConnectorBase implements Connector {
   /** Every send, in order, photos among them. */
   readonly sent: FakeSent[] = [];
+  /** A reply's buttons go in any chat (D237). */
+  readonly replyButtons = true;
   /**
    * Sends a photo (bot-os.md D150): kept in `sent`; the message's id and the photo's. Absent when
    * the test says it has none (`noPhotos`).
@@ -300,9 +310,25 @@ export class FakeConnector extends ConnectorBase implements Connector {
       chat,
       text,
       ...(options?.buttons === undefined ? {} : { buttons: options.buttons }),
+      ...(options?.tappable === true ? { tappable: true } : {}),
       ...(options?.replyTo === undefined ? {} : { replyTo: options.replyTo }),
     });
     return this.onSend?.(chat, text) ?? true;
+  }
+
+  /** Removes a message's buttons (D237): kept in `sent`, refused as a send is (`onSend`). */
+  clearButtons(chat: string, message: string): Promise<void> {
+    if (!(this.onSend?.(chat, '') ?? true)) return Promise.reject(new Error('not sent'));
+    this.sent.push({ chat, text: '', clearedOn: message });
+    return Promise.resolve();
+  }
+
+  /**
+   * Holds a person's next message for a node (D237), in a chat that does not start with `#` or `-`;
+   * refused in any other, and while another node's hold there stands.
+   */
+  hold(h: HoldRequest): () => void {
+    return this.holdIn(h, !/^[#-]/u.test(h.chat));
   }
 }
 

@@ -143,9 +143,9 @@ async function ask(command: ChatCommand | undefined, args = '') {
     {
       text: (text, _format, options) => {
         said.push({ text, ...(options === undefined ? {} : { options }) });
-        return Promise.resolve();
+        return Promise.resolve(undefined);
       },
-      photo: () => Promise.resolve(undefined),
+      photo: () => Promise.resolve({}),
     },
     { args }
   );

@@ -145,7 +145,7 @@ export function coreCommands(o: CoreCommandsOptions): ChatCommand[] {
     return { text, buttons: [...buttons, ...foot] };
   };
 
-  const show = (answer: Answer, card: Card, refused?: string): Promise<void> => {
+  const show = (answer: Answer, card: Card, refused?: string): Promise<unknown> => {
     const c = withRefusal(card, refused);
     return answer.text(c.text, undefined, { buttons: c.buttons as Buttons });
   };

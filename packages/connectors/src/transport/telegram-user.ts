@@ -48,6 +48,7 @@ import {
   ConnectorBase,
   type ConnectorPhotoOptions,
   FloodWait,
+  type HoldRequest,
   type Inbound,
   type InboundDocument,
   type InboundForward,
@@ -929,6 +930,17 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
   /** Whether it monitors `chat`, by any of its names: one of its chats, or any when given none. */
   private monitors(chat: string): boolean {
     return this.chats === undefined || this.listed(this.namesOf(chat)) !== undefined;
+  }
+
+  /**
+   * Holds a person's next message in a private chat for a node (bot-os.md D237): the chat by any of
+   * its names, held by its marked id, a person's (positive) for a private chat; refused for any
+   * other, and while another node's hold there stands. A message the catch-up delivers as history
+   * is never held.
+   */
+  hold(h: HoldRequest): () => void {
+    const id = this.names.get(h.chat.toLowerCase())?.[0] ?? h.chat;
+    return this.holdIn({ ...h, chat: id }, /^[1-9]\d*$/u.test(id));
   }
 
   /**

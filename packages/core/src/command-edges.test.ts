@@ -192,10 +192,10 @@ describe('the commands ports (D109)', () => {
 describe('what the core serves a chat surface (D109)', () => {
   const answered: string[] = [];
   const answer: Answer = {
-    text: (t) => (answered.push(t), Promise.resolve()),
+    text: (t) => (answered.push(t), Promise.resolve('41')),
     photo: (_p, caption, format) => (
       answered.push(`photo ${caption ?? ''} ${format ?? 'plain'}`),
-      Promise.resolve('file-1')
+      Promise.resolve({ message: '42', photo: 'file-1' })
     ),
   };
   const asker = (more: Partial<Asker> = {}): Asker => ({ id: '7', username: 'bob', ...more });
@@ -322,10 +322,10 @@ describe('what the core serves a chat surface (D109)', () => {
     const edge = { from: 'bot.commands', to: 'mapper.commands', serves: ['pic'], chats: [GROUP] };
     const given: unknown[] = [];
     const surface: Answer = {
-      text: () => Promise.resolve(),
+      text: () => Promise.resolve(undefined),
       photo: (photo, caption, format, options) => (
         given.push({ photo, caption, format, options }),
-        Promise.resolve('file-3')
+        Promise.resolve({ photo: 'file-3' })
       ),
     };
     const live = await start([edge]);
@@ -420,13 +420,13 @@ describe('a late answer, by the reply address the plugin kept (D208)', () => {
               : {
                   text: (t) => (
                     later.push(`${command} ${to.chat} ${to.message ?? '-'} ${t}`),
-                    Promise.resolve()
+                    Promise.resolve(undefined)
                   ),
                   photo: (_p, _c, _f, options) => (
                     later.push(
                       `${command} ${to.chat} photo${options?.buttons ? ' with buttons' : ''}`
                     ),
-                    Promise.resolve('f1')
+                    Promise.resolve({ message: '90', photo: 'f1' })
                   ),
                 },
         },
@@ -473,8 +473,8 @@ describe('a late answer, by the reply address the plugin kept (D208)', () => {
       .filter((r) => r.type === 'core.send')
       .map((r) => `${String(r['origin'])} ${String(r['chat'])} ${String(r['outcome'])}`);
   const noAnswer: Answer = {
-    text: () => Promise.resolve(),
-    photo: () => Promise.resolve(undefined),
+    text: () => Promise.resolve(undefined),
+    photo: () => Promise.resolve({}),
   };
 
   it('gives a command its reply address, and answers by it after a restart', async () => {
@@ -505,12 +505,16 @@ describe('a late answer, by the reply address the plugin kept (D208)', () => {
     const second = await start([edge]);
     const address = JSON.parse(JSON.stringify(reply)) as ReplyAddress;
     await second.ctx.answer(address).text('done');
-    expect(await second.ctx.answer(address).photo('file-1')).toBe('f1');
+    expect(await second.ctx.answer(address).photo('file-1')).toEqual({
+      message: '90',
+      photo: 'f1',
+    });
     // A photo's buttons go with it (D236).
     const buttons = [[{ label: 'Pick', action: '/ask pick' }]];
-    expect(await second.ctx.answer(address).photo('file-1', 'x', undefined, { buttons })).toBe(
-      'f1'
-    );
+    expect(await second.ctx.answer(address).photo('file-1', 'x', undefined, { buttons })).toEqual({
+      message: '90',
+      photo: 'f1',
+    });
     expect(later).toEqual(['ask 77 12 done', 'ask 77 photo', 'ask 77 photo with buttons']);
     expect(sends(second.records)).toEqual([
       'command /ask 77 sent',

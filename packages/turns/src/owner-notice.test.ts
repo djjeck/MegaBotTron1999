@@ -229,8 +229,8 @@ async function run(o: RunOptions = {}) {
   const command = async (name: string, args = ''): Promise<string> => {
     const said: string[] = [];
     const answer = {
-      text: (t: string) => (said.push(t), Promise.resolve()),
-      photo: () => Promise.resolve(undefined),
+      text: (t: string) => (said.push(t), Promise.resolve(undefined)),
+      photo: () => Promise.resolve({}),
     };
     await instances.get('notice')?.commands?.[name]?.run(answer, { args });
     return said.join('\n');

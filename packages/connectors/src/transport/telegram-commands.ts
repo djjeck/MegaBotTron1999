@@ -46,7 +46,9 @@
  * answering a tap on a text message is refused, unless `keep` sends it anew. Its deletion from a
  * group is counted again from the tap. The buttons of an answer sent through the switchboard are
  * its own (`button` events, which the remote leaves alone: they start with `/`); those sent
- * through the Bot API carry the command as their callback data, which the switchboard passes on.
+ * through the Bot API carry the command as their callback data, which the switchboard passes on,
+ * and so do a node's reply's (bot-os.md D237). Each answer resolves with its message's id (the
+ * message tapped, for a redraw), a photo's with its picture's too.
  */
 import {
   type Answer,
@@ -60,6 +62,7 @@ import {
   inScope,
   photoFilename,
   type Request,
+  type SentPhoto,
   tapOf,
   type TextFormat,
 } from '@megabottron1999/core';
@@ -88,7 +91,7 @@ type Expire = (
 
 /** The handler of each public command, by command. */
 export type Handlers = Readonly<
-  Record<string, (answer: Answer, request: Request) => Promise<void>>
+  Record<string, (answer: Answer, request: Request) => Promise<unknown>>
 >;
 
 /** A chat a command is asked in, as Telegram gives it. */
@@ -398,6 +401,7 @@ export function installPublicCommands(
         });
         for (const messageId of sent.messageIds)
           remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId }));
+        return idOf(sent.messageIds[0]);
       },
       photo: async (photo, caption, format, options) => {
         const sent = await switchboard.send({
@@ -410,7 +414,7 @@ export function installPublicCommands(
         });
         for (const messageId of sent.messageIds)
           remove(options, `${topic}:${messageId}`, () => switchboard.delete({ topic, messageId }));
-        return sent.fileIds[0];
+        return sentPhoto(idOf(sent.messageIds[0]), sent.fileIds[0]);
       },
     };
   };
@@ -459,7 +463,7 @@ export function installPublicCommands(
     const picture = pictureOf(ctx.callbackQuery?.message);
     run(
       t.command,
-      redraw(picture, {
+      redraw(picture, String(messageId), {
         text: (text, format, buttons) =>
           switchboard.edit({ topic, messageId, text, ...(format && { format }), buttons }),
         // The switchboard edits a photo message's caption only with a picture: the one it has.
@@ -554,7 +558,7 @@ export function installPublicCommands(
     const remove = expire(t.command, isGroup(message.chat));
     run(
       t.command,
-      redraw(pictureOf(message), {
+      redraw(pictureOf(message), String(id), {
         text: (text, format, buttons) => {
           const html = telegramHtml(text, format);
           return ctx.api.editMessageText(chat, id, html ?? text, {
@@ -666,7 +670,7 @@ const NO_PHOTO_REDRAW =
  * as a new message, the one tapped left as it is. Each redraw counts the deletion from a group
  * again.
  */
-function redraw(picture: string | undefined, r: Redraws): Answer {
+function redraw(picture: string | undefined, message: string, r: Redraws): Answer {
   return {
     text: async (text, format, options) => {
       if (options?.keep === true) return r.fresh.text(text, format, options);
@@ -678,16 +682,27 @@ function redraw(picture: string | undefined, r: Redraws): Answer {
         await unlessUnchanged(r.caption(picture, text, format, buttons));
       }
       r.expire(options);
+      return message;
     },
     photo: async (photo, caption, format, options) => {
       if (options?.keep === true) return r.fresh.photo(photo, caption, format, options);
       if (picture === undefined) throw new AnswerRefused(NO_PHOTO_REDRAW);
       const id = await unlessUnchanged(r.media(photo, caption, format, options?.buttons ?? []));
       r.expire(options);
-      return id;
+      return sentPhoto(message, id);
     },
   };
 }
+
+/** A message's id as the core gives it (D237): its number in decimal; none without one. */
+const idOf = (id: number | undefined): string | undefined =>
+  id === undefined ? undefined : String(id);
+
+/** What a photo answer sent (D237): its message's id and its picture's, where known. */
+const sentPhoto = (message: string | undefined, photo: string | undefined): SentPhoto => ({
+  ...(message === undefined ? {} : { message }),
+  ...(photo === undefined ? {} : { photo }),
+});
 
 /**
  * The id of the picture of a message tapped, in its largest size; none for a text message, or one
@@ -711,7 +726,7 @@ async function unlessUnchanged<T>(edit: Promise<T>): Promise<T | undefined> {
 }
 
 /** Buttons as the Bot API takes them, each carrying its command as its callback data. */
-function keyboard(buttons: AnswerOptions['buttons']): {
+export function keyboard(buttons: AnswerOptions['buttons']): {
   inline_keyboard: { text: string; callback_data: string }[][];
 } {
   return {
@@ -812,6 +827,7 @@ function inChat(
       expire(options, `${chatId}:${sent.message_id}`, () =>
         api.deleteMessage(chatId, sent.message_id)
       );
+      return String(sent.message_id);
     },
     photo: async (photo, caption, format, options) => {
       const sent = await api.sendPhoto(chatId, media(photo), {
@@ -822,7 +838,7 @@ function inChat(
       expire(options, `${chatId}:${sent.message_id}`, () =>
         api.deleteMessage(chatId, sent.message_id)
       );
-      return sent.photo.at(-1)?.file_id;
+      return sentPhoto(String(sent.message_id), sent.photo.at(-1)?.file_id);
     },
   };
 }

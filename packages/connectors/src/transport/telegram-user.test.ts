@@ -681,6 +681,26 @@ describe('every chat, and the surfaces', () => {
     expect(f.calls.filter((x) => x.startsWith('entity'))).toEqual(['entity 778']);
   });
 
+  it('holds a person’s next message in a private chat for a node, before every reader (D237)', async () => {
+    const f = fake();
+    const { c, messages } = make(f);
+    c.start();
+    await flush();
+    const taken: Inbound[] = [];
+    const bob = { className: 'User', id: 778, username: 'bob' };
+    const hold = { node: 'shop', person: '778', take: (m: Inbound) => (taken.push(m), true) };
+    expect(() => c.hold({ ...hold, chat: GROUP })).toThrow(`${GROUP} is not a private chat`);
+    c.hold({ ...hold, chat: '778' });
+    await f.deliver(
+      raw({ id: 1, chatId: { toString: () => '778' }, isPrivate: true, sender: bob })
+    );
+    await f.deliver(
+      raw({ id: 2, chatId: { toString: () => '778' }, isPrivate: true, sender: bob })
+    );
+    expect(taken.map((m) => m.id)).toEqual(['1']);
+    expect(messages.map((m) => m.id)).toEqual(['2']);
+  });
+
   it('lists its surfaces active this week, latest first, and searches all of them', async () => {
     const f = fake({
       dialogs: [

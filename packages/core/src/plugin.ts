@@ -18,7 +18,7 @@ import { type LogCursor, type LogEntry, type LogTail } from './event-log.ts';
 import { type Login } from './login.ts';
 import { type ManifestInput } from './manifest.ts';
 import { type Level, type NoticeOptions, type NoticesHandle } from './notices.ts';
-import { type OutboxHandle, type QueuedSend } from './outbox.ts';
+import { type OutboxHandle, type QueuedSend, type TextFormat } from './outbox.ts';
 import { type PeopleReader } from './people.ts';
 import { type Render } from './render.ts';
 import { type Scheduler } from './scheduler.ts';
@@ -40,9 +40,37 @@ export interface Logger {
   error(line: string): void;
 }
 
+/** What a reply through a chat-in handle carries beside its text (bot-os.md D233, D237). */
+export interface ReplyOptions {
+  /** How the text is written: Markdown or Telegram HTML (D164); plain without. */
+  format?: TextFormat;
+  /**
+   * Rows of buttons, each a command a tap runs (D237), as an answer's (`/report 8`): it runs where
+   * a commands edge from the connector serves that command in that chat, and redraws the reply.
+   */
+  buttons?: Buttons;
+}
+
+/** A hold on a person's next message (bot-os.md D237): where, on whom, and for how long. */
+export interface HoldOptions {
+  /** The private chat, as the connector names it (a Telegram chat's id). */
+  chat: string;
+  /** The person, by the network's id (`Inbound.senderId`); a username is refused. */
+  person: string;
+  /** How long it holds at most, in ms: more than 0, at most `HOLD_MAX_MS` (an hour). */
+  forMs: number;
+}
+
+/** A hold taken (bot-os.md D237). */
+export interface MessageHold {
+  /** Ends it now, if it still stands: the person's next message goes as any does. */
+  release(): void;
+}
+
 /**
- * A plugin's handle on the connector of one of its chat-in edges (§4.5): what it reads, and a
- * reaction or a text reply to a message it read (bot-os.md D232, D233).
+ * A plugin's handle on the connector of one of its chat-in edges (§4.5): what it reads, a reaction
+ * or a reply to a message it read (bot-os.md D232, D233), a hold on a person's next message, and
+ * the removal of a message's buttons it sent (D237).
  */
 export interface ChatInHandle extends ConnectorHandle {
   /**
@@ -62,9 +90,33 @@ export interface ChatInHandle extends ConnectorHandle {
    * D233). Its reach is a reaction's (D232), but by an edge that allows replies: a message the node
    * read through such an edge on this account, live, in the last `READ_REACH_MS`, reaches its chat
    * with no chat-out edge naming it; any other goes only where its chat-out edges send. Through an
-   * edge that says `replies: false`, refused. Only text: a photo or buttons need a chat-out edge.
+   * edge that says `replies: false`, refused. A text, formatted as `options.format` says, with
+   * `options.buttons` (D237) where the connector carries a reply's buttons (`telegram-bot`; refused
+   * through any other); a photo needs a chat-out edge. Its result carries the message's `id`.
    */
-  reply(message: { chat: string; id?: string | undefined }, text: string): QueuedSend;
+  reply(
+    message: { chat: string; id?: string | undefined },
+    text: string,
+    options?: ReplyOptions
+  ): QueuedSend;
+  /**
+   * Holds the next message of `person` in the private chat `chat` for this node (D237): delivered to
+   * the handlers it set through this handle (`onMessage`) alone, `held: true`, before every other
+   * reader and every command (a command among them, as text); a tap on a button is not held. It
+   * ends at that message, at `release()`, after `forMs` (at most an hour) or at a restart. Taken
+   * again by this node, it replaces its own; refused (thrown, with why) while another node's stands
+   * there, for a chat this edge does not read or that is not private, a person its `senders` keep
+   * out or named otherwise than by id, a `forMs` out of range, and on a connector that holds
+   * nothing. Released when the node stops. Logged: taken, delivered, released, expired.
+   */
+  hold(options: HoldOptions): MessageHold;
+  /**
+   * Removes the buttons of `message` in `chat` (D237), a message the core sent for this node on
+   * this handle's account in the last `READ_REACH_MS` (an answer, a reply, an outbox's send: their
+   * ids, kept in memory), queued through that account's outbox as a reaction is (the same checks,
+   * pace, dry run and log); any other is refused.
+   */
+  clearButtons(target: { chat: string; message: string }): QueuedSend;
 }
 
 /** What the core gives a plugin; everything in it is bound to that plugin (§4). */
@@ -120,9 +172,10 @@ export interface PluginContext {
   readonly bus: BusHandle;
   /**
    * A handle on the connector its chat-in input `port` is bound to (§2.1, §4.5): it reads the
-   * chats the edge reads and tells the status; it sends nothing but a reaction or a text reply to
-   * a message the node read (`react`, `reply`, bot-os.md D232, D233). `port` may also name the connector instance the edge
-   * binds. Refused if no edge binds one.
+   * chats the edge reads and tells the status; it sends nothing but a reaction or a reply to a
+   * message the node read (`react`, `reply`, bot-os.md D232, D233), holds a person's next message
+   * and removes a message's buttons the node sent (`hold`, `clearButtons`, D237). `port` may also
+   * name the connector instance the edge binds. Refused if no edge binds one.
    */
   connector(port: string): ChatInHandle;
   /**

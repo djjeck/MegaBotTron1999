@@ -130,29 +130,41 @@ export function photoFilename(photo: Media): string {
   return `photo.${sub === 'jpeg' ? 'jpg' : sub}`;
 }
 
+/**
+ * What a photo answer sent (bot-os.md D237): the network's id of the message (`message`), its
+ * buttons to clear by later (`ChatInHandle.clearButtons`), and of the picture (`photo`), to send it
+ * again by (D150); each where the network gives it, neither on a dry run.
+ */
+export interface SentPhoto {
+  message?: string;
+  photo?: string;
+}
+
 /** How a handler answers, in reply to the command, in the chat it came from. */
 export interface Answer {
   /**
    * Sends `text`, plain unless `format` says it is Markdown or Telegram HTML (`'html'`, D164), which
    * a network that cannot show it gets as the text it shows. Answering a tap, it redraws the
    * message tapped (D236): a text message's text, or a photo message's caption, its picture kept (a
-   * text over `CAPTION_MAX` then refused, `AnswerRefused`); unless `keep` sends it anew.
+   * text over `CAPTION_MAX` then refused, `AnswerRefused`); unless `keep` sends it anew. The
+   * network's id of the message sent, or redrawn, where it gives one (bot-os.md D237).
    */
-  text(text: string, format?: TextFormat, options?: AnswerOptions): Promise<void>;
+  text(text: string, format?: TextFormat, options?: AnswerOptions): Promise<string | undefined>;
   /**
    * Sends a photo, with `caption` under it if given, plain unless `format` says it is Markdown or
    * HTML (a caption over `CAPTION_MAX`, or a photo `photoRefusal` refuses, is thrown, before
    * sending), with `options` as a text's (bot-os.md D236): its buttons, its deletion from a group,
    * and `keep`. Answering a tap on a photo message, it redraws that message's picture, caption and
    * buttons; on a text message, it is refused (`AnswerRefused`) unless `keep` sends it anew. The
-   * network's id for the photo, if it gives one, to send it again by.
+   * network's ids of the message sent (or redrawn) and of the photo (D237: `SentPhoto`, no longer
+   * the photo's id alone).
    */
   photo(
     photo: CommandPhoto,
     caption?: string,
     format?: TextFormat,
     options?: AnswerOptions
-  ): Promise<string | undefined>;
+  ): Promise<SentPhoto>;
 }
 
 /** What was asked: the text typed after the command, trimmed. */
@@ -218,8 +230,11 @@ export interface Asker {
 
 /** A command's handler, as a plugin's instance offers it. */
 export interface CommandHandler {
-  /** Answers the command: `request` says what was asked, where, and by whom (`asker`, D234). */
-  run(answer: Answer, request: Request): Promise<void>;
+  /**
+   * Answers the command: `request` says what was asked, where, and by whom (`asker`, D234). What
+   * it resolves with is not read (an answer's ids among it, D237).
+   */
+  run(answer: Answer, request: Request): Promise<unknown>;
   /** Whether `asker` may ask it; anyone, if not given. Anyone else is ignored without a word. */
   allow?(asker: Asker): boolean;
 }

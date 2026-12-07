@@ -17,6 +17,7 @@ import {
   type CommandButton,
   type CommandPhoto,
 } from './commands.ts';
+import { type HoldRequest, Holds } from './holds.ts';
 import { type Media } from './media.ts';
 import { type Limits, type TextFormat } from './outbox.ts';
 import { People, type PeopleQuery, type PeopleStore, type Person, type Rename } from './people.ts';
@@ -270,6 +271,12 @@ export interface Inbound {
    * list, one whose buttons are unknown may not be. An edit gives them as they now are.
    */
   buttons?: readonly (readonly string[])[];
+  /**
+   * Taken by a hold its node took on the sender (bot-os.md D237): the person's next message in
+   * this private chat, delivered to that node alone, no other reader nor any command having seen
+   * it (a command among them, as text).
+   */
+  held?: boolean;
 }
 
 /**
@@ -490,6 +497,12 @@ export interface ConnectorSendOptions {
    * sends it as a plain message.
    */
   replyTo?: string;
+  /**
+   * The buttons are a reply's, through a chat-in handle (bot-os.md D237): sent in any chat, each
+   * carrying its command, a tap running it where a commands edge serves it there (`replyButtons`
+   * says which connector can; the outbox refuses the others).
+   */
+  tappable?: boolean;
 }
 
 /** What a photo sent through a connector may carry (bot-os.md D150). */
@@ -547,6 +560,26 @@ export interface Connector extends ConnectorHandle {
    * reaction the network refuses (an emoji it does not allow there) is a failed send.
    */
   react?(chat: string, message: string, emoji: string | null): Promise<void>;
+  /**
+   * It sends a reply's buttons in any chat (`ConnectorSendOptions.tappable`, bot-os.md D237), each
+   * tap running its command where its chat surface serves it: `telegram-bot`. The outbox refuses a
+   * reply with buttons through any other.
+   */
+  readonly replyButtons?: boolean;
+  /**
+   * Removes the buttons of message `message` (its network id) in `chat` (bot-os.md D237), and waits
+   * for the network's answer; a message that has none already is no failure. Only the outbox calls
+   * it, through its checks, for a message the core sent for the node that asks; a connector
+   * without it cannot (one whose messages carry no buttons), and the outbox refuses with why.
+   */
+  clearButtons?(chat: string, message: string): Promise<void>;
+  /**
+   * Holds a person's next message in a private chat for a node (bot-os.md D237): `HoldRequest`,
+   * kept in memory until it takes one or is released (the way returned). Refused (thrown) for a
+   * chat that is not private, and while another node's hold there stands. A connector without it
+   * holds nothing (IRC).
+   */
+  hold?(h: HoldRequest): () => void;
   /**
    * Fetches the photo of message `message` in `chat`, a chat it monitors (bot-os.md D151): its
    * bytes, of the largest size the network has, as a `Media` (D153), its type read from the bytes
@@ -651,6 +684,11 @@ export class ConnectorBase {
   private statuses: ((s: ConnectorStatus) => void)[] = [];
   /** Its people directory (D167), once it keeps one (`keepPeople`). */
   private directory: People | undefined;
+  /**
+   * The holds on people's next messages (bot-os.md D237): a connector that offers `hold` adds them
+   * here, and `received` lets them take a message first.
+   */
+  protected readonly holds = new Holds();
 
   constructor(account: string, network: string) {
     this.account = account;
@@ -720,11 +758,25 @@ export class ConnectorBase {
     this.directory = new People({ store });
   }
 
-  /** A message read: its sender seen (D167), then to every listener, in order. */
-  protected received(m: Omit<Inbound, 'account' | 'network'>): void {
+  /**
+   * A message read: its sender seen (D167), then taken by a hold on its sender there (D237), or else
+   * to every listener, in order. Whether a hold took it: the connector then runs no command on it.
+   */
+  protected received(m: Omit<Inbound, 'account' | 'network'>): boolean {
     const inbound: Inbound = { account: this.account, network: this.network, ...m };
     this.directory?.see(inbound);
+    if (this.holds.claim(inbound)) return true;
     for (const h of [...this.messages]) h(inbound);
+    return false;
+  }
+
+  /**
+   * Holds a person's next message in `chat` for a node (D237), where the connector says the chat is
+   * `private`: refused (thrown) otherwise, and while another node's hold there stands.
+   */
+  protected holdIn(h: HoldRequest, isPrivate: boolean): () => void {
+    if (!isPrivate) throw new Error(`${h.chat} is not a private chat`);
+    return this.holds.add(h);
   }
 
   /** An edit of a message read (D144): its sender seen, then to every listener of edits. */

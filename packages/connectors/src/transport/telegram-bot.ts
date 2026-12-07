@@ -30,6 +30,11 @@
  * size's `file_id` of the photos of the messages it hears and sends, the latest `PHOTOS_KEPT`, in
  * its store, and downloads one when its plugin's action `photo` asks; any other it refuses, saying
  * why.
+ *
+ * A conversation in a private chat (bot-os.md D237): a hold a node took on a person takes their next
+ * message there after the gate and before every reader, the switchboard and every command (taps are
+ * not held); a reply's buttons go as its inline keyboard in any chat, each carrying its command; and
+ * a message's buttons are removed with `editMessageReplyMarkup`.
  */
 import { autoRetry } from '@grammyjs/auto-retry';
 import {
@@ -40,6 +45,7 @@ import {
   type ConnectorPhotoOptions,
   type ConnectorSendOptions,
   FloodWait,
+  type HoldRequest,
   type InboundDocument,
   type InboundForward,
   type InboundMedia,
@@ -61,7 +67,7 @@ import {
   type UserFromGetMe,
 } from 'grammy/types';
 import { SeenLedger } from './seen-ledger.ts';
-import { captionOf, media, plainOf, telegramHtml } from './telegram-commands.ts';
+import { captionOf, keyboard, media, plainOf, telegramHtml } from './telegram-commands.ts';
 import { commandOf, type Denied, type DenyCount, type Gate } from './telegram-gate.ts';
 
 // A 429 is waited out as Telegram asks, a few times; network errors and 5xx fail the call, so the
@@ -426,6 +432,8 @@ export async function downloadFile(
 export class TelegramBotConnector extends ConnectorBase implements Connector {
   /** The bot, for its chat surface (packages/connectors/src/transport/telegram-surface.ts). */
   readonly bot: Bot;
+  /** A reply's buttons go in any chat, each carrying its command (D237). */
+  readonly replyButtons = true;
   private readonly o: BotConnectorOptions;
   private started = false;
   /** When it connected, in seconds: a message sent before was missed while it was down. */
@@ -518,10 +526,13 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
         this.ledger.advance(key, m.message_id);
         this.keep(m.chat.id, m.message_id, m.photo);
       }
+      // Taken by a hold on its sender (D237): no other reader, nor the switchboard or a command
+      // after this, sees it.
+      let held = false;
       if (text !== undefined && heard)
         try {
           const aliases = this.namesOf(m.chat).slice(1);
-          this.received({
+          held = this.received({
             chat: String(m.chat.id),
             ...(aliases.length === 0 ? {} : { aliases }),
             private: m.chat.type === 'private',
@@ -542,6 +553,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
         } catch (e) {
           this.o.log(`a listener failed on message ${m.message_id}: ${String(e)}`);
         }
+      if (held) return;
       await next();
     });
     // A tap on a button runs a command too (D128): dropped where a command would be.
@@ -808,7 +820,12 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
       const owner = this.o.ownerChat;
       if (owner !== undefined && String(to) === owner.chat && (options.buttons?.length ?? 0) > 0)
         return await owner.send(text, options.buttons ?? [], options.format, options.replyTo);
-      const reply = replyOf(options.replyTo);
+      // A reply's buttons (D237), elsewhere: each carrying its command, as an answer's do.
+      const markup =
+        options.tappable === true && (options.buttons?.length ?? 0) > 0
+          ? { reply_markup: keyboard(options.buttons) }
+          : {};
+      const reply = { ...replyOf(options.replyTo), ...markup };
       const html = telegramHtml(text, options.format);
       if (html !== undefined)
         try {
@@ -819,7 +836,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
           this.o.log(`formatting refused, sending plain text: ${e.description}`);
         }
       const plain = plainOf(text, options.format);
-      const sent = await (reply.reply_parameters === undefined
+      const sent = await (Object.keys(reply).length === 0
         ? this.bot.api.sendMessage(to, plain)
         : this.bot.api.sendMessage(to, plain, reply));
       return { id: String(sent.message_id) };
@@ -899,6 +916,36 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
       const ms = floodMs(e);
       throw ms === undefined ? e : new FloodWait(ms);
     }
+  }
+
+  /**
+   * Removes the buttons of message `message` in `chat` by `editMessageReplyMarkup` with none
+   * (bot-os.md D237), in any chat, the owner's included (the switchboard keeps no store: every
+   * button carries itself); a message that has none already ("message is not modified") is no
+   * failure; a 429 becomes `FloodWait`.
+   */
+  async clearButtons(chat: string, message: string): Promise<void> {
+    const id = Number(message);
+    if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id))
+      throw new Error(`${message} is not a message id`);
+    try {
+      await this.bot.api.editMessageReplyMarkup(this.to(chat), id);
+    } catch (e) {
+      if (String(e).includes('message is not modified')) return;
+      const ms = floodMs(e);
+      throw ms === undefined ? e : new FloodWait(ms);
+    }
+  }
+
+  /**
+   * Holds a person's next message in a private chat for a node (bot-os.md D237): the chat by any
+   * of its names, held by its id, which is a person's (positive) for a private chat; refused for
+   * any other, and while another node's hold there stands. The hold takes the message after the
+   * gate (D128) and before the switchboard and every command.
+   */
+  hold(h: HoldRequest): () => void {
+    const id = this.names.get(h.chat.toLowerCase())?.[0] ?? h.chat;
+    return this.holdIn({ ...h, chat: id }, /^[1-9]\d*$/u.test(id));
   }
 
   /**

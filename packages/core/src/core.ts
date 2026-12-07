@@ -31,7 +31,7 @@ import { type z } from 'zod';
 import { answerWindowMs, type BackoffView, readAnswer } from './answers.ts';
 import { Bus, type BusEvent, type BusHandle, type RecordMeta } from './bus.ts';
 import { Changes } from './changes.ts';
-import { type Clock } from './clock.ts';
+import { type Clock, type TimerHandle } from './clock.ts';
 import {
   type Answer,
   AnswerRefused,
@@ -48,8 +48,12 @@ import {
   type Connector,
   type Deletion,
   handleOf,
+  hears,
   type Inbound,
+  isSenderId,
   type ReadFilter,
+  readsChat,
+  sentBy,
 } from './connector.ts';
 import { Controls, type FileStoreView, type StopRecord, type StopSource } from './controls.ts';
 import { type BootTimes, Costs, type NodeCost, type OwnCost } from './costs.ts';
@@ -88,6 +92,7 @@ import {
   stableJson,
 } from './graph-view.ts';
 import { holdUnloaded, type Unloaded } from './held.ts';
+import { HOLD_MAX_MS } from './holds.ts';
 import { type InstanceInfo, InstanceRegistry } from './instance-registry.ts';
 import { graftLive, liveChanges } from './live-config.ts';
 import {
@@ -117,8 +122,10 @@ import { peopleOf } from './people.ts';
 import {
   type ActionCall,
   type EventQuery,
+  type HoldOptions,
   type Instance,
   type Logger,
+  type MessageHold,
   type Plugin,
   type PluginContext,
   type PluginInterface,
@@ -451,6 +458,13 @@ export class Core {
   /** Why the saved graph was refused at this start (§2.3). */
   private refused: GraphProblem[] = [];
   private readonly outboxes = new Map<string, Outbox>();
+  /**
+   * The messages the core sent for each node, by account, chat and id, live, for a day (D237):
+   * those whose buttons it may clear. In memory: a restart forgets them.
+   */
+  private readonly sentFor = new Map<string, ReadMarks>();
+  /** The holds each node has taken (D237), each with the way to end it, why given. */
+  private readonly holdsOf = new Map<string, Set<(why: string) => void>>();
   private readonly driftMonitor: DriftMonitor;
   /** The secrets the core stores itself, encrypted at rest (§4.9); none without a data volume. */
   readonly secretStore?: SecretStore;
@@ -934,6 +948,10 @@ export class Core {
         expects: (chat, command) => this.answerWindow(account, chat, command),
         // A queued send waits while the account connects, at the start too (D108).
         connection: () => this.connection(account),
+        // The messages a node sent, whose buttons it may clear (D237).
+        sent: (plugins, chat, id) => {
+          for (const plugin of plugins) this.sentMarks(plugin).mark({ account, chat, id });
+        },
       });
       this.outboxes.set(account, outbox);
     }
@@ -1283,23 +1301,129 @@ export class Core {
         throw e;
       }
     };
+    // A message sent (or redrawn) for its node: one whose buttons it may clear (D237).
+    const sent = (id: string | undefined): void => {
+      if (id !== undefined) this.sentMarks(c.plugin).mark({ account, chat, id });
+    };
     return {
       text: async (text, format, options) => {
-        await held(text, () => answer.text(text, format, options));
+        const id = await held(text, () => answer.text(text, format, options));
+        sent(id);
+        return id;
       },
-      photo: (photo, caption, format, options) => {
+      photo: async (photo, caption, format, options) => {
         const long = photoRefusal(photo, caption, format);
         if (long !== undefined) {
           log(photoLabel(photo), 'refused', long, caption);
-          return Promise.reject(new Error(long));
+          throw new Error(long);
         }
-        return held(
+        const ids = await held(
           photoLabel(photo),
           () => answer.photo(photo, caption, format, options),
           caption
         );
+        sent(ids?.message);
+        return ids ?? {};
       },
     };
+  }
+
+  /**
+   * A hold `entry` takes on a person's next message (D237), through `edge`, a chat-in edge on
+   * connector `c` that reads `filter`: refused (thrown) with why; the message it takes goes to
+   * `listeners`, the node's handlers through that edge, `held: true`. It ends at that message, at
+   * its `release`, after `forMs`, when its node stops (`holdsOf`), or when its node takes it again;
+   * logged on the node's log, as each ends.
+   */
+  private takeHold(
+    entry: Entry,
+    log: Logger,
+    c: Connector,
+    filter: ReadFilter,
+    edge: string,
+    listeners: ReadonlySet<(m: Inbound) => void>,
+    options: HoldOptions
+  ): MessageHold {
+    const { chat, person, forMs } = options;
+    if (typeof forMs !== 'number' || !(forMs > 0 && forMs <= HOLD_MAX_MS))
+      throw new Error(
+        `a hold lasts more than 0 ms and at most ${HOLD_MAX_MS / 60_000} min, not ${String(forMs)} ms`
+      );
+    if (typeof person !== 'string' || !isSenderId(person))
+      throw new Error(`a hold names a person by their id, not ${String(person)}`);
+    if (c.hold === undefined) throw new Error(`${c.account} holds no messages`);
+    const aliases = c.chatNames?.(chat);
+    if (typeof chat !== 'string' || !readsChat(filter, { chat, ...(aliases && { aliases }) }))
+      throw new Error(`${edge} does not read ${String(chat)}`);
+    const username = c.person?.(person)?.username;
+    const who = {
+      senderId: person,
+      ...(username === undefined ? {} : { senderUsername: username }),
+    };
+    if (filter.senders !== undefined && !filter.senders.some((f) => f !== 'me' && sentBy(who, f)))
+      throw new Error(`${edge} does not hear ${person}`);
+    const where = `${person}'s next message in ${chat} on ${c.account}`;
+    const taken = this.holdsOf.get(entry.id) ?? new Set<(why: string) => void>();
+    this.holdsOf.set(entry.id, taken);
+    // Its timer, once set.
+    const timing: { timer?: TimerHandle } = {};
+    let over = false;
+    let release = (): void => {};
+    /** Ends it: false when it was over already. */
+    const end = (): boolean => {
+      if (over) return false;
+      over = true;
+      if (timing.timer !== undefined) this.o.clock.clearTimeout(timing.timer);
+      taken.delete(stop);
+      release();
+      return true;
+    };
+    const stop = (why: string): void => {
+      if (end()) log.info(`hold released: ${where}, ${why}`);
+    };
+    const self = { name: c.self(), id: c.selfId() };
+    release = c.hold({
+      node: entry.id,
+      chat,
+      person,
+      take: (m) => {
+        if (!end()) return false;
+        if (entry.up !== true || !hears(filter, m, self)) {
+          log.info(`hold released: ${where}, ${entry.id} no longer hears it`);
+          return false;
+        }
+        log.info(`hold delivered: ${where}`);
+        const held: Inbound = { ...m, held: true };
+        // Taken: whatever its handlers do, the message goes to no one else.
+        for (const listener of [...listeners])
+          try {
+            listener(held);
+          } catch (e) {
+            log.error(`a handler failed on a held message: ${message(e)}`);
+          }
+        return true;
+      },
+      // Its node took it again: this one is over, the new one logged as taken.
+      replaced: () => {
+        end();
+      },
+    });
+    taken.add(stop);
+    timing.timer = this.o.clock.setTimeout(() => {
+      if (end()) log.info(`hold expired: ${where}, after ${Math.round(forMs / 1000)} s`);
+    }, forMs);
+    log.info(`hold taken: ${where}, for at most ${Math.round(forMs / 1000)} s`);
+    return { release: () => stop('by its node') };
+  }
+
+  /** The messages the core sent for `plugin` (D237), kept from its first. */
+  private sentMarks(plugin: string): ReadMarks {
+    let marks = this.sentFor.get(plugin);
+    if (marks === undefined) {
+      marks = new ReadMarks(() => this.o.clock.now());
+      this.sentFor.set(plugin, marks);
+    }
+    return marks;
   }
 
   /**
@@ -2373,6 +2497,9 @@ export class Core {
     const read = new ReadMarks(() => this.o.clock.now());
     // Those an edge that allows replies delivered: those it may reply to (D233).
     const answerable = new ReadMarks(() => this.o.clock.now());
+    // The handlers it set through each chat-in edge (`<port> <connector>`), where a message a hold of
+    // its took goes (D237).
+    const listeners = new Map<string, Set<(m: Inbound) => void>>();
     const own = this.bus.handle(
       id,
       entry.manifest,
@@ -2530,9 +2657,15 @@ export class Core {
         if (c === undefined) throw new Error(`${bound[1].node} is not a running connector`);
         // It hears only the chats and the senders its edge reads (P6, D62), and nothing once it
         // is shut down (a cascade's, #29).
-        const handle = handleOf(c, readFilter(bound[1]));
+        const filter = readFilter(bound[1]);
+        const handle = handleOf(c, filter);
         // Its edge allows replies unless it says not (D233).
         const replies = bound[1].chat?.replies !== false;
+        const edge = `the chat-in edge ${bound[1].node}.${bound[1].port} → ${id}.${bound[0]}`;
+        // Its handlers through this edge, where a message its hold took goes (D237).
+        const edgeKey = `${bound[0]} ${bound[1].node}`;
+        const mine = listeners.get(edgeKey) ?? new Set<(m: Inbound) => void>();
+        listeners.set(edgeKey, mine);
         return {
           ...handle,
           // A reaction on this account, its reach the message itself if the node read it (D232).
@@ -2543,23 +2676,35 @@ export class Core {
               { react: emoji, message: m.id ?? '' },
               m.id !== undefined && read.has(c.account, m.chat, m.id)
             ),
-          // A text reply on this account, its reach the message if the node read it through an
-          // edge that allows replies (D233); refused, and logged so, through one that does not.
-          reply: (m, text) =>
+          // A reply on this account, its reach the message if the node read it through an edge
+          // that allows replies (D233), with its format and buttons (D237); refused, and logged
+          // so, through one that does not.
+          reply: (m, text, options = {}) =>
             this.outbox(c.account).replyTo(
               id,
               m.chat,
               text,
               m.id ?? '',
               m.id !== undefined && answerable.has(c.account, m.chat, m.id),
-              replies
-                ? {}
-                : {
-                    refuse: `the chat-in edge ${bound[1].node}.${bound[1].port} → ${id}.${bound[0]} does not allow replies`,
-                  }
+              {
+                ...(options.format === undefined ? {} : { format: options.format }),
+                ...(options.buttons === undefined ? {} : { buttons: options.buttons }),
+                ...(replies ? {} : { refuse: `${edge} does not allow replies` }),
+              }
             ),
-          onMessage: (h) =>
-            handle.onMessage((m) => {
+          // A hold on a person's next message there, on this account (D237).
+          hold: (options) => this.takeHold(entry, log, c, filter, edge, mine, options),
+          // A message's buttons removed, its reach the message if the core sent it for this node
+          // on this account (D237).
+          clearButtons: (t) =>
+            this.outbox(c.account).clearButtons(
+              id,
+              t.chat,
+              t.message,
+              this.sentMarks(id).has(c.account, t.chat, t.message)
+            ),
+          onMessage: (h) => {
+            const listener = (m: Inbound): void => {
               if (entry.up !== true) return;
               read.mark({ ...m, account: c.account });
               if (replies) answerable.mark({ ...m, account: c.account });
@@ -2570,7 +2715,14 @@ export class Core {
               } finally {
                 reading = undefined;
               }
-            }),
+            };
+            mine.add(listener);
+            const off = handle.onMessage(listener);
+            return () => {
+              mine.delete(listener);
+              off();
+            };
+          },
           // Edits, to a plugin that asks for them (D144): while it is up, timed as its messages;
           // no answer is paired from one (D98).
           ...(handle.onEdit === undefined
@@ -2931,9 +3083,12 @@ export class Core {
 
   private set(entry: Entry, state: PluginState, reason?: string, stop?: StopRecord): void {
     // A node that stops running drops what it queued (D73): it sends nothing from then on.
-    if (state !== 'running' && state !== 'starting')
+    if (state !== 'running' && state !== 'starting') {
       for (const outbox of this.outboxes.values())
         outbox.dropQueued(entry.id, `${entry.id} is ${state}`);
+      // And its holds are released (D237): the people's next messages go as any does.
+      for (const stop of [...(this.holdsOf.get(entry.id) ?? [])]) stop(`${entry.id} is ${state}`);
+    }
     entry.status = {
       id: entry.id,
       state,

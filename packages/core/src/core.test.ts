@@ -521,7 +521,7 @@ describe('Core', () => {
       },
       { plugin: 'a', name: 'aStats', help: 'the stats', args: '[hours]', aliases: [], ...plain },
     ]);
-    const answer = { text: () => Promise.resolve(), photo: () => Promise.resolve(undefined) };
+    const answer = { text: () => Promise.resolve(undefined), photo: () => Promise.resolve({}) };
     await commands[0]?.run(answer, { args: 'x' });
     expect(commands[0]?.allow).toBeUndefined();
     expect(commands[1]?.allow?.({ id: '1', owner: true })).toBe(true);

@@ -761,6 +761,109 @@ describe('TelegramBotConnector', () => {
     await expect(c.react('1', '41', '✅')).rejects.toBeInstanceOf(FloodWait);
   });
 
+  describe('a conversation in a private chat (D237)', () => {
+    /** A hold for node `node` on person 5 in their chat, noting what it takes. */
+    const holding = (taken: Inbound[], node = 'shop', chat = '5') => ({
+      node,
+      chat,
+      person: '5',
+      take: (m: Inbound) => (taken.push(m), true),
+    });
+
+    it('holds a person’s next message before every reader and the app, the commands included', async () => {
+      const { c, stub } = connector();
+      const heard: string[] = [];
+      const app: string[] = [];
+      const taken: Inbound[] = [];
+      c.onMessage((m) => void heard.push(m.text));
+      stub.bot.command('buy', () => void app.push('buy'));
+      // By its @username too, held by its id.
+      await stub.bot.handleUpdate(stub.command(5, 5, '/start', 'ada'));
+      const release = c.hold(holding(taken, 'shop', '@ada'));
+      await stub.bot.handleUpdate(stub.command(5, 5, '/buy rose'));
+      expect(taken.map((m) => m.text)).toEqual(['/buy rose']);
+      expect(heard).toEqual(['/start']);
+      expect(app).toEqual([]);
+      // Over at the message it took: the next goes to all.
+      await stub.bot.handleUpdate(stub.command(5, 5, '/buy tulip'));
+      expect(app).toEqual(['buy']);
+      expect(heard).toEqual(['/start', '/buy tulip']);
+      release();
+    });
+
+    it('holds only in a private chat, one node at a time, and lets a refusal of its node through', async () => {
+      const { c, stub } = connector();
+      const taken: Inbound[] = [];
+      expect(() => c.hold(holding(taken, 'shop', '-100123'))).toThrow(
+        '-100123 is not a private chat'
+      );
+      c.hold(holding(taken));
+      expect(() => c.hold(holding(taken, 'other'))).toThrow(
+        'shop holds the next message of 5 in 5'
+      );
+      // A group's message of that person is not theirs to hold.
+      await stub.bot.handleUpdate(stub.command(-100123, 5, '/buy@ExampleBot'));
+      expect(taken).toEqual([]);
+      // A hold its node gives up on lets the message go as any does.
+      const app: string[] = [];
+      stub.bot.command('buy', () => void app.push('buy'));
+      c.hold({ ...holding(taken), take: () => false });
+      await stub.bot.handleUpdate(stub.command(5, 5, '/buy'));
+      expect(app).toEqual(['buy']);
+    });
+
+    it('sends a reply’s buttons in any chat, each with its command; others only to the owner', async () => {
+      const { c, stub } = connector();
+      const buttons = [[{ label: 'Rose', action: '/buy rose' }]];
+      await c.deliver('5', 'Found', { buttons, tappable: true, replyTo: '42' });
+      expect(stub.calls.at(-1)?.payload).toEqual({
+        chat_id: 5,
+        text: 'Found',
+        reply_parameters: { message_id: 42, allow_sending_without_reply: true },
+        reply_markup: { inline_keyboard: [[{ text: 'Rose', callback_data: '/buy rose' }]] },
+      });
+      await c.deliver('5', '**Found**', { buttons, tappable: true, format: 'markdown' });
+      expect(stub.calls.at(-1)?.payload).toMatchObject({
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: [[{ text: 'Rose', callback_data: '/buy rose' }]] },
+      });
+      await c.deliver('5', 'Plain', { buttons });
+      expect(stub.calls.at(-1)?.payload).toEqual({ chat_id: 5, text: 'Plain' });
+      expect(c.replyButtons).toBe(true);
+    });
+
+    it('removes a message’s buttons, a message with none no failure, a flood wait the core’s', async () => {
+      const { c, stub } = connector();
+      await c.clearButtons('5', '41');
+      expect(stub.calls.at(-1)).toEqual({
+        method: 'editMessageReplyMarkup',
+        payload: { chat_id: 5, message_id: 41 },
+      });
+      await expect(c.clearButtons('5', 'x')).rejects.toThrow('x is not a message id');
+      const refuse = (error_code: number, description: string, retry_after?: number) =>
+        (stub.bot.api.editMessageReplyMarkup = (() =>
+          Promise.reject(
+            new GrammyError(
+              'x',
+              {
+                ok: false,
+                error_code,
+                description,
+                ...(retry_after === undefined ? {} : { parameters: { retry_after } }),
+              },
+              'editMessageReplyMarkup',
+              {}
+            )
+          )) as unknown as typeof stub.bot.api.editMessageReplyMarkup);
+      refuse(400, 'Bad Request: message is not modified');
+      await expect(c.clearButtons('5', '41')).resolves.toBeUndefined();
+      refuse(429, 'Too Many Requests', 90);
+      await expect(c.clearButtons('5', '41')).rejects.toBeInstanceOf(FloodWait);
+      refuse(400, 'Bad Request: message to edit not found');
+      await expect(c.clearButtons('5', '41')).rejects.toThrow('message to edit not found');
+    });
+  });
+
   it("turns Telegram's longer flood waits into the core's, and passes other errors on", async () => {
     const { c, stub } = connector();
     const fail = (e: Error) =>

@@ -531,28 +531,31 @@ answers it there alone, with the chat asked in (`Request.chat`) (`packages/core/
 The answer is the surface's (D29), within the edge: the handler says what to answer (`Answer`: a
 text, plain, Markdown (`'markdown'`) or Telegram HTML (`'html'`, §4.6, bot-os.md D164),
 `text(text, format?, options?)`, with buttons that each run a command again and an expiry in a
-group; a photo, as a `Media` (§4.18) or by the network's id of one sent before, with a caption under
-it if given, plain, Markdown or HTML as a text is, and the same options as a text (bot-os.md D236),
-`photo(photo, caption?, format?, options?)`, as `answer.photo(photo, caption, 'html')`, resolving
-with the network's id for the photo where it gives one: a caption over `CAPTION_MAX`, Telegram's
-1024 characters (an HTML caption's, those of the text it shows), and bytes no JPEG, PNG, GIF or WebP
-or not the type they say (`photoRefusal`, bot-os.md D153), are refused, thrown and logged `refused`,
-before anything is sent, bot-os.md D150), and the surface sends it in reply to the asker (`Asker`:
-the network's id and username, and whether it is the owner), in the chat asked; each answer is
-recorded as a send (`core.send`, its `origin` `command /<name>`, `sent` or `failed`), and a dry-run
-edge logs it (`dry-run`) and sends nothing. **Who asked** (bot-os.md D234): the `Request` carries
-the `Asker` its `allow` was given (`asker`: `{ id, username?, owner? }`), set by the surface for
-every command it serves, the plugins' and the core's own, typed or tapped (a button runs its command
-again, its handler told who tapped), on a live edge and a dry run alike (a dry run holds the answer,
-not the request); so a handler answers about whoever asked from its request alone, never from a note
-its `allow` left. It is absent only where the network names no person: a command posted in a
-Telegram channel (no `from`, only the channel as `sender_chat`), which `allow` sees with no asker
-and refuses whenever a check exists. **An answer later** (bot-os.md D208): the `Request` carries the
-network's id of the message that asked (`message`, a Telegram message's) and, for a command an edge
-serves asked in a chat, its reply address (`reply`, a `ReplyAddress`:
-`{ connector, command, chat, message? }`), plain data the plugin may keep; `ctx.answer(reply)`
-answers by it in a later turn or after a restart, through the commands edge it came in on, with no
-chat-out edge: the connector's surface makes the answer for that chat
+group, resolving with the network's id of the message sent, or redrawn, where it gives one
+(bot-os.md D237); a photo, as a `Media` (§4.18) or by the network's id of one sent before, with a
+caption under it if given, plain, Markdown or HTML as a text is, and the same options as a text
+(bot-os.md D236), `photo(photo, caption?, format?, options?)`, as
+`answer.photo(photo, caption, 'html')`, resolving with the network's ids of the message and of the
+photo where it gives them (`SentPhoto`, `{ message?, photo? }`, bot-os.md D237; before 0.1.114, the
+photo's id alone, a string: a caller that kept it as the picture's id reads `.photo`): a caption
+over `CAPTION_MAX`, Telegram's 1024 characters (an HTML caption's, those of the text it shows), and
+bytes no JPEG, PNG, GIF or WebP or not the type they say (`photoRefusal`, bot-os.md D153), are
+refused, thrown and logged `refused`, before anything is sent, bot-os.md D150), and the surface
+sends it in reply to the asker (`Asker`: the network's id and username, and whether it is the
+owner), in the chat asked; each answer is recorded as a send (`core.send`, its `origin`
+`command /<name>`, `sent` or `failed`), and a dry-run edge logs it (`dry-run`) and sends nothing.
+**Who asked** (bot-os.md D234): the `Request` carries the `Asker` its `allow` was given (`asker`:
+`{ id, username?, owner? }`), set by the surface for every command it serves, the plugins' and the
+core's own, typed or tapped (a button runs its command again, its handler told who tapped), on a
+live edge and a dry run alike (a dry run holds the answer, not the request); so a handler answers
+about whoever asked from its request alone, never from a note its `allow` left. It is absent only
+where the network names no person: a command posted in a Telegram channel (no `from`, only the
+channel as `sender_chat`), which `allow` sees with no asker and refuses whenever a check exists.
+**An answer later** (bot-os.md D208): the `Request` carries the network's id of the message that
+asked (`message`, a Telegram message's) and, for a command an edge serves asked in a chat, its reply
+address (`reply`, a `ReplyAddress`: `{ connector, command, chat, message? }`), plain data the plugin
+may keep; `ctx.answer(reply)` answers by it in a later turn or after a restart, through the commands
+edge it came in on, with no chat-out edge: the connector's surface makes the answer for that chat
 (`ChatSurface.answer(command, { chat, message })`, in reply to the message), held as any answer is,
 and each send rejects with why unless the plugin runs, an edge from that connector still serves the
 command and the surface answers it in that chat now (the chat within the edge's scope, a private
@@ -664,10 +667,10 @@ chat (`minIntervalS`, `{ "/inventory": 300 }`, by first word; a command not name
 (bot-os.md D150; an edge that names no command lets photos through as any text). **A reaction**
 (bot-os.md D231) runs no command: any edge to its chat lets it through, whatever its `commands`; and
 a reaction to a message the node read, through its chat-in handle, needs no chat-out edge at all
-(bot-os.md D232, §4.6); nor does a text reply to one, where its chat-in edge allows replies
-(bot-os.md D233). A chat-out output may **declare the commands it sends** (`commands`, by first
-word) and their spacing (`minIntervalS`), as a script node's do (bot-os.md D74): the check refuses
-an edge from it that allows another command, or any text
+(bot-os.md D232, §4.6); nor does a reply to one, with buttons too, where its chat-in edge allows
+replies (bot-os.md D233, D237). A chat-out output may **declare the commands it sends** (`commands`,
+by first word) and their spacing (`minIntervalS`), as a script node's do (bot-os.md D74): the check
+refuses an edge from it that allows another command, or any text
 (`node look: output port chat sends only /look: its edge allows /buy too`); a new edge drawn from it
 starts with them; and its queued sends are spaced by its declared intervals, its edge's own winning
 for a command it names. A connector has both, as one node (one account, one session); the editor
@@ -1780,6 +1783,7 @@ interface Inbound {
   forward?: InboundForward; // a forward's origin (bot-os.md D230); absent when typed here or unknown
   edited?: number; // an edit of message `id` (bot-os.md D144): when, ms; `text` its text now
   buttons?: readonly (readonly string[])[]; // its inline buttons' labels, by row; [] none; absent unknown (D145)
+  held?: boolean; // taken by its node's hold on the sender, seen by no other (bot-os.md D237)
 }
 
 interface InboundDocument {
@@ -1858,11 +1862,24 @@ interface ConnectorHandle {
   onRename?(handler: (r: Rename) => void): () => void; // a known person seen under a new username (D167)
 }
 
-// ctx.connector(port): a reaction or a text reply to a message the node read there, on this account
-// (bot-os.md D232, D233, §4.6)
+// ctx.connector(port): a reaction or a reply to a message the node read there, on this account
+// (bot-os.md D232, D233, §4.6); a hold on a person's next message, and a message's buttons removed
+// (bot-os.md D237)
 interface ChatInHandle extends ConnectorHandle {
   react(message: { chat: string; id?: string }, emoji: string | null): QueuedSend;
-  reply(message: { chat: string; id?: string }, text: string): QueuedSend; // where its edge allows replies
+  // where its edge allows replies; its result's `id`, the message's (D237)
+  reply(message: { chat: string; id?: string }, text: string, options?: ReplyOptions): QueuedSend;
+  hold(options: { chat: string; person: string; forMs: number }): MessageHold; // thrown if refused
+  clearButtons(target: { chat: string; message: string }): QueuedSend; // a message it sent
+}
+
+interface ReplyOptions {
+  format?: TextFormat; // 'markdown' | 'html' (D164)
+  buttons?: Buttons; // each a command a tap runs where a commands edge serves it (D237)
+}
+
+interface MessageHold {
+  release(): void;
 }
 
 interface Person {
@@ -1998,7 +2015,16 @@ refuses them with why (§4.6). One whose network has reactions (both Telegram co
 D231) implements `react(chat, message, emoji)`: one emoji on message `message` (its network id), or
 `null` to clear the account's reaction there, resolving once the network has it and rejecting with
 its words if it refuses (a `FloodWait` when it asks to wait); one without it (`irc`) cannot react,
-and the outbox refuses a reaction with why.
+and the outbox refuses a reaction with why. For a conversation in a private chat (bot-os.md D237):
+`replyButtons`, set by a connector that sends a reply's buttons in any chat
+(`ConnectorSendOptions.tappable`, `telegram-bot`); `clearButtons(chat, message)`, which removes a
+message's buttons (`telegram-bot`); and `hold(h)`, which keeps a `HoldRequest` (`node`, `chat`,
+`person`, `take(m)`, `replaced?()`) in its `Holds` and returns the way to release it, refusing a
+chat it does not judge private (both Telegram connectors, a person's chat by its positive id;
+`ConnectorBase.holdIn`): `ConnectorBase.received` lets a hold take a live message of a private chat
+from its person first, delivered to no listener else, and says so, so that `telegram-bot` runs no
+command on it (its middleware stops before the switchboard and the commands, after the gate). Only
+the core calls them, through the chat-in handle's checks.
 
 **A message's photo** (bot-os.md D151): a connector may fetch the photo of a message on demand,
 `photo(chat, message)` (both Telegram connectors), and its plugin then offers it as the action
@@ -2191,14 +2217,15 @@ whose account must be its node's (`ctx.account`; a test's fake connector, given 
 own, sits on a node that names it, as the dev kit's default graph does); `ConnectorBase` keeps the
 listeners and the status for the implementations. `ctx.connector(port)` gives a handle only on a
 connector a chat-in input of the plugin is bound to (a `ChatInHandle`: it reacts to a message the
-node read, D232, replies to one with text where its edge allows replies, D233, and sends nothing
-else), and the handle hears only the chats that edge `reads` (compared without case; any, for `"*"`)
-and the `senders` it names (anyone without; each an id or a username, `sentBy`; `me`, the account's
-own, `own` or its own id or name), as `hears(filter, message, { name, id })` matches them. A
-connector's node has a chat-in output, `chat`, which the readers' edges leave, and a chat-out input,
-`chat`, which the senders' edges reach (§2.1, bot-os.md D60); a service connector (`chat: false`,
-D148) has neither. The wiring reaches the full connector with `core.connector(id)`. The shell's
-connectors are in §5.
+node read, D232, replies to one where its edge allows replies, D233, with buttons, D237, holds a
+person's next message in a private chat and removes the buttons of a message the core sent for the
+node, D237, and sends nothing else), and the handle hears only the chats that edge `reads` (compared
+without case; any, for `"*"`) and the `senders` it names (anyone without; each an id or a username,
+`sentBy`; `me`, the account's own, `own` or its own id or name), as
+`hears(filter, message, { name, id })` matches them. A connector's node has a chat-in output,
+`chat`, which the readers' edges leave, and a chat-out input, `chat`, which the senders' edges reach
+(§2.1, bot-os.md D60); a service connector (`chat: false`, D148) has neither. The wiring reaches the
+full connector with `core.connector(id)`. The shell's connectors are in §5.
 
 **A model connector** (bot-os.md D117): a connector whose manifest says `model: true` spends money
 on each call, so the editor marks its node with a coin (bot-os.md D180), and it accounts for its
@@ -2361,8 +2388,67 @@ ctx.connector('chat').onMessage((m) => {
 });
 ```
 
-Only a reaction and a text reply: a photo, buttons or an unprompted text still need a chat-out edge
-naming its chat (a command's answer, the commands edge that served it, D208).
+**Conversations in a private chat** (bot-os.md D237): a module that walks a person through steps in
+its bot's private chat (pick an item, then a recipient, then confirm) answers with buttons, and for
+a step the person types (a search by part of a name), three more ways through the same handle:
+
+- **A reply with buttons:** `reply(m, text, { format?, buttons? })` (`ReplyOptions`) carries answer
+  buttons, each a command a tap runs, as an answer's (`/buy pick 3`): the tap runs it and redraws
+  the reply, wherever a commands edge from the connector serves that command in that chat (D109,
+  `tapOf`). On `telegram-bot` they go as its inline keyboard, each carrying its command, in any chat
+  (through its switchboard in the owner's chat); a connector that cannot carry them (`replyButtons`,
+  `telegram-user`'s messages carry none) refuses the reply
+  (`<account> cannot put buttons on a reply`). A chat-out send's buttons are unchanged: dropped
+  outside the owner's chat (D94). Its result carries the message's `id` (`QueuedResult.id`), as a
+  queued send's does.
+- **A hold on a person's next message:** `hold({ chat, person, forMs })` gives that person's next
+  message in that private chat to this node alone, delivered to the handlers it set through this
+  handle (`onMessage`) with `held: true`, before every other reader and every command: no other
+  chat-in reader and no command handler sees it, a command included (`/buy rose` arrives as text),
+  the owner's controls in the owner's chat too. A tap on a button is not held, so a conversation's
+  own ◀️ / ❌ keep working while it waits for text. It ends at that message, at `release()`, after
+  `forMs` (at most an hour, `HOLD_MAX_MS`), when the node stops (stopped, failed, disabled), or at a
+  restart (kept in memory: a module whose conversation outlives a restart takes it again when it
+  starts). It is per account: a graph serving several bots keeps every other bot untouched. Taken
+  again by the same node, it replaces its own (its time counted again); refused, thrown with why,
+  while another node's stands there (`shop holds the next message of <id> in <chat>`), for a chat
+  that is not private (`<chat> is not a private chat`) or the edge does not read, a person its
+  `senders` keep out, a person named otherwise than by id, a `forMs` out of range, and on a
+  connector that holds nothing (`irc`). The held message counts as read: a reply or a reaction to it
+  reaches its chat (D232, D233). Logged on the node's log: `hold taken`, `delivered`, `released`,
+  `expired`.
+- **A message's buttons removed:** `clearButtons({ chat, message })` removes the buttons of a
+  message the core sent for this node on this account in the last day (`READ_REACH_MS`, the latest
+  `READ_REACH_MAX`, in memory): its answers (`Answer.text` resolves with the message's id,
+  `Answer.photo` with `{ message, photo }`), its replies and its outbox's sends (`QueuedResult.id`,
+  `DeliverResult.id`). Any other is refused, whatever chat-out edges name the chat
+  (`shop did not send message <id> to <chat> in the last 24 h`). It is queued through the account's
+  outbox as a reaction is (`{ clear: 'buttons', message }`, `ButtonsClear`, its label
+  `[buttons cleared on <id>]`): the node's state, a flood wait, the rate, the connection, the log; a
+  dry run when every chat-out edge of the node to that account is one. `telegram-bot` removes them
+  with `editMessageReplyMarkup`, a message with none already no failure; a connector without
+  `clearButtons` refuses (`<account> cannot clear a message's buttons: its messages carry none`).
+
+```ts
+// A search typed in the person's private chat: held, answered with the matches as buttons.
+const chat = ctx.connector('chat');
+search: { run: async (answer, { chat: where, asker }) => {
+  if (where === undefined || asker === undefined) return;
+  chat.hold({ chat: where, person: asker.id, forMs: 10 * 60_000 });
+  previous = await answer.text('Type part of its name.', undefined, { buttons: [[CANCEL]] });
+} },
+// …in start():
+chat.onMessage(async (m) => {
+  if (m.held !== true) return;
+  const sent = await chat.reply(m, 'Found:', { buttons: matches(m.text).map(toButtonRow) });
+  // The step before is over: its buttons no longer work.
+  if (previous !== undefined) void chat.clearButtons({ chat: m.chat, message: previous });
+  previous = sent.id;
+});
+```
+
+Nothing else is widened: a photo or an unprompted text still needs a chat-out edge naming its chat
+(a command's answer, the commands edge that served it, D208).
 
 As built (`packages/core/src/outbox.ts`): the checks run in a fixed order, each refusal with its
 reason: the caller's own refusal (`refuse`, for a game's grammar), the reach
@@ -2713,8 +2799,12 @@ public API (`packages/core/src/devkit.ts`):
   bound to `fakeConnectorPlugin('telegram-user', fake)` with members `actions.photo` asks it as it
   would live. It reacts (`react`, bot-os.md D231; none with `noReactions`, as `irc`), each reaction
   kept in `sent` with its emoji as `text` (`''` to clear) and the message as `reactedTo`, and
-  refused by `onSend` as a send is. The plugins read it through their handles and send through their
-  outboxes, as they do live.
+  refused by `onSend` as a send is. For a conversation (bot-os.md D237), it carries a reply's
+  buttons (`replyButtons`, kept with `tappable: true`), removes a message's buttons (`clearButtons`,
+  kept with `text` `''` and the message as `clearedOn`), and holds a person's next message (`hold`)
+  in any chat that does not start with `#` or `-`, a private one as a test names it (a message held
+  only when `hear` says `private: true`). The plugins read it through their handles and send through
+  their outboxes, as they do live.
 - **`fakeMedia(mime?, { size?, width?, height? })`** and **`assertMedia(value, limits?)`** (§4.18,
   bot-os.md D153): a `Media` made up for a test (a PNG by default), its first bytes those of its
   type where `sniffMime` reads it, padded to `size` (64 bytes by default): bytes that pass
