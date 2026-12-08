@@ -102,6 +102,8 @@ export class TelegramSurface implements ChatSurface {
     const { bot, owner, log } = this.o;
     const surface = surfaceOf(commands, { author: owner });
     this.unmarked = surface.unmarked;
+    // The commands a menu leaves out rather than be refused whole (D244), each named with why.
+    for (const line of surface.leftOut) log(line);
     const switchboard = createSwitchboard({
       api: bot.api,
       authorId: owner,

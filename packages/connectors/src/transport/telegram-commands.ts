@@ -20,6 +20,13 @@
  * listed in private chats alone (`menuIn: 'private'`, D242) is in no group's menu, and answered
  * there all the same.
  *
+ * Telegram refuses a whole menu over one entry that breaks its limits (bot-os.md D244: a name of
+ * 1 to 32 lower-case Latin letters, digits and `_`, a description of 1 to 256 characters, 100
+ * commands a menu), and the core refuses a manifest whose listed command breaks them; so an entry
+ * that still does (in the owner's menu, a command's `help`; in the players', its `menu`) is left
+ * out of that menu, and so are those past the 100th, each logged with its node and why
+ * (`Surface.leftOut`), and the rest is set.
+ *
  * An alias that is not all Latin letters, digits and `_` (`/benvenutə`, D162) Telegram does not mark
  * as a command: the message comes as plain text, which grammY's command filter passes by. A handler
  * after the others reads it: a text that starts with `/alias` or `/alias@ThisBot`, then a space or
@@ -68,6 +75,8 @@ import {
   type ChatCommand,
   type CommandPhoto,
   inScope,
+  MENU_MAX,
+  menuEntryRefusal,
   photoFilename,
   type Request,
   type SentPhoto,
@@ -130,6 +139,11 @@ export interface Surface {
   authorMenu: readonly Command[];
   /** The menus of the other chats an edge names, by the chat as it names it. */
   chatMenus: ReadonlyMap<string, readonly Command[]>;
+  /**
+   * The log's lines for the commands left out of a menu (D244): each whose entry breaks a menu
+   * entry's limits, by menu, with its node and why, and those past the most a menu lists.
+   */
+  leftOut: readonly string[];
 }
 
 /** What a typed command is answered from: its message's chat, sender, id, and the bot's API. */
@@ -196,24 +210,46 @@ export function surfaceOf(
   }
   const at = (chat: ChatRef) => (c: ChatCommand) => served[c.name]?.(chat) === true;
   const players = (c: ChatCommand): boolean => c.menu !== undefined && !c.owner && !c.hidden;
-  const menu = (list: readonly ChatCommand[]): Command[] =>
-    list.map((c) => ({ command: c.name, description: c.menu ?? c.help }));
+  const leftOut: string[] = [];
+  // A menu's entries (D244): one that breaks a menu entry's limits, which would cost the whole
+  // menu, left out with why, and those past the most a menu lists; the owner's in the owner's words.
+  const menu = (scope: string, list: readonly ChatCommand[], owner = false): Command[] => {
+    const out: Command[] = [];
+    for (const c of list) {
+      const description = owner ? c.help : (c.menu ?? c.help);
+      const why = menuEntryRefusal(c.name, description);
+      if (why === undefined) out.push({ command: c.name, description });
+      else
+        leftOut.push(
+          `telegram: command menu of ${scope}: /${c.name} of ${c.plugin} left out, ${why} (D244)`
+        );
+    }
+    if (out.length > MENU_MAX)
+      leftOut.push(
+        `telegram: command menu of ${scope}: ${out
+          .slice(MENU_MAX)
+          .map((c) => `/${c.command}`)
+          .join(', ')} left out, past the ${MENU_MAX} commands a menu lists (D244)`
+      );
+    return out.slice(0, MENU_MAX);
+  };
   const author = chats.author === undefined ? undefined : { id: chats.author, type: 'private' };
   const known = new Set([String(chats.author)]);
   // A command listed in private chats alone (`menuIn`, D242) is in no group's menu: an edge names
   // a person's chat by its positive id, a group by its negative id or its `@username`.
   const listedIn = (c: ChatCommand, chat: string): boolean =>
     c.menuIn !== 'private' || /^\d+$/u.test(chat);
-  const chatMenus = new Map<string, Command[]>();
+  const listed = new Map<string, ChatCommand[]>();
   for (const c of commands)
     for (const chat of c.where?.chats ?? [])
       if (
         !known.has(chat) &&
         players(c) &&
         listedIn(c, chat) &&
-        !chatMenus.get(chat)?.some((x) => x.command === c.name)
+        listed.get(chat)?.some((x) => x.name === c.name) !== true
       )
-        chatMenus.set(chat, [...(chatMenus.get(chat) ?? []), ...menu([c])]);
+        listed.set(chat, [...(listed.get(chat) ?? []), c]);
+  const chatMenus = new Map([...listed].map(([chat, list]) => [chat, menu(chat, list)]));
   return {
     handlers,
     served,
@@ -225,14 +261,20 @@ export function surfaceOf(
         .map((a) => a.toLowerCase())
     ),
     owner: new Set(commands.filter((c) => c.owner).map((c) => c.name)),
-    privateMenu: menu(commands.filter((c) => players(c) && c.where?.privateChats === true)),
+    privateMenu: menu(
+      'private chats',
+      commands.filter((c) => players(c) && c.where?.privateChats === true)
+    ),
     authorMenu:
       author === undefined
         ? []
-        : commands.flatMap((c) =>
-            c.hidden || !at(author)(c) ? [] : [{ command: c.name, description: c.help }]
+        : menu(
+            AUTHOR_TOPIC,
+            commands.filter((c) => !c.hidden && at(author)(c)),
+            true
           ),
     chatMenus,
+    leftOut,
   };
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { MENU_DESCRIPTION_MAX, MENU_NAME_MAX } from './commands.ts';
 import { ManifestError, parseManifest } from './manifest.ts';
 
 const base = { id: 'test-plugin', kinds: ['state'], description: 'a test' };
@@ -197,6 +198,31 @@ describe('parseManifest', () => {
     expect(() => command({ menu: 'inizia', menuIn: 'groups' })).toThrow(
       'interface.commands.start.menuIn'
     );
+  });
+
+  it('refuses a command listed in a menu that breaks a menu entry’s limits (D244)', () => {
+    const declare = (name: string, c: object) => () =>
+      parseManifest({ ...base, interface: { commands: { [name]: { help: 'quest', ...c } } } });
+    const long = 'x'.repeat(MENU_DESCRIPTION_MAX + 1);
+    expect(declare('quest', { help: 'x'.repeat(MENU_DESCRIPTION_MAX) })).not.toThrow();
+    expect(declare('quest', { help: long })).toThrow(
+      `plugin test-plugin: bad manifest: interface.commands.quest.help: its help is its entry in the owner's menu, and its description is ${MENU_DESCRIPTION_MAX + 1} characters, over the ${MENU_DESCRIPTION_MAX} a menu entry's may have; shorten it, or make the command hidden (D244)`
+    );
+    expect(declare('quest', { help: '' })).toThrow(
+      "interface.commands.quest.help: its help is its entry in the owner's menu, and its description is empty"
+    );
+    expect(declare('quest', { menu: long })).toThrow(
+      `interface.commands.quest.menu: its menu is its entry in the players' menus, and its description is ${MENU_DESCRIPTION_MAX + 1} characters, over the ${MENU_DESCRIPTION_MAX} a menu entry's may have; shorten it (D244)`
+    );
+    expect(declare('questLog', {})).toThrow(
+      "interface.commands.questLog: its name questLog is not all lower-case Latin letters, digits and _, as a menu's command is: a command listed in a menu is named so; rename it, or make the command hidden (D244)"
+    );
+    expect(declare('q'.repeat(MENU_NAME_MAX + 1), {})).toThrow(
+      `its name is ${MENU_NAME_MAX + 1} characters, over the ${MENU_NAME_MAX} a menu's command may have`
+    );
+    expect(declare('q'.repeat(MENU_NAME_MAX), {})).not.toThrow();
+    // A hidden one is in no menu: a button's action, typed by hand.
+    expect(declare('questLog', { hidden: true, help: long, menu: long })).not.toThrow();
   });
 
   it('takes the attention kind of a person whose output confirms it (D179)', () => {

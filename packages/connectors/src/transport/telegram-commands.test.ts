@@ -1,4 +1,10 @@
-import { AnswerRefused, type Asker, type ChatCommand, type Request } from '@megabottron1999/core';
+import {
+  AnswerRefused,
+  type Asker,
+  type ChatCommand,
+  MENU_MAX,
+  type Request,
+} from '@megabottron1999/core';
 import { Switchboard } from 'grammy-switchboard';
 import { describe, expect, it } from 'vitest';
 import { callbackData, stubBot } from '#test/telegram.ts';
@@ -1310,6 +1316,40 @@ describe('the commands served by edges (D109)', () => {
     expect(s.served['start']?.({ id: -100555, type: 'supergroup', username: 'other_lobby' })).toBe(
       true
     );
+  });
+
+  it('leaves out of a menu an entry that would cost it whole, and says which and why (D244)', () => {
+    const everywhere = { chats: [String(GROUP)], privateChats: true };
+    const s = surfaceOf(
+      [
+        { ...command('quest', everywhere), plugin: 'quest-board', help: 'h'.repeat(257) },
+        { ...command('map', everywhere), menu: 'm'.repeat(300) },
+        { ...command('logBook', everywhere), plugin: 'log' },
+        ...Array.from({ length: MENU_MAX }, (_, i) => command(`c${i}`, everywhere)),
+      ],
+      { author: AUTHOR }
+    );
+    // The rest is set: the owner's menu in the owner's words, the players' in theirs.
+    expect(s.authorMenu.map((c) => c.command).slice(0, 2)).toEqual(['map', 'c0']);
+    expect(s.authorMenu).toHaveLength(MENU_MAX);
+    expect(s.privateMenu.map((c) => c.command).slice(0, 2)).toEqual(['quest', 'c0']);
+    expect(s.privateMenu).toHaveLength(MENU_MAX);
+    expect(s.chatMenus.get(String(GROUP))).toEqual(s.privateMenu);
+    // Answered all the same.
+    expect(s.served['quest']?.({ id: GROUP, type: 'supergroup' })).toBe(true);
+    const notOwner = (scope: string) => [
+      `telegram: command menu of ${scope}: /map of p left out, its description is 300 characters, over the 256 a menu entry's may have (D244)`,
+      `telegram: command menu of ${scope}: /logBook of log left out, its name logBook is not all lower-case Latin letters, digits and _, as a menu's command is (D244)`,
+    ];
+    expect(s.leftOut).toEqual([
+      ...notOwner(String(GROUP)),
+      `telegram: command menu of ${String(GROUP)}: /c99 left out, past the 100 commands a menu lists (D244)`,
+      ...notOwner('private chats'),
+      `telegram: command menu of private chats: /c99 left out, past the 100 commands a menu lists (D244)`,
+      "telegram: command menu of author: /quest of quest-board left out, its description is 257 characters, over the 256 a menu entry's may have (D244)",
+      `telegram: command menu of author: /logBook of log left out, its name logBook is not all lower-case Latin letters, digits and _, as a menu's command is (D244)`,
+      'telegram: command menu of author: /c99 left out, past the 100 commands a menu lists (D244)',
+    ]);
   });
 
   it('answers in a chat served, with its id, and ignores the others', async () => {

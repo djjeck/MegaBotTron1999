@@ -111,6 +111,41 @@ export function captionRefusal(
 }
 
 /**
+ * A menu entry's limits (bot-os.md D244), Telegram's, as `CAPTION_MAX` is: a command listed in a
+ * menu is named by at most `MENU_NAME_MAX` lower-case Latin letters, digits and `_`, and described
+ * in 1 to `MENU_DESCRIPTION_MAX` characters, counted in UTF-16 code units (never fewer than
+ * Telegram counts); a menu lists at most `MENU_MAX` commands. Telegram refuses a whole menu over one
+ * entry that breaks them.
+ */
+export const MENU_NAME_MAX = 32;
+export const MENU_DESCRIPTION_MAX = 256;
+export const MENU_MAX = 100;
+
+/** Why a command named `name` cannot be listed in a menu (D244); undefined when it can. */
+export function menuNameRefusal(name: string): string | undefined {
+  if (!/^[a-z0-9_]+$/u.test(name))
+    return `its name ${name} is not all lower-case Latin letters, digits and _, as a menu's command is`;
+  return name.length > MENU_NAME_MAX
+    ? `its name is ${name.length} characters, over the ${MENU_NAME_MAX} a menu's command may have`
+    : undefined;
+}
+
+/** Why `description` cannot describe a command in a menu (D244); undefined when it can. */
+export function menuDescriptionRefusal(description: string): string | undefined {
+  if (description.length === 0) return 'its description is empty';
+  return description.length > MENU_DESCRIPTION_MAX
+    ? `its description is ${description.length} characters, over the ${MENU_DESCRIPTION_MAX} a menu entry's may have`
+    : undefined;
+}
+
+/**
+ * Why a command named `name`, described by `description`, cannot be a menu entry (D244): its name,
+ * then its description; undefined when it can.
+ */
+export const menuEntryRefusal = (name: string, description: string): string | undefined =>
+  menuNameRefusal(name) ?? menuDescriptionRefusal(description);
+
+/**
  * Why a photo cannot go (D150, D153): its caption longer than `CAPTION_MAX`, or its bytes no image
  * of `PHOTO_MIMES`, or not of the type they say (`mediaRefusal`); undefined when it can.
  */

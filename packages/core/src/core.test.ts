@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { type BusEvent } from './bus.ts';
 import { VirtualClock } from './clock.ts';
+import { menuEntryRefusal } from './commands.ts';
 import { Core, type CoreRecord, StartError } from './core.ts';
 import { FakeConnector } from './devkit.ts';
 import { type ActionCall, definePlugin, type Instance, type Plugin } from './plugin.ts';
@@ -481,13 +482,13 @@ describe('Core', () => {
           description: 'answers',
           interface: {
             commands: {
-              [`${id}Map`]: {
+              [`${id}_map`]: {
                 help: 'the map',
                 menu: 'la mappa',
                 menuIn: 'private',
                 aliases: [`${id}_mappa`],
               },
-              [`${id}Stats`]: { help: 'the stats', args: '[hours]' },
+              [`${id}_stats`]: { help: 'the stats', args: '[hours]' },
             },
           },
         },
@@ -502,8 +503,8 @@ describe('Core', () => {
     const { core: c } = core();
     c.register(
       commander('a', {
-        aMap: handler('map'),
-        aStats: { ...handler('stats'), allow: (asker) => asker.owner === true },
+        a_map: handler('map'),
+        a_stats: { ...handler('stats'), allow: (asker) => asker.owner === true },
       }),
       commander('b', {})
     );
@@ -511,21 +512,21 @@ describe('Core', () => {
     expect(c.state('b')).toEqual({
       id: 'b',
       state: 'failed',
-      reason: 'it declares the command bMap, and offers no handler for it',
+      reason: 'it declares the command b_map, and offers no handler for it',
     });
     const commands = c.commands().filter((x) => x.plugin !== 'core');
     const plain = { owner: false, hidden: false };
     expect(commands.map(({ run: _r, allow: _a, ...rest }) => rest)).toEqual([
       {
         plugin: 'a',
-        name: 'aMap',
+        name: 'a_map',
         help: 'the map',
         aliases: ['a_mappa'],
         menu: 'la mappa',
         menuIn: 'private',
         ...plain,
       },
-      { plugin: 'a', name: 'aStats', help: 'the stats', args: '[hours]', aliases: [], ...plain },
+      { plugin: 'a', name: 'a_stats', help: 'the stats', args: '[hours]', aliases: [], ...plain },
     ]);
     const answer = { text: () => Promise.resolve(undefined), photo: () => Promise.resolve({}) };
     await commands[0]?.run(answer, { args: 'x' });
@@ -538,6 +539,8 @@ describe('Core', () => {
     expect(answered).toEqual(['map x']);
     // The core's own stay, the owner's.
     expect(c.commands().map((x) => x.plugin)).toEqual(Array(6).fill('core'));
+    // Each fits a menu entry's limits, listed in the owner's menu by its help (D244).
+    expect(c.commands().flatMap((x) => menuEntryRefusal(x.name, x.help) ?? [])).toEqual([]);
   });
 
   it('fails the load for a command name taken twice', async () => {

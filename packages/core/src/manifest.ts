@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { answerSchema } from './answers.ts';
+import { menuDescriptionRefusal, menuNameRefusal } from './commands.ts';
 import { configJson, configSchemaAt, LIVE_PATH } from './live-config.ts';
 import { LEVELS } from './notices.ts';
 import {
@@ -386,6 +387,10 @@ export const manifestSchema = z
           name,
           z
             .strictObject({
+              /**
+               * What it does, in the owner's words: its entry in the owner's menu too, so 1 to
+               * `MENU_DESCRIPTION_MAX` characters unless it is hidden (D244).
+               */
               help: z.string(),
               args: z.string().optional(),
               /**
@@ -393,7 +398,10 @@ export const manifestSchema = z
                * plain text when it is not all Latin letters, digits and `_` (D162).
                */
               aliases: z.array(aliasName).default([]),
-              /** Its description in the players' menus, in their language; unlisted without. */
+              /**
+               * Its description in the players' menus, in their language, of at most
+               * `MENU_DESCRIPTION_MAX` characters (D244); unlisted without.
+               */
               menu: z.string().min(1).optional(),
               /**
                * Where its `menu` entry is listed (D242): `'private'`, in the menus of private chats
@@ -457,6 +465,34 @@ export const manifestSchema = z
   .superRefine((m, ctx) => {
     const reads = m.interface.state ?? {};
     const actions = m.interface.actions ?? {};
+    // A command listed in a menu fits a menu entry's limits (D244): its name, its help (its entry
+    // in the owner's menu) and its menu (in the players'); a hidden one is in no menu.
+    for (const [name, c] of Object.entries(m.interface.commands ?? {})) {
+      if (c.hidden) continue;
+      const at = ['interface', 'commands', name];
+      const hide = 'or make the command hidden (D244)';
+      const named = menuNameRefusal(name);
+      if (named !== undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: at,
+          message: `${named}: a command listed in a menu is named so; rename it, ${hide}`,
+        });
+      const help = menuDescriptionRefusal(c.help);
+      if (help !== undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: [...at, 'help'],
+          message: `its help is its entry in the owner's menu, and ${help}; shorten it, ${hide}`,
+        });
+      const menu = c.menu === undefined ? undefined : menuDescriptionRefusal(c.menu);
+      if (menu !== undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: [...at, 'menu'],
+          message: `its menu is its entry in the players' menus, and ${menu}; shorten it (D244)`,
+        });
+    }
     // A member removed is not offered as well (D210).
     for (const member of Object.keys(m.interface.removed ?? {})) {
       const [part, n] = member.split('.') as ['state' | 'actions', string];
