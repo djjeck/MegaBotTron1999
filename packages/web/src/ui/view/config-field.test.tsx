@@ -25,18 +25,20 @@ const drops = parseManifest({
   description: 'drops things by category',
   config: z.object({
     pause: z.boolean().default(false),
-    note: z.string().optional(),
+    // A text of several lines, as a module marks one (D245).
+    note: z.string().meta({ long: true }).optional(),
     ads: z
       .record(
         z.string(),
         z.object({
           state: z.enum(['off', 'auto']).default('auto'),
           weight: z.number().default(1),
+          caption: z.string().optional(),
         })
       )
       .default({}),
   }),
-  configLive: ['pause', 'note', 'ads.*.state', 'ads.*.weight'],
+  configLive: ['pause', 'note', 'ads.*.state', 'ads.*.weight', 'ads.*.caption'],
   interface: {
     state: {
       categories: { help: 'its categories', output: z.array(z.object({ id: z.string() })) },
@@ -61,6 +63,7 @@ const view = parseManifest({
           'id',
           { config: 'ads.{$row.id}.weight', label: 'Weight' },
           { config: 'ads.{$row.id}.state' },
+          { config: 'ads.{$row.id}.caption', label: 'Caption' },
         ],
       },
       { show: 'form', from: 'drops', label: 'Pausing', config: ['pause', 'note'] },
@@ -91,7 +94,7 @@ const VIEW = JSON.parse(
 ) as GraphViewData;
 
 function serve(write: (body: unknown) => [number, unknown] = () => [200, { saved: true }]) {
-  let config: Record<string, unknown> = { ads: { hats: { weight: 2 } } };
+  let config: Record<string, unknown> = { ads: { hats: { weight: 2, caption: 'Hats\nfor all' } } };
   return fakeApi({
     'GET /graph/view': [200, VIEW],
     'GET /plugins/drops/state/categories': [200, [{ id: 'hats' }, { id: 'boots' }]],
@@ -195,6 +198,36 @@ describe('a view’s config fields (D205)', () => {
     expect((within(form).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(save);
     expect(await within(form).findByText('config note of drops is not live')).toBeDefined();
+  });
+
+  it('shows a text of several lines whole, and writes its breaks as typed (D245)', async () => {
+    const api = serve();
+    render(<ViewPage loggedOut={() => {}} section="drops" />);
+    const table = await screen.findByRole('table', { name: 'Categories' });
+    const hats = (await within(table).findByLabelText('ads.hats.caption')) as HTMLTextAreaElement;
+    await waitFor(() => expect(hats.value).toBe('Hats\nfor all'));
+    expect(hats.tagName).toBe('TEXTAREA');
+    // Enter is a break, and leaves nothing written; Ctrl+Enter writes.
+    fireEvent.change(hats, { target: { value: 'Hats\nfor all\n<b>new</b>' } });
+    fireEvent.keyDown(hats, { key: 'Enter' });
+    expect(posts(api.calls)).toEqual([]);
+    fireEvent.keyDown(hats, { key: 'Enter', ctrlKey: true });
+    await waitFor(() =>
+      expect(posts(api.calls)).toEqual([
+        'POST /plugins/drops/config {"view":"home","set":[{"path":["ads","hats","caption"],"value":"Hats\\nfor all\\n<b>new</b>"}]}',
+      ])
+    );
+    // A text its schema calls long (`.meta({ long: true })`): a box of several lines in a form.
+    const form = screen.getByRole('form', { name: 'Pausing' });
+    const note = within(form).getByLabelText('note') as HTMLTextAreaElement;
+    expect(note.tagName).toBe('TEXTAREA');
+    expect(note.className).toBe('long');
+    fireEvent.change(note, { target: { value: 'line one\n\nline two' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posts(api.calls)).toHaveLength(2));
+    expect(posts(api.calls)[1]).toBe(
+      'POST /plugins/drops/config {"view":"home","set":[{"path":["note"],"value":"line one\\n\\nline two"}]}'
+    );
   });
 
   it('reads the node’s config again as it hears the node change', async () => {

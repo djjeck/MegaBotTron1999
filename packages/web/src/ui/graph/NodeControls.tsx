@@ -12,6 +12,7 @@ import type { MemberView } from '#src/ui/api.ts';
 import { api, seg } from '#src/ui/api.ts';
 import { BYTES_KEY } from './MediaField.tsx';
 import { SchemaForm } from './SchemaForm.tsx';
+import { TextBox } from './TextBox.tsx';
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /**
@@ -60,7 +61,8 @@ function Setting(props: { name: string; value: unknown; changed: (said: string) 
     <form className="inline" onSubmit={submit}>
       <label>
         <code>{props.name}</code>
-        <input aria-label={props.name} value={text} onChange={(e) => setText(e.target.value)} />
+        {/* One line, or several when it holds a break (D245). */}
+        <TextBox label={props.name} value={text} onText={setText} />
       </label>
       <button type="submit" aria-label={`Set ${props.name}`}>
         Set

@@ -13,6 +13,7 @@ the rule wins, or a new decision changes it, with its reason.
 4. [Sending and acting](#4-sending-and-acting)
 5. [Secrets](#5-secrets)
 6. [The shell and its modules](#6-the-shell-and-its-modules)
+7. [Config and its form](#7-config-and-its-form)
 
 ## 1. State and the event log
 
@@ -199,3 +200,19 @@ need no network (§4.10). A conversation in a bot's private chat is tested whole
 chat simulator (`@megabottron1999/connectors/test/telegram-chat.ts`, [D241](bot-os.md)): a person
 types, taps and forwards through the real core and `telegram-bot`, against a model of Telegram that
 refuses what Telegram refuses.
+
+## 7. Config and its form
+
+**7.1 A text that may hold several lines says `long`.** The editor draws a config's text as one
+line, which drops a line break typed or pasted, unless its schema says `long`: mark a caption, a
+prompt or a message's text with `.meta({ long: true })` on its zod string, and it is a box of
+several lines, its line breaks saved as real ones. A value that already holds a line break is shown
+so whatever the schema says, and the owner can open any text with Shift+Enter, but only the mark
+makes it a box from the start ([D245](bot-os.md), [D127](bot-os.md), §2).
+
+```ts
+// Do: a caption of several lines, typed as such.
+config: z.object({
+  ads: z.array(z.object({ caption: z.string().meta({ long: true }).describe('Telegram HTML') })),
+}),
+```

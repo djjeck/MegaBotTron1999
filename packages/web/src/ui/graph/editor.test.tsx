@@ -131,6 +131,36 @@ describe('the graph editor', () => {
     expect(core.checked.at(-1)?.nodes[0]?.config?.['host']).toBe('example.test.example');
   }, 20_000);
 
+  it('keeps a text’s line break from the panel to the saved graph (D245)', async () => {
+    const core = fakeCore();
+    render(<GraphPage loggedOut={vi.fn()} checkAfterMs={0} />);
+    fireEvent.click(await screen.findByLabelText('node chat · in', {}, slow));
+    const chat = await screen.findByLabelText('details of chat');
+    const host = within(chat).getByLabelText('host') as HTMLInputElement;
+    host.focus();
+    host.setSelectionRange(host.value.length, host.value.length);
+    // Shift+Enter: the line becomes a box of several lines, the focus in it.
+    fireEvent.keyDown(host, { key: 'Enter', shiftKey: true });
+    const box = within(chat).getByLabelText('host') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(document.activeElement).toBe(box);
+    fireEvent.change(box, { target: { value: 'example.test\nexample.net' } });
+    await waitFor(() =>
+      expect(core.checked.at(-1)?.nodes[0]?.config?.['host']).toBe('example.test\nexample.net')
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Apply \d+ changes?$/u }));
+    const review = await screen.findByRole('dialog', { name: 'review changes' });
+    await waitFor(() =>
+      expect(
+        (within(review).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(core.file?.nodes[0]?.config?.['host']).toBe('example.test\nexample.net')
+    );
+  }, 20_000);
+
   it('adds a node on an instance kept, or a fresh one, and says what it cannot', async () => {
     const core = fakeCore({
       instances: [

@@ -3601,7 +3601,9 @@ ul.warnings {
   margin: 0.15rem 0;
 }
 .details .list-field li input:not([type='checkbox']),
-.details .record-field li input:not([type='checkbox']) {
+.details .record-field li input:not([type='checkbox']),
+.details .list-field li textarea,
+.details .record-field li textarea {
   flex: 1 1 6rem;
   width: auto;
   min-width: 0;
@@ -3681,6 +3683,13 @@ ul.warnings {
 textarea.long {
   width: 100%;
   min-height: 5rem;
+}
+/* A text of several lines its schema does not call long (TextBox.tsx, D245): as tall as its lines. */
+textarea.lines {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  resize: vertical;
 }
 
 /* A list of objects (SchemaForm.tsx, D155): a form per item, its buttons beside it. */

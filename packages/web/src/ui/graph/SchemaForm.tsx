@@ -10,7 +10,9 @@
  * soon as a change makes it not apply, so that a list of a mode not chosen never lingers hidden. Each field shows its value, or the schema's default, unmarked (the editor fills a node's
  * config with its defaults, `defaults.ts`); its description, the schema's, is its help. A media
  * (its schema says `media`, the core's `mediaSchema`, bot-os.md D155) is a file picked, previewed,
- * replaced or removed (`MediaField.tsx`); a text whose schema says `long` a larger box; a list of
+ * replaced or removed (`MediaField.tsx`); a text of several lines a box of several lines, never
+ * flattened: one whose schema says `long`, whose value holds a line break, or in which the owner
+ * puts one with Shift+Enter or a paste (`TextBox.tsx`, D245); a list of
  * objects a form per item, each moved or removed, and added to; a field whose schema says
  * `options` (D157), in a form that knows its node, a choice of what that node's read gives
  * (`OptionsField.tsx`).
@@ -31,6 +33,7 @@ import type { LiveMark } from './live-keys.ts';
 import { liveMark, liveUnder } from './live-keys.ts';
 import { deref, MediaField, mediaLimits } from './MediaField.tsx';
 import { OptionsField, optionsSource } from './OptionsField.tsx';
+import { TextBox } from './TextBox.tsx';
 
 const show = (v: unknown): string => JSON.stringify(v, null, 2) ?? '';
 
@@ -147,32 +150,45 @@ export function JsonField(props: {
 function TextField(props: {
   name: string;
   number: boolean;
-  /** A text of several lines (its schema's `long`, D155): typed in a larger box. */
+  /** A text of several lines (its schema's `long`, D155, D245): typed in a larger box. */
   long?: boolean;
   value: string;
   set: ((v: unknown) => void) | undefined;
 }) {
   const [emptied, setEmptied] = useState(false);
   const { set } = props;
-  const common = {
-    'aria-label': props.name,
-    value: emptied ? '' : props.value,
-    readOnly: set === undefined,
-    onChange: (e: { target: { value: string } }) => {
-      const raw = e.target.value;
-      setEmptied(raw === '');
-      if (raw !== '') set?.(props.number ? Number(raw) : raw);
-    },
-    onBlur: () => {
-      if (!emptied) return;
-      setEmptied(false);
-      set?.(undefined);
-    },
+  const typed = (raw: string): void => {
+    setEmptied(raw === '');
+    if (raw !== '') set?.(props.number ? Number(raw) : raw);
   };
-  return props.long === true ? (
-    <textarea className="long" rows={4} {...common} />
-  ) : (
-    <input type={props.number ? 'number' : 'text'} {...common} />
+  const left = (): void => {
+    if (!emptied) return;
+    setEmptied(false);
+    set?.(undefined);
+  };
+  const value = emptied ? '' : props.value;
+  if (props.number)
+    return (
+      <input
+        type="number"
+        aria-label={props.name}
+        value={value}
+        readOnly={set === undefined}
+        onChange={(e) => typed(e.target.value)}
+        onBlur={left}
+      />
+    );
+  // A text: of several lines when its schema says `long`, its value holds a break, or the owner
+  // puts one in (D245).
+  return (
+    <TextBox
+      label={props.name}
+      value={value}
+      long={props.long === true}
+      readOnly={set === undefined}
+      onText={typed}
+      onBlur={left}
+    />
   );
 }
 

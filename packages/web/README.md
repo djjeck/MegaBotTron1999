@@ -170,13 +170,17 @@ the server that guards them.
   remove buttons, and a record of plain values (the reactor's `when`) as rows of a key and a value,
   its type picked where several are allowed (`ListFields.tsx`); JSON is typed only for what none of
   these draws; a list of objects (a collection's `fields`) as a form per item, added, moved up or
-  down and removed; a text whose schema says `long` as a larger box; and a **media** (a property
-  whose schema says `media`, the core's `mediaSchema` or `mediaField(limits)`, docs/bot-os.md D155,
-  found however the schema wraps it: behind a `$ref` into the form's definitions, or in an `allOf`,
-  `anyOf` or `oneOf` branch, #74), in a config or an action's input alike, as a file's picker
-  (`MediaField.tsx`): **Choose a file**, its picture previewed, **Replace**, **Remove**, a file past
-  its `maxBytes` or of a kind or type it does not take refused with why before it is sent, its size
-  in pixels read from the picture; its value is the `Media` as JSON carries it,
+  down and removed; a text of several lines as a box of several lines, its line breaks kept, never
+  flattened: one whose schema says `long` (a plugin's `z.string().meta({ long: true })`), one whose
+  value holds a line break, and one the owner opens with Shift+Enter or by pasting several lines
+  (`TextBox.tsx`, docs/bot-os.md D245; a list's and a record's texts, a view's config fields and a
+  setting in force alike); and a **media** (a property whose schema says `media`, the core's
+  `mediaSchema` or `mediaField(limits)`, docs/bot-os.md D155, found however the schema wraps it:
+  behind a `$ref` into the form's definitions, or in an `allOf`, `anyOf` or `oneOf` branch, #74), in
+  a config or an action's input alike, as a file's picker (`MediaField.tsx`): **Choose a file**, its
+  picture previewed, **Replace**, **Remove**, a file past its `maxBytes` or of a kind or type it
+  does not take refused with why before it is sent, its size in pixels read from the picture; its
+  value is the `Media` as JSON carries it,
   `{ data: { "$bytes": "<base64>" }, mime, width?, height? }`, sent within the control API's body
   limit (64 MiB of JSON, about 48 MiB of bytes), and an answer's bytes are said by their size. A
   running **collection** (docs/bot-os.md D155) lists its **Records** (`Collection.tsx`) first in its

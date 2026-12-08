@@ -2,7 +2,8 @@
  * A list and a record of a form (`SchemaForm.tsx`, #9) as controls rather than JSON: a list of
  * strings or numbers as rows, each a plain field (no quotes) with its remove button, and an add
  * button below; a record of plain values (the reactor's `when`) as rows of a key and a value, the
- * value's type picked when the schema allows several (a text, a number, true or false, null).
+ * value's type picked when the schema allows several (a text, a number, true or false, null). A
+ * text is typed in one line or several (`TextBox.tsx`, D245), never flattened.
  *
  * A row added starts empty and is kept as typed while the owner types; what the config holds is the
  * rows that say something (a list's non-empty items, a record's rows with a key), so that an empty
@@ -12,6 +13,7 @@
  */
 import { useState } from 'react';
 import type { JsonSchema } from '#src/ui/api.ts';
+import { TextBox } from './TextBox.tsx';
 
 /** A plain value's type, as a JSON Schema names it. */
 export type Scalar = 'string' | 'number' | 'integer' | 'boolean' | 'null';
@@ -114,13 +116,21 @@ export function ListField(props: {
       <ul>
         {rows.map((r, i) => (
           <li key={i}>
-            {choices === undefined ? (
+            {choices === undefined && numeric ? (
               <input
                 aria-label={`${name} ${i + 1}`}
-                type={numeric ? 'number' : 'text'}
+                type="number"
                 value={r}
                 readOnly={set === undefined}
                 onChange={(e) => write(rows.map((x, j) => (j === i ? e.target.value : x)))}
+              />
+            ) : choices === undefined ? (
+              <TextBox
+                label={`${name} ${i + 1}`}
+                value={r}
+                long={props.items['long'] === true}
+                readOnly={set === undefined}
+                onText={(text) => write(rows.map((x, j) => (j === i ? text : x)))}
               />
             ) : (
               <select
@@ -281,11 +291,19 @@ export function RecordField(props: {
                   disabled={set === undefined}
                   onChange={(e) => edit(i, { text: e.target.checked ? 'true' : 'false' })}
                 />
+              ) : r.type === 'string' ? (
+                <TextBox
+                  label={`${name} ${i + 1} value`}
+                  placeholder="value"
+                  value={r.text}
+                  readOnly={set === undefined}
+                  onText={(text) => edit(i, { text })}
+                />
               ) : (
                 <input
                   aria-label={`${name} ${i + 1} value`}
                   placeholder="value"
-                  type={r.type === 'string' ? 'text' : 'number'}
+                  type="number"
                   value={r.text}
                   readOnly={set === undefined}
                   onChange={(e) => edit(i, { text: e.target.value })}

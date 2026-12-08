@@ -34,6 +34,7 @@ const category = z.object({
   weight: z.number().min(0).default(1),
   perDay: z.number().int().min(0).default(3),
   notes: z.array(z.string()).default([]),
+  caption: z.string().optional(),
 });
 
 /** A made-up drops node: its categories in its config, some of it live. */
@@ -48,7 +49,7 @@ const dropsManifest = {
     token: z.string().optional(),
   }),
   configSensitive: ['token'] as string[],
-  configLive: ['pauseOnGameHealth', 'ads.*.state', 'ads.*.weight'] as string[],
+  configLive: ['pauseOnGameHealth', 'ads.*.state', 'ads.*.weight', 'ads.*.caption'] as string[],
   interface: {
     state: {
       categories: { help: 'its categories', output: z.array(z.object({ id: z.string() })) },
@@ -190,6 +191,7 @@ describe('a manifest’s live paths (D205)', () => {
       'pauseOnGameHealth',
       'ads.*.state',
       'ads.*.weight',
+      'ads.*.caption',
     ]);
     expect(issues({ configLive: ['x'] }).join('\n')).toContain('it declares no config');
     const config = dropsManifest.config;
@@ -329,7 +331,12 @@ describe('a view’s config fields (D205)', () => {
       nodes: [{ id: 'drops', plugin: 'drops' }],
       edges: [],
     });
-    expect(view?.configLive).toEqual(['pauseOnGameHealth', 'ads.*.state', 'ads.*.weight']);
+    expect(view?.configLive).toEqual([
+      'pauseOnGameHealth',
+      'ads.*.state',
+      'ads.*.weight',
+      'ads.*.caption',
+    ]);
   });
 });
 
@@ -478,6 +485,30 @@ describe('a view’s write (D205)', () => {
     expect(
       (ctxOf?.config as { ads: Record<string, { weight: number }> }).ads['boots']?.weight
     ).toBe(1);
+    await core.stop();
+  });
+
+  it('keeps a text’s line breaks, in the graph’s file, its history and in force (D245)', async () => {
+    const { core, file, call } = await serve(HATS);
+    const caption = 'Your item here!\n\n/newad';
+    const [status] = await call('/plugins/drops/config', 'POST', {
+      view: 'page',
+      set: [{ path: ['ads', 'hats', 'caption'], value: caption }],
+    });
+    expect(status).toBe(200);
+    const caps = (raw: unknown) =>
+      (raw as { nodes: { config?: { ads?: Record<string, { caption?: string }> } }[] }).nodes[0]
+        ?.config?.ads?.['hats']?.caption;
+    expect(caps(JSON.parse(fs.readFileSync(path.join(dir, 'graph.json'), 'utf8')))).toBe(caption);
+    expect(caps(file.history.latest()?.graph)).toBe(caption);
+    expect(
+      (ctxOf?.config as { ads: Record<string, { caption?: string }> }).ads['hats']?.caption
+    ).toBe(caption);
+    expect(told.at(-1)).toEqual(['ads.hats.caption']);
+    expect(await call('/plugins/drops/config')).toMatchObject([
+      200,
+      { config: { ads: { hats: { caption } } } },
+    ]);
     await core.stop();
   });
 

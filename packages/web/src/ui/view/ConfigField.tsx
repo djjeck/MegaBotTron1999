@@ -8,7 +8,8 @@
  * view that binds another, and the server a write of one.
  *
  * - **A cell** writes as the owner changes it: a yes or no and a choice at once, a number or a
- *   text once the field is left or Enter is pressed; it says it is saving, then why not if it
+ *   text once the field is left or Enter is pressed (Ctrl+Enter in a text of several lines, whose
+ *   Enter is a line break, D245); it says it is saving, then why not if it
  *   failed, its value back as the node runs it. A click on it opens no drawer.
  * - **The values** are the node's (`GET /plugins/<id>/config`), read as the page opens, again as
  *   it hears the node change (a live save tells it), and after each write.
@@ -16,6 +17,7 @@
 import { createContext, useContext, useState } from 'react';
 import type { JsonSchema, ViewForm } from '#src/ui/api.ts';
 import { SchemaForm } from '#src/ui/graph/SchemaForm.tsx';
+import { TextBox } from '#src/ui/graph/TextBox.tsx';
 import { at, words } from '#src/ui/graph/widget-text.ts';
 
 /** One path written: its keys, and its value (none: the key taken out, its default holding). */
@@ -69,8 +71,11 @@ const plain = (s: JsonSchema | undefined): JsonSchema => {
   }
   return s ?? {};
 };
-const pickDefault = (s: JsonSchema | undefined): JsonSchema =>
-  s !== undefined && 'default' in s ? { default: s['default'] } : {};
+/** What a nullable field's own schema says of it: its default, and whether it is `long` (D245). */
+const pickDefault = (s: JsonSchema | undefined): JsonSchema => ({
+  ...(s !== undefined && 'default' in s ? { default: s['default'] } : {}),
+  ...(s?.['long'] === true ? { long: true } : {}),
+});
 
 /** The schema at a config's path: objects' properties, maps' values; undefined for none. */
 export function configSchemaOf(
@@ -199,10 +204,10 @@ function ConfigInput(props: {
         ))}
       </select>
     );
-  else
+  else if (number)
     control = (
       <input
-        type={number ? 'number' : 'text'}
+        type="number"
         aria-label={props.label}
         value={draft}
         disabled={state.busy}
@@ -211,6 +216,20 @@ function ConfigInput(props: {
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit();
         }}
+      />
+    );
+  else
+    // A text: of several lines when its schema says `long` or it holds a break (D245), written as
+    // it is left or on Ctrl+Enter.
+    control = (
+      <TextBox
+        label={props.label}
+        value={draft}
+        long={schema?.['long'] === true}
+        disabled={state.busy}
+        onText={setEdit}
+        onBlur={commit}
+        onEnter={commit}
       />
     );
   return (
