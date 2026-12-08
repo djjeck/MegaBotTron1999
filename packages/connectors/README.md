@@ -121,9 +121,10 @@ the outbox reports and never retries. `irc` has no reactions, and the outbox ref
 Both fetch a message's photo on demand (D151), for a plugin an edge binds to their node's interface
 (`actions.photo`, answering a `MediaResult`, D153: its `media`, the largest size, at most 10 MiB;
 `null` for none; else why not): `telegram-user` fetches the message by its id (GramJS's
-`getMessages`, `downloadMedia`); `telegram-bot`, which the Bot API lets fetch no message by its id,
-only the photos of the messages it heard or sent, the latest 1000 kept by their `file_id` in its
-store.
+`getMessages`, `downloadMedia` with the largest size's type, D243), waiting up to 30 s for its
+connection when asked while it connects; `telegram-bot`, which the Bot API lets fetch no message by
+its id, only the photos of the messages it heard or sent, the latest 1000 kept by their `file_id` in
+its store.
 
 - `anthropic`: the Claude API (the Anthropic SDK), whose jobs the plugins bound to it submit, with
   structured output by a zod schema, and images the model sees before the prompt's text (each a

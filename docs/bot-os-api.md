@@ -2104,13 +2104,15 @@ It never throws. A photo over `PHOTO_MAX_BYTES` (10 MiB, Telegram's own limit fo
 refused with its size, before the download where the network states it, after it otherwise; a
 request not of that shape, and a node that needs a login, are refused too. Each call is logged on
 the connector's node: the caller, the chat, the message and the bytes' count, never the bytes.
-`telegram-user` fetches the message by its id in its chat and downloads its photo's largest size; a
-photo is one sent as such (a `MessageMediaPhoto`): a picture sent as a file is a document, a link's
-preview the link's, and both answer `null`. `telegram-bot` cannot fetch a message by its id (the Bot
-API has no such call), and never hears another bot: it keeps the `file_id` of the largest size of
-the photos of the messages it hears and sends, the latest 1000, in its store (`photos`), and
-downloads one with `getFile` when asked; a message it heard without a photo since it started answers
-`null`, and any other is refused, saying so. `irc` offers no `photo`.
+`telegram-user` fetches the message by its id in its chat and downloads its photo's largest size (by
+its type, D243); asked while it connects, it waits for the connection up to 30 s
+(`CONNECT_WAIT_MS`), then refuses with "not connected yet … try again later"; a photo is one sent as
+such (a `MessageMediaPhoto`): a picture sent as a file is a document, a link's preview the link's,
+and both answer `null`. `telegram-bot` cannot fetch a message by its id (the Bot API has no such
+call), and never hears another bot: it keeps the `file_id` of the largest size of the photos of the
+messages it hears and sends, the latest 1000, in its store (`photos`), and downloads one with
+`getFile` when asked; a message it heard without a photo since it started answers `null`, and any
+other is refused, saying so. `irc` offers no `photo`.
 
 **Surfaces** (bot-os.md D63, D96): a connector may list the chats it can see,
 `surfaces({ search?, limit? })`, most recently active first, for the owner to pick from (the control

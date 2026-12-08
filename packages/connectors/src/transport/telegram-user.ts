@@ -197,7 +197,12 @@ export interface GramClient {
   ): void;
   /** Deletions (D158): the ids, and the chat for a supergroup's or a channel's alone. */
   addEventHandler(handler: (event: RawDeletion) => Promise<void>, builder: DeletedMessage): void;
-  /** A message's file, downloaded whole (a `Buffer`); a photo's size `thumb` (D151). */
+  /**
+   * A message's file, downloaded whole (a `Buffer`); a photo's size `thumb` (D151), by its `type`
+   * (a string, which GramJS's types leave out though its code takes it): GramJS takes a size object
+   * of some classes alone, and answers an empty buffer for a `PhotoSizeProgressive`, a photo's
+   * largest size (D243).
+   */
   downloadMedia(message: never, params: { thumb?: never }): Promise<unknown>;
   /** A raw request: the logout (`auth.logOut`), a reaction (`messages.sendReaction`, D231). */
   invoke?(request: Api.auth.LogOut | Api.messages.SendReaction): Promise<unknown>;
@@ -336,6 +341,8 @@ function inputPhoto(id: string): Api.InputPhoto | undefined {
 /** A photo's size, as GramJS gives it, read defensively (D151). */
 interface RawPhotoSize {
   className?: string;
+  /** Its type (`m`, `x`, `y`…), by which it is downloaded (D243). */
+  type?: string;
   w?: number;
   h?: number;
   size?: number;
@@ -370,6 +377,8 @@ function largestPhotoSize(photo: unknown): { size: RawPhotoSize; bytes: number }
 
 /** How long a failed start waits before the next. */
 export const RETRY_MS = 60_000;
+/** How long a photo asked before the connection is up waits for it (D243). */
+export const CONNECT_WAIT_MS = 30_000;
 /** How many of the latest chats the surfaces list without a search. */
 export const SURFACES_LIMIT = 50;
 /** How recent a chat's last message is for the surfaces to list it without a search. */
@@ -811,14 +820,15 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
   /**
    * The photo of message `message` in `chat` (bot-os.md D151): the message fetched by its id in
    * that chat (GramJS's `getMessages` with `ids`), its photo's largest size downloaded
-   * (`downloadMedia` with that size as `thumb`), refused before the download when Telegram states
-   * more than `PHOTO_MAX_BYTES`. Null for a message without a photo (a picture sent as a file is a
-   * document, and a link's preview is the link's: neither is a photo); rejects for a chat it does not monitor, a message not found, a flood wait
-   * (with Telegram's wait) and a failed download. Its type is read from the bytes (a Telegram photo
-   * is a JPEG).
+   * (`downloadMedia` with that size's type as `thumb`, D243), refused before the download when
+   * Telegram states more than `PHOTO_MAX_BYTES`. Null for a message without a photo (a picture
+   * sent as a file is a document, and a link's preview is the link's: neither is a photo); rejects
+   * for a chat it does not monitor, a message not found, a flood wait (with Telegram's wait) and a
+   * failed download. Asked while it connects, it waits for the connection, up to
+   * `CONNECT_WAIT_MS` (D243). Its type is read from the bytes (a Telegram photo is a JPEG).
    */
   async photo(chat: string, message: string): Promise<Media | null> {
-    if (!this.connected) throw new Error('not connected');
+    await this.whenConnected(CONNECT_WAIT_MS);
     if (!this.monitors(chat)) throw new Error(`${chat} is not a chat ${this.account} monitors`);
     const id = Number(message);
     if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id) || id <= 0)
@@ -841,7 +851,12 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
       if (largest === undefined) return null;
       const large = photoTooLarge(largest.bytes);
       if (large !== undefined) throw new Error(large);
-      const got = await client.downloadMedia(m as never, { thumb: largest.size as never });
+      // By its type: GramJS takes no `PhotoSizeProgressive` object, and would download nothing.
+      const { type } = largest.size;
+      const got = await client.downloadMedia(
+        m as never,
+        type === undefined ? {} : { thumb: type as never }
+      );
       if (!(got instanceof Uint8Array) || got.byteLength === 0)
         throw new Error(`the photo of message ${message} could not be downloaded`);
       const data = new Uint8Array(got);
@@ -972,6 +987,39 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
       if (given !== undefined) return given;
     }
     return undefined;
+  }
+
+  /**
+   * Resolves once it is connected (D243): at once if it is; while it connects (started, its first
+   * start or a retry under way), when it is, up to `ms`. Rejects, saying so, when it is not started
+   * (stopped, or needing a login), when it stops meanwhile, or when `ms` pass first: a request to
+   * retry later.
+   */
+  private async whenConnected(ms: number): Promise<void> {
+    if (this.connected) return;
+    if (!this.started) throw new Error('not connected');
+    const { clock } = this.o;
+    await new Promise<void>((resolve, reject) => {
+      const done = (error?: Error): void => {
+        clock.clearTimeout(timer);
+        off();
+        if (error === undefined) resolve();
+        else reject(error);
+      };
+      const off = this.onStatus(() => {
+        if (this.connected) done();
+        else if (!this.started) done(new Error('not connected'));
+      });
+      const timer = clock.setTimeout(
+        () =>
+          done(
+            new Error(
+              `not connected yet (waited ${ms / 1000} s for the connection): try again later`
+            )
+          ),
+        ms
+      );
+    });
   }
 
   /** A chat's peer: resolved at connection for the chats given, else now. */

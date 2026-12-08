@@ -16,6 +16,7 @@ import {
   CATCH_UP_CAP,
   CATCH_UP_PAUSE_MS,
   CATCH_UP_RETRY_MAX_MS,
+  CONNECT_WAIT_MS,
   createTelegramClient,
   DIALOGS_TTL_MS,
   forwardOf,
@@ -1884,7 +1885,8 @@ describe('TelegramUserConnector.photo (D151)', () => {
     const got = await c.photo(GROUP, '41');
     expect(got).toEqual({ data: JPEG, mime: 'image/jpeg', width: 1280, height: 960 });
     expect(got?.data).not.toBeInstanceOf(Buffer);
-    expect(thumbs).toEqual([SIZES[2]]);
+    // By its type: GramJS takes no PhotoSizeProgressive object (D243).
+    expect(thumbs).toEqual(['y']);
     expect(f.calls).toContain(`messages ${GROUP} 41`);
     // A text, a link's preview, a file and a mere preview of a photo have no photo.
     for (const id of ['42', '43', '44', '45']) expect(await c.photo(GROUP, id)).toBeNull();
@@ -1939,6 +1941,87 @@ describe('TelegramUserConnector.photo (D151)', () => {
     await expect(c.photo(GROUP, '2')).rejects.toThrow(
       'the photo of message 2 could not be downloaded'
     );
+  });
+
+  it("downloads a photo's largest, progressive size through GramJS's own downloadMedia (D243)", async () => {
+    // GramJS's objects and its client, its network stubbed at the sender: the call as it runs live.
+    const photo = new Api.Photo({
+      id: returnBigInt(5),
+      accessHash: returnBigInt(-6),
+      fileReference: Buffer.from([1, 2, 3]),
+      date: 1_793_000_000,
+      dcId: 2,
+      sizes: [
+        new Api.PhotoStrippedSize({ type: 'i', bytes: Buffer.alloc(40) }),
+        new Api.PhotoSize({ type: 'm', w: 320, h: 240, size: 9000 }),
+        new Api.PhotoSize({ type: 'x', w: 800, h: 600, size: 30_000 }),
+        new Api.PhotoSizeProgressive({ type: 'y', w: 1280, h: 960, sizes: [5000, 60_000] }),
+      ],
+    });
+    const message = new Api.Message({
+      id: 41,
+      peerId: new Api.PeerChannel({ channelId: returnBigInt(1_000_000_001) }),
+      date: 1_793_000_000,
+      message: '',
+      media: new Api.MessageMediaPhoto({ photo }),
+    });
+    const gram = createTelegramClient({ apiId: 1, apiHash: 'x', session: '' });
+    const asked: Api.upload.GetFile[] = [];
+    gram.getSender = ((dcId: number) => Promise.resolve({ dcId })) as never;
+    gram.invokeWithSender = ((request: Api.upload.GetFile) => (
+      asked.push(request),
+      Promise.resolve(
+        new Api.upload.File({
+          type: new Api.storage.FileJpeg(),
+          mtime: 0,
+          bytes: Buffer.from(JPEG),
+        })
+      )
+    )) as never;
+    const f = fake({ history: { [GROUP]: [message as unknown as RawMessage] } });
+    f.client.downloadMedia = (m, params) => gram.downloadMedia(m, params);
+    const { c } = await connector(f);
+    expect(await c.photo(GROUP, '41')).toEqual({
+      data: JPEG,
+      mime: 'image/jpeg',
+      width: 1280,
+      height: 960,
+    });
+    const location = asked[0]?.location as Api.InputPhotoFileLocation;
+    expect(location).toBeInstanceOf(Api.InputPhotoFileLocation);
+    expect(location.thumbSize).toBe('y');
+  });
+
+  it('waits for the connection, up to CONNECT_WAIT_MS, when asked while it connects (D243)', async () => {
+    const f = fake({ history: { [GROUP]: [raw({ id: 1, media: photoMedia(SIZES) })] } });
+    f.client.downloadMedia = () => Promise.resolve(Buffer.from(JPEG));
+    let up: (ok: boolean) => void = () => {};
+    const connect = f.client.connect;
+    f.client.connect = () => new Promise((r) => (up = r)).then(connect);
+    const clock = new VirtualClock(0);
+    const c = new TelegramUserConnector({ ...optionsOf(f), clock, chats: [GROUP] });
+    c.start();
+    const asked = c.photo(GROUP, '1');
+    clock.advance(CONNECT_WAIT_MS - 1);
+    up(true);
+    expect(await asked).toMatchObject({ data: JPEG, width: 1280 });
+    // Connected, it answers at once.
+    expect(await c.photo(GROUP, '1')).toMatchObject({ data: JPEG });
+
+    // A connection slower than the wait: a request to try again later.
+    const slow = fake();
+    slow.client.connect = () => new Promise(() => {});
+    const later = new TelegramUserConnector({ ...optionsOf(slow), clock, chats: [GROUP] });
+    later.start();
+    const late = later.photo(GROUP, '1');
+    clock.advance(CONNECT_WAIT_MS);
+    await expect(late).rejects.toThrow(
+      'not connected yet (waited 30 s for the connection): try again later'
+    );
+    // Stopped while it waits: not connected, at once.
+    const stopped = later.photo(GROUP, '1');
+    await later.stop();
+    await expect(stopped).rejects.toThrow(/^not connected$/u);
   });
 
   it("says Telegram's wait, and passes any other failure on", async () => {
