@@ -185,6 +185,20 @@ describe('parseManifest', () => {
     ).toThrow('interface.commands.tiratə: Invalid key in record');
   });
 
+  it('takes a command’s menu for private chats alone, with a menu only (D242)', () => {
+    const command = (c: object) =>
+      parseManifest({ ...base, interface: { commands: { start: { help: 'start', ...c } } } })
+        .interface.commands?.['start'];
+    expect(command({ menu: 'inizia', menuIn: 'private' })?.menuIn).toBe('private');
+    expect(command({ menu: 'inizia' })?.menuIn).toBeUndefined();
+    expect(() => command({ menuIn: 'private' })).toThrow(
+      'interface.commands.start.menuIn: menuIn places its menu entry: it needs a menu (D242)'
+    );
+    expect(() => command({ menu: 'inizia', menuIn: 'groups' })).toThrow(
+      'interface.commands.start.menuIn'
+    );
+  });
+
   it('takes the attention kind of a person whose output confirms it (D179)', () => {
     const outputs = { attention: { type: 'attention' as const } };
     expect(parseManifest({ ...base, kinds: ['attention'], outputs }).kinds).toEqual(['attention']);

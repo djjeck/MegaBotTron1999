@@ -263,6 +263,11 @@ export interface ChatCommand extends CommandHandler {
   aliases: readonly string[];
   /** Its description in the players' menus, in their language; not listed there without one. */
   menu?: string;
+  /**
+   * `'private'`: its `menu` entry is listed in private chats' menus alone, not a group's, though
+   * answered wherever it is served (D242); every chat it is served in, without.
+   */
+  menuIn?: 'private';
   /** The owner's alone: answered to the owner only, in the owner's chat. */
   owner: boolean;
   /** In no menu: a button's action, or typed by hand. */

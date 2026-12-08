@@ -16,7 +16,9 @@
  * refuses a whole menu over a name longer than 32 characters; so the switchboard passes them on too,
  * and the handler after it answers them in every chat. A command left out of a chat's menu is
  * passed on and answered the same way: a command with no
- * `menu` for the players, is in the author's menu only, and answered in a group all the same.
+ * `menu` for the players, is in the author's menu only, and answered in a group all the same; one
+ * listed in private chats alone (`menuIn: 'private'`, D242) is in no group's menu, and answered
+ * there all the same.
  *
  * An alias that is not all Latin letters, digits and `_` (`/benvenutə`, D162) Telegram does not mark
  * as a command: the message comes as plain text, which grammY's command filter passes by. A handler
@@ -198,10 +200,19 @@ export function surfaceOf(
     list.map((c) => ({ command: c.name, description: c.menu ?? c.help }));
   const author = chats.author === undefined ? undefined : { id: chats.author, type: 'private' };
   const known = new Set([String(chats.author)]);
+  // A command listed in private chats alone (`menuIn`, D242) is in no group's menu: an edge names
+  // a person's chat by its positive id, a group by its negative id or its `@username`.
+  const listedIn = (c: ChatCommand, chat: string): boolean =>
+    c.menuIn !== 'private' || /^\d+$/u.test(chat);
   const chatMenus = new Map<string, Command[]>();
   for (const c of commands)
     for (const chat of c.where?.chats ?? [])
-      if (!known.has(chat) && players(c) && !chatMenus.get(chat)?.some((x) => x.command === c.name))
+      if (
+        !known.has(chat) &&
+        players(c) &&
+        listedIn(c, chat) &&
+        !chatMenus.get(chat)?.some((x) => x.command === c.name)
+      )
         chatMenus.set(chat, [...(chatMenus.get(chat) ?? []), ...menu([c])]);
   return {
     handlers,

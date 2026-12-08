@@ -481,7 +481,12 @@ describe('Core', () => {
           description: 'answers',
           interface: {
             commands: {
-              [`${id}Map`]: { help: 'the map', menu: 'la mappa', aliases: [`${id}_mappa`] },
+              [`${id}Map`]: {
+                help: 'the map',
+                menu: 'la mappa',
+                menuIn: 'private',
+                aliases: [`${id}_mappa`],
+              },
               [`${id}Stats`]: { help: 'the stats', args: '[hours]' },
             },
           },
@@ -517,6 +522,7 @@ describe('Core', () => {
         help: 'the map',
         aliases: ['a_mappa'],
         menu: 'la mappa',
+        menuIn: 'private',
         ...plain,
       },
       { plugin: 'a', name: 'aStats', help: 'the stats', args: '[hours]', aliases: [], ...plain },

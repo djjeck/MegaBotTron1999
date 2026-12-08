@@ -1289,6 +1289,29 @@ describe('the commands served by edges (D109)', () => {
     expect(surfaceOf([command('plugins')]).authorMenu).toEqual([]);
   });
 
+  it('lists one with menuIn private in private chats’ menus alone, answered everywhere (D242)', () => {
+    const start: ChatCommand = {
+      ...command('start', {
+        chats: [String(GROUP), '@other_lobby', String(PLAYER), String(AUTHOR)],
+        privateChats: true,
+      }),
+      menuIn: 'private',
+    };
+    const s = surfaceOf([start, command('map', { chats: [String(GROUP)], privateChats: true })], {
+      author: AUTHOR,
+    });
+    expect(s.privateMenu.map((c) => c.command)).toEqual(['start', 'map']);
+    expect(s.authorMenu.map((c) => c.command)).toEqual(['start', 'map']);
+    // A person's chat named by its id keeps it; a group's, by id or @username, does not.
+    expect(
+      [...s.chatMenus].map(([chat, m]) => `${chat} ${m.map((c) => c.command).join()}`)
+    ).toEqual([`${PLAYER} start`, `${GROUP} map`]);
+    expect(s.served['start']?.({ id: GROUP, type: 'supergroup' })).toBe(true);
+    expect(s.served['start']?.({ id: -100555, type: 'supergroup', username: 'other_lobby' })).toBe(
+      true
+    );
+  });
+
   it('answers in a chat served, with its id, and ignores the others', async () => {
     const stub = stubBot();
     const asked: string[] = [];

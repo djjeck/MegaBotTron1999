@@ -1109,6 +1109,7 @@ export class Core {
           ...(declared.args === undefined ? {} : { args: declared.args }),
           aliases: declared.aliases,
           ...(declared.menu === undefined ? {} : { menu: declared.menu }),
+          ...(declared.menuIn === undefined ? {} : { menuIn: declared.menuIn }),
           owner: declared.owner,
           hidden: declared.hidden,
           run: (answer, request) => (live() ? handler.run(answer, request) : Promise.resolve()),

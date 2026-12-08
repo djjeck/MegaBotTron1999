@@ -384,21 +384,32 @@ export const manifestSchema = z
       .strictObject({
         commands: z.record(
           name,
-          z.strictObject({
-            help: z.string(),
-            args: z.string().optional(),
-            /**
-             * Other names it answers to, in no menu; any lower-case word, which Telegram reads as
-             * plain text when it is not all Latin letters, digits and `_` (D162).
-             */
-            aliases: z.array(aliasName).default([]),
-            /** Its description in the players' menus, in their language; unlisted without. */
-            menu: z.string().min(1).optional(),
-            /** The owner's alone: answered to the owner only, in the owner's chat. */
-            owner: z.boolean().default(false),
-            /** In no menu, the owner's included: a button's action, or typed by hand. */
-            hidden: z.boolean().default(false),
-          })
+          z
+            .strictObject({
+              help: z.string(),
+              args: z.string().optional(),
+              /**
+               * Other names it answers to, in no menu; any lower-case word, which Telegram reads as
+               * plain text when it is not all Latin letters, digits and `_` (D162).
+               */
+              aliases: z.array(aliasName).default([]),
+              /** Its description in the players' menus, in their language; unlisted without. */
+              menu: z.string().min(1).optional(),
+              /**
+               * Where its `menu` entry is listed (D242): `'private'`, in the menus of private chats
+               * alone, not a group's; still answered wherever its commands edge serves it. Every
+               * chat it is served in, without.
+               */
+              menuIn: z.enum(['private']).optional(),
+              /** The owner's alone: answered to the owner only, in the owner's chat. */
+              owner: z.boolean().default(false),
+              /** In no menu, the owner's included: a button's action, or typed by hand. */
+              hidden: z.boolean().default(false),
+            })
+            .refine((c) => c.menuIn === undefined || c.menu !== undefined, {
+              path: ['menuIn'],
+              message: 'menuIn places its menu entry: it needs a menu (D242)',
+            })
         ),
         actions: z.record(
           name,
