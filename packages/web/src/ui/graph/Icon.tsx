@@ -1,6 +1,7 @@
 /**
  * The graph's icons (docs/design/graph-editor.md, D181; the set in docs/design/icons.json): each
- * kind's (`kinds.ts`), those a plugin may name for its nodes (`table`, `code`, `bell`), and the card's
+ * kind's (`kinds.ts`), those a plugin may name for its nodes (`table`, `code`, `bell`) or its live
+ * status for its card (`eye-closed`, D249), and the card's
  * other symbols (a warning, a refusal, a stop, a model's cost, a connector's in and out cards, a
  * login, an event's bolt), the card's buttons and the map's chrome, drawn inline as SVG on a 24-unit grid, in one stroke, in the text's
  * colour. Two-tone (`duo`) fills its shapes with that colour, faintly: a card's art and its band's
@@ -27,6 +28,8 @@ const PATHS = {
   ],
   run: ['M7 4l12 8-12 8z'],
   web: ['M3 5h18v14H3z', 'M3 9h18', 'M6 7h.01', 'M9 7h.01', 'M12 7h.01'],
+  // The attention's closed eye, its lid and lashes: its status's while no sitting is alert (D249).
+  'eye-closed': ['M2 10s3.6 6 10 6 10-6 10-6', 'M12 16v3', 'M7 14.7l-2.2 2', 'M17 14.7l2.2 2'],
   // A plugin's own (its manifest's `icon`).
   table: ['M3 4h18v16H3z', 'M3 10h18', 'M3 15h18', 'M10 4v16'],
   code: ['M16 18l6-6-6-6', 'M8 6l-6 6 6 6', 'M14 4l-4 16'],

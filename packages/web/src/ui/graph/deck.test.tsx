@@ -253,6 +253,10 @@ describe('a deck', () => {
     expect(m).toMatchObject({ id: 'actor-a', kind: 'kind-actor', login: true, next: 5000 });
     expect(m.tray.buttons.map((b) => b.label)).toEqual(['Log in', 'Stay now']);
     expect(memberOf({ ...view, kinds: [] }, { view }).kind).toBe('kind-none');
+    // The icon its running node's status names, as its card draws it (D249).
+    const resting = control('running', { status: { icon: 'eye-closed' } });
+    expect(memberOf(view, { view, live: resting }).icon).toBe('eye-closed');
+    expect(memberOf(view, { view, live: { ...resting, state: 'stopped' } }).icon).toBe('run');
   });
 });
 

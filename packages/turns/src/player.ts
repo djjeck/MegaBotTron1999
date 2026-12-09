@@ -34,7 +34,11 @@
  * turn too. Nothing ready, but a command of its due within `settleS` (D140), it waits for it rather
  * than leave. **Never to the second** (D146): a command goes no sooner than `marginS` seconds after
  * it became ready (a bot's answers are dated to the whole second, its clock may run behind), and a
- * wait for one ends in its person's reaction, not at the instant. When nothing is left, it sleeps until the next sitting. **No schedule of its own:**
+ * wait for one ends in its person's reaction, not at the instant. **Alert** (D249): with nothing in
+ * flight, it keeps looking every `ANSWER_POLL_MS` while its person's alert window is open (each send
+ * and answer read keeping it open longer, `keepAlert`), so that a command freed meanwhile (another
+ * player's boost, a rest ending) is played in the sitting, after a reaction; the window over, its
+ * sitting ends, and it sleeps until the next. **No schedule of its own:**
  * its person's sittings and its state's readiness are all it waits on: its outbox holds back no
  * game's cooldown (D142), only a node refused again and again (the retry-loop guard, D98).
  *
@@ -287,6 +291,11 @@ interface InSitting {
    * none yet.
    */
   hand?: true;
+  /**
+   * Nothing was left at its last look, its person's alert window open (D249): it looks around, and
+   * what it finds ready next it plays after a reaction, as a person does.
+   */
+  idle?: true;
 }
 
 export interface PlayerState {
@@ -721,11 +730,15 @@ class Player {
   /** A sitting starts: its first look after a glance. */
   private begin(s: Sitting): void {
     if (!this.playing() || this.state.sitting?.id === s.id) return;
+    // A sitting due while the last is still open (its alert window, D249): the answer it awaits is
+    // awaited still, so that the new one never sends over it.
+    const waiting = this.state.sitting?.waiting;
     this.state.sitting = {
       id: s.id,
       sent: {},
       count: 0,
       ...(s.follow === true ? { hand: true as const } : {}),
+      ...(waiting === undefined ? {} : { waiting }),
     };
     this.keep();
     this.step('sitting', `#${s.id}`);
@@ -820,6 +833,8 @@ class Player {
         delete sitting.waiting;
         this.keep();
         this.step('read', `${w.command}: ${answer.length} characters`);
+        // A person keeps looking after reading (D249).
+        (this.attention as AttentionHandle).keepAlert();
         this.arm(this.react(answer.length));
       } else if (now - w.t < ANSWER_WAIT_MS) this.arm(now + ANSWER_POLL_MS);
       else {
@@ -880,6 +895,13 @@ class Player {
       }
       const pick = pickForm(forms, this.groups.group(this.ctx.id));
       if (pick === undefined) continue;
+      // Found while looking around (D249): the person reacts to it first.
+      if (sitting.idle === true) {
+        delete sitting.idle;
+        this.keep();
+        this.arm(this.react());
+        return;
+      }
       // Picked and claimed in the tick it is sent in: no other player sends over it.
       delete sitting.settling;
       this.groups.claim(this.ctx.id, pick.reach, now + ANSWER_WAIT_MS);
@@ -887,10 +909,25 @@ class Player {
       return;
     }
     if (later !== undefined) {
+      // A reaction to a command awaited is the one a person takes to what they find.
+      if (awaited && sitting.idle === true) {
+        delete sitting.idle;
+        this.keep();
+      }
       this.arm(awaited ? this.react(undefined, later) : Math.max(later, now + 1));
       return;
     }
-    this.end('nothing left to play');
+    // Nothing in flight: while its person's alert window is open, it looks again (D249), silently.
+    const alertUntil = (this.attention as AttentionHandle).alertUntil();
+    if (now < alertUntil) {
+      if (sitting.idle !== true) {
+        sitting.idle = true;
+        this.keep();
+      }
+      this.arm(Math.min(now + ANSWER_POLL_MS, alertUntil));
+      return;
+    }
+    this.end('the alert window is over');
   }
 
   private async send(play: Play, text: string, sitting: InSitting): Promise<void> {
@@ -911,6 +948,8 @@ class Player {
       sitting.count++;
       if (r.outcome === 'sent' || r.outcome === 'dry-run') {
         this.state.last = t;
+        // A person keeps looking after playing (D249).
+        (this.attention as AttentionHandle).keepAlert();
         this.plays.add(`${r.outcome} ${command}`);
         if (r.outcome === 'sent') {
           const id = r.id === undefined ? {} : { id: r.id };

@@ -11,7 +11,7 @@ import {
   widgetIssues,
 } from '@megabottron1999/core';
 import { describe, expect, it } from 'vitest';
-import { attentionPlugin } from '#src/attention.ts';
+import { attentionPlugin, DEFAULT_ALERT_S } from '#src/attention.ts';
 import { QUEST, QUEST_READY, questGamePlugin, questReadyPlugin } from '#test/quest.ts';
 import { CHAT, PLAYS, runSittings, T0 } from '#test/sittings-run.ts';
 import {
@@ -29,6 +29,8 @@ import {
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
+/** A sitting's alert window, by default (D249). */
+const ALERT = DEFAULT_ALERT_S * 1000;
 
 describe('its ports: its bot’s chat, its readiness state, its person (D97, D133, D141)', () => {
   const manifests = new Map(
@@ -273,11 +275,15 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
       expect(gap).toBeGreaterThanOrEqual(17 * MIN);
       expect(gap).toBeLessThanOrEqual(21 * MIN);
     }
-    // Each send within a few minutes of its sitting's start; each sitting a turn at least.
-    for (const s of r.sends()) {
+    // Each send within its sitting's alert window, from its start or from the send before it in
+    // the sitting (each keeping it open, D249), and a reaction; each sitting a turn at least.
+    const sends = r.sends();
+    sends.forEach((s, i) => {
       expect(s.sitting).toBeGreaterThanOrEqual(0);
-      expect(s.t - (starts[s.sitting] as number)).toBeLessThan(3 * MIN);
-    }
+      const before = sends[i - 1];
+      const from = before?.sitting === s.sitting ? before.t : (starts[s.sitting] as number);
+      expect(s.t - from).toBeLessThan(ALERT + 2 * MIN);
+    });
     expect(bySitting(r.sends()).every((c) => c[0] === '/play')).toBe(true);
     expect(r.summary('alice')).toEqual([`${starts.length} sittings`]);
     expect(r.summary('quest-player')?.[0]).toMatch(/^\d+ commands sent \(\/play \d+, /u);
@@ -318,7 +324,7 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     const steps = r.steps('player.step');
     expect(steps[0]).toBe('sitting: #1');
     expect(steps).toContain('read: /play: 32 characters');
-    expect(steps).toContain('done: sitting #1 done: nothing left to play');
+    expect(steps).toContain('done: sitting #1 done: the alert window is over');
     // A sitting start is routine, debug; a send, an answer and the end of a sitting that sent, info.
     const levels = new Set(r.levels('player.step'));
     expect([...levels].sort()).toEqual(['done info', 'read info', 'sent info', 'sitting debug']);
@@ -412,7 +418,7 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
       'sitting: #1',
       'sent: /play (dry run)',
       'sent: /daily (dry run)',
-      'done: sitting #1 done: nothing left to play',
+      'done: sitting #1 done: the alert window is over',
     ]);
     expect(steps.filter((s) => s === 'sent: /play (dry run)')).toHaveLength(r.sittings().length);
     expect(r.summary('quest-player')).toEqual([
@@ -451,9 +457,9 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     r.account.open();
     // The bot says nothing to it.
     r.account.garble = true;
-    await r.until(first + 4 * CONNECT_WAIT_MS + ANSWER_WAIT_MS + MIN);
+    await r.until(first + 4 * CONNECT_WAIT_MS + ANSWER_WAIT_MS + ALERT);
     expect(r.account.sent).toEqual([{ chat: CHAT, text: '/play' }]);
-    expect(r.steps('player.step').at(-1)).toBe('done: sitting #1 done: nothing left to play');
+    expect(r.steps('player.step').at(-1)).toBe('done: sitting #1 done: the alert window is over');
     await r.kit.stop();
   });
 
@@ -462,11 +468,11 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     // The clone's answers lost: no reply ever comes.
     (r.account as unknown as { answer: () => void }).answer = () => undefined;
     const first = r.person().next as number;
-    await r.until(first + ANSWER_WAIT_MS + MIN);
+    await r.until(first + ANSWER_WAIT_MS + ALERT);
     expect(r.steps('player.step')).toEqual([
       'sitting: #1',
       'sent: /play #500',
-      'done: sitting #1 done: nothing left to play',
+      'done: sitting #1 done: the alert window is over',
     ]);
     await r.kit.stop();
   });
@@ -514,7 +520,7 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     // Waiting for the answer: your turn not played again over it.
     expect(r.account.sent).toEqual([]);
     r.account.answerMs = 1000;
-    await r.until(hand + 5 * MIN);
+    await r.until(hand + 5 * MIN + ALERT);
     const played = r.sends().map((s) => s.command);
     expect(played.slice(0, 2)).toEqual(['/play', '/daily']);
     expect(played).toContain('/coffee');
@@ -522,7 +528,7 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     expect(played.filter((c) => c === '/play')).toHaveLength(2);
     expect(r.account.replies.some((x) => x.text.startsWith('Too soon'))).toBe(false);
     expect(r.sittings()).toHaveLength(1);
-    expect(r.steps('player.step')).toContain('done: sitting #1 done: nothing left to play');
+    expect(r.steps('player.step')).toContain('done: sitting #1 done: the alert window is over');
     expect(r.summary('alice')).toEqual(['1 sitting (1 following you)']);
     await r.kit.stop();
   });
@@ -541,14 +547,14 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
     const first = r.person().next as number;
     await r.until(first + 1000);
     r.account.byHand(CHAT, '/daily');
-    await r.until(first + 5 * MIN);
+    await r.until(first + 5 * MIN + ALERT);
     expect(r.steps('attention.step')).toContain(
       'heard: a message of yours: its players look again'
     );
     expect(r.sittings()).toHaveLength(1);
     // Your /daily answered: not sent again over it.
     expect(r.account.sent.filter((s) => s.text === '/daily')).toEqual([]);
-    expect(r.steps('player.step').at(-1)).toBe('done: sitting #1 done: nothing left to play');
+    expect(r.steps('player.step').at(-1)).toBe('done: sitting #1 done: the alert window is over');
     await r.kit.stop();
   });
 
@@ -645,13 +651,44 @@ describe('a person’s sittings, played on the dev kit (bot-os.md D134)', () => 
         ),
       }),
     });
-    await r.until((r.person().next as number) + MIN);
+    await r.until((r.person().next as number) + MIN + ALERT);
     expect(r.steps('player.step')).toEqual([
       'sitting: #1',
       expect.stringMatching(/^failed: \/play: /u),
-      'done: sitting #1 done: nothing left to play',
+      'done: sitting #1 done: the alert window is over',
     ]);
     expect(r.summary('quest-player')).toEqual(['1 failed']);
+    await r.kit.stop();
+  });
+});
+
+describe('an alert sitting (D249)', () => {
+  it('stays open for its window though nothing is ready at its start, then ends, routine', async () => {
+    // The daily alone: sent in the first sitting, nothing ready in the second.
+    const r = await runSittings({ player: { commands: [{ command: '/daily' }] } });
+    await r.until(T0 + 5 * MIN);
+    expect(r.sittings()).toHaveLength(1);
+    const second = r.person().next as number;
+    await r.until(second + ALERT - 1000);
+    expect(r.sittings()[1]).toBe(second);
+    // Looking around all along: no end yet, its person alert until its window ends.
+    expect(r.steps('player.step').at(-1)).toBe('sitting: #2');
+    expect(r.person()).toMatchObject({ alertUntil: second + ALERT, icon: 'eye' });
+    expect(r.status().next).toBeLessThanOrEqual(second + ALERT);
+    await r.until(second + ALERT);
+    const done = r.events.filter((e) => e.type === 'player.step' && e['event'] === 'done').at(-1);
+    expect(done).toMatchObject({
+      t: second + ALERT,
+      detail: 'sitting #2 done: the alert window is over',
+    });
+    expect(r.levels('player.step').at(-1)).toBe('done debug');
+    expect(r.person()).not.toHaveProperty('alertUntil');
+    expect(r.person().icon).toBe('eye-closed');
+    // Its next sitting planned from its start, not its end.
+    const next = r.person().next as number;
+    expect(next - second).toBeGreaterThanOrEqual(17 * MIN);
+    expect(next - second).toBeLessThanOrEqual(21 * MIN);
+    expect(r.person().last).toBe(second);
     await r.kit.stop();
   });
 });

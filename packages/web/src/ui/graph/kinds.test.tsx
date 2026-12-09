@@ -83,6 +83,35 @@ describe('a card’s kind (D179, D181)', () => {
     expect(iconOf({ ...ACTOR, kinds: [], icon: 'table' })).toBeUndefined();
   });
 
+  it('is drawn with the icon its running node’s status names, which falls back as its plugin’s does (D249)', () => {
+    const person = { ...ACTOR, kinds: ['attention'] };
+    expect(iconOf(person)).toBe('eye');
+    expect(iconOf(person, { icon: 'eye-closed' })).toBe('eye-closed');
+    expect(iconOf({ ...person, icon: 'bell' }, { icon: 'eye-closed' })).toBe('eye-closed');
+    // A name it does not know, or none: its plugin's own, else its kind's.
+    expect(iconOf({ ...person, icon: 'bell' }, { icon: 'no-such-icon' })).toBe('bell');
+    expect(iconOf(person, { icon: 'no-such-icon' })).toBe('eye');
+    for (const status of [{ icon: 7 }, {}, 'eye-closed', null, undefined])
+      expect(iconOf(person, status)).toBe('eye');
+    // On its card, its band and its art: a closed eye while no sitting is alert, an open one while
+    // one is; not running, its kind's.
+    const closed = card(person, { live: live('running', { status: { icon: 'eye-closed' } }) });
+    expect(closed.querySelector('.band .icon-eye-closed')).not.toBeNull();
+    expect(closed.querySelector('.art .icon-eye-closed')).not.toBeNull();
+    expect(closed.querySelector('.icon-eye')).toBeNull();
+    cleanup();
+    const open = card(person, { live: live('running', { status: { icon: 'eye' } }) });
+    expect(open.querySelector('.band .icon-eye')).not.toBeNull();
+    expect(open.querySelector('.art .icon-eye')).not.toBeNull();
+    cleanup();
+    const off = card(person, {
+      live: live('disabled', { status: { icon: 'eye-closed' } }),
+      disabled: true,
+    });
+    expect(off.querySelector('.art .icon-eye')).not.toBeNull();
+    expect(off.querySelector('.icon-eye-closed')).toBeNull();
+  });
+
   it('draws its colour, its icon on its band and as art; a connector’s cards each with its side', () => {
     const actor = card({ ...ACTOR, icon: 'bell' });
     expect(actor.className).toContain('kind-actor');

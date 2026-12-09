@@ -42,7 +42,7 @@ instance does not start.
 | `version`         | Deprecated, ignored (bot-os.md D166): still accepted, no longer required. A plugin's version is its module's, or the release's for one of the image's own (§4.11)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `kinds`           | One or more of `connector`, `parser`, `actor`, `state` (the graph's data: a game's state, a collection; `stats`, its old name, is read as it, bot-os.md D181), `agent`, `simulator`, `view` (bot-os.md §1, D170), `attention` (a simulated person, D133). Declared, not inferred: its ports confirm a kind (a manifest of kind `attention` with no `attention` output is refused), and a node of several kinds is drawn by its first (bot-os.md D179)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `description`     | One line, for the UI and the agents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `icon`            | Optional: the icon the editor draws its nodes with, in their kind's colour (bot-os.md D181): one of the editor's names (`table`, `code`, `bell`); a name it does not know draws its kind's                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `icon`            | Optional: the icon the editor draws its nodes with, in their kind's colour (bot-os.md D181): one of the editor's names (`table`, `code`, `bell`); a name it does not know draws its kind's. **A running node's `status` read may name one in its place** (bot-os.md D249): its output's `icon`, a string, one of the editor's names, which its card (and its row in a collapsed subgraph) draws while its node runs and its status says so, read from `GET /status` as the rest of its status; a name the editor does not know falls back as this one does (to this one, else its kind's). `attention` names an open eye (`eye`) while a sitting is alert, a closed one (`eye-closed`) otherwise                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `quickActions`    | Optional: up to two of its interface's `actions`, each `{ action, label, icon? }`, that the editor offers as buttons on its nodes' cards (bot-os.md D181): `label` (20 characters at most) on the button, `icon` one of the editor's names. Checked at load: each names an action it declares, which takes no required input (its input schema accepts `{}`); the card calls it as the panel does, `POST /plugins/<id>/actions/<name>` with `{}`, while the node runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `archived`        | An archive (bot-os.md D32): built and tested, but refused in every instance's graph; only a run that says `allowArchived` (a test, the dev kit, a manual-test tool) runs it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `inputs`          | Its input ports, by name (§2.1): what it consumes, each of a port type, with the binding the default graph gives it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -4312,17 +4312,26 @@ its bytes is for later.
   counts as the owner's own sitting (`byHand` in its status), so while `scheduled` the next planned
   one comes a full gap after it. A player asks it, through `ctx.attention`, for the person's next
   reaction (`AttentionHandle.react({ length? })`), which it reserves, so that the players of one
-  person act one after the other. It plays while its node runs and the instance is on; its safety
-  stop (`kill`) stops its node, and its players are inactive with it. Its read `status` gives its
-  behaviours (`mode`: `scheduled`, `follows your play`, both, or `never plays`), its players, its
-  last sitting (and whether by hand) and its next (a time; not scheduled, `follows your play`, or
-  `never: …`), which its node's widget (its next sitting) and a view (`attention-view`,
-  **Sittings**, its input `person` bound to it; its page until 0.1.79, D177) show (D112). Each step
-  is published as `attention.step` (`planned`, `sitting`, `seen`, `busy`, `heard`, `stopped`), and
-  printed: `planned`, `busy` and `sitting` are routine, `debug` (bot-os.md D204), in the log and the
-  process log only while its node is followed closely, the others `info`; its sittings (those that
-  followed the owner counted apart: `3 sittings (1 following you)`), and those by hand, go in the
-  owner's summary (§4.17).
+  person act one after the other. **An alert window** (bot-os.md D249): each sitting (scheduled,
+  following the owner, or woken) stays open at least `alertS` from its start, as a person keeps
+  glancing at the chat, a duration drawn per sitting between its `minS` and `maxS` (240 seconds each
+  by default) from a seeded source of its own, never shortening a window still open; a player asks
+  until when (`AttentionHandle.alertUntil()`, in ms), and each of its sends and answers read keeps
+  it open at least `minS` from then (`keepAlert()`), as the owner's message and Wake now during the
+  sitting do. It is kept in its store (`state`, `alertUntil`), so a restart keeps it, and closes
+  when it stops or the bot goes off; the next scheduled sitting is still planned from a sitting's
+  start. It plays while its node runs and the instance is on; its safety stop (`kill`) stops its
+  node, and its players are inactive with it. Its read `status` gives its behaviours (`mode`:
+  `scheduled`, `follows your play`, both, or `never plays`), its players, its last sitting (and
+  whether by hand) and its next (a time; not scheduled, `follows your play`, or `never: …`),
+  `alertUntil` while its alert window is open, and `icon`, the icon its card draws (§2, D249): `eye`
+  while a sitting is alert (its window open, or a player still in it), else `eye-closed`; which its
+  node's widget (its next sitting) and a view (`attention-view`, **Sittings**, its input `person`
+  bound to it; its page until 0.1.79, D177) show (D112). Each step is published as `attention.step`
+  (`planned`, `sitting`, `seen`, `busy`, `heard`, `stopped`), and printed: `planned`, `busy` and
+  `sitting` are routine, `debug` (bot-os.md D204), in the log and the process log only while its
+  node is followed closely, the others `info`; its sittings (those that followed the owner counted
+  apart: `3 sittings (1 following you)`), and those by hand, go in the owner's summary (§4.17).
 - **`player`** (`packages/turns/src/player.ts`, bot-os.md D134): one plugin run as one node per game
   bot (P3, P17), in place of the turn actor, each with its own id, configuration, store, timer and
   state. Its ports: `chat`, a chat-out output on `telegram`, which sends to the private chat with
@@ -4376,34 +4385,40 @@ its bytes is for later.
   answer to (sent less than two minutes before), so that what that answer unlocks or holds is known
   (a bare turn another sent in the group, its bot's turn taken, is not sent again); then it plays
   its whole checklist, the turn included. A command it sent in the sitting goes again only if it
-  became ready again since (its readiness `since` after the send), at most 20 sends a sitting; when
-  nothing is left, it sleeps until the next sitting. Its next step is the durable timer `play`, and
-  the sitting it is in is kept in its store (`state`), so a restart takes the sitting up where it
-  was (one whose step came due more than 10 minutes before is dropped). Through a live chat-out edge
-  it sends through its outbox (refused `not connected`, it waits for the account, trying each
-  minute) and tells its state each command sent, with its message's id, which hands it to its parser
-  to pair the bot's answer (D141), and hands it off to every other player of its account, whatever
-  its chat, each telling its own state (D139, D140), its claim then ending; through a dry-run edge
-  (bot-os.md D64, as a new one is drawn) it logs each command (`sent`, `/play (dry run)`) and sends
-  nothing, each command once a sitting since no answer comes; a send refused or failed is not tried
-  again in that sitting, and a command its state declares none of is never played (said once). It
-  plays while its node runs and the instance is on; its safety stop (`kill`) stops its node
-  (`ctx.stop`), which drops its sitting until the owner clears the stop in the editor. It declares
-  no chat command, since two nodes would clash: the owner reaches each with `/plugins <id>` and its
-  read `status` (its chat, its commands, its last play and its next: its next step in a sitting,
-  else its person's next sitting, or `follows your play`), which its node's widget and a view
-  (`player-view`, **Plays**, its input `player` bound to it; its page until 0.1.79, D177) show
-  (D112). Each step is published as `player.step` (`sitting`, `sent`, `read`, `done`, `waiting`,
-  `failed`, `stopped`), and printed, at its level (bot-os.md D204): a sitting started, and one
-  `done` with nothing sent, are routine, `debug`; `failed` and `waiting` a `warning`; the others
-  `info`; its commands sent, by command, go in the owner's summary (§4.17, D92). The image offers
-  both (`src/main.ts`): the editor adds one `attention` node per person and one player per bot, each
-  on its own instance, its `chat` edge to the owner's `telegram-user` node, its `state` edge from
-  its bot's readiness state and its `attention` edge from its person. The turn parsers and the
-  readiness states are not the image's: each is made from a game's grammar and mechanics, so a
-  game's module offers them. **A game's module declares its commands' mechanics** on its state's
-  side (`ReadinessSpec.mechanics`, D132, D141): a cooldown (`{ "/daily": { cooldownMin: 1440 } }`),
-  a reset at set wall-clock times
+  became ready again since (its readiness `since` after the send), at most 20 sends a sitting (the
+  20th ends it). **Alert** (bot-os.md D249): with nothing in flight (no answer awaited, no settle,
+  no command of its due within `settleS`), it keeps looking every 5 seconds, silently, while its
+  person's alert window is open, each of its sends (a dry run's too) and answers read keeping the
+  window open longer (`keepAlert`), so that a command freed meanwhile (another player's boost, a
+  rest ending) is played in the sitting, after a reaction (D146) and D140's pick; the window over,
+  its sitting ends (`done`, `the alert window is over`) and it sleeps until the next. A sitting that
+  starts while it is still in the last keeps awaiting the answer the last awaited, so that it never
+  sends over it. Its next step is the durable timer `play`, and the sitting it is in is kept in its
+  store (`state`), so a restart takes the sitting up where it was (one whose step came due more than
+  10 minutes before is dropped). Through a live chat-out edge it sends through its outbox (refused
+  `not connected`, it waits for the account, trying each minute) and tells its state each command
+  sent, with its message's id, which hands it to its parser to pair the bot's answer (D141), and
+  hands it off to every other player of its account, whatever its chat, each telling its own state
+  (D139, D140), its claim then ending; through a dry-run edge (bot-os.md D64, as a new one is drawn)
+  it logs each command (`sent`, `/play (dry run)`) and sends nothing, each command once a sitting
+  since no answer comes; a send refused or failed is not tried again in that sitting, and a command
+  its state declares none of is never played (said once). It plays while its node runs and the
+  instance is on; its safety stop (`kill`) stops its node (`ctx.stop`), which drops its sitting
+  until the owner clears the stop in the editor. It declares no chat command, since two nodes would
+  clash: the owner reaches each with `/plugins <id>` and its read `status` (its chat, its commands,
+  its last play and its next: its next step in a sitting, else its person's next sitting, or
+  `follows your play`), which its node's widget and a view (`player-view`, **Plays**, its input
+  `player` bound to it; its page until 0.1.79, D177) show (D112). Each step is published as
+  `player.step` (`sitting`, `sent`, `read`, `done`, `waiting`, `failed`, `stopped`), and printed, at
+  its level (bot-os.md D204): a sitting started, and one `done` with nothing sent, are routine,
+  `debug`; `failed` and `waiting` a `warning`; the others `info`; its commands sent, by command, go
+  in the owner's summary (§4.17, D92). The image offers both (`src/main.ts`): the editor adds one
+  `attention` node per person and one player per bot, each on its own instance, its `chat` edge to
+  the owner's `telegram-user` node, its `state` edge from its bot's readiness state and its
+  `attention` edge from its person. The turn parsers and the readiness states are not the image's:
+  each is made from a game's grammar and mechanics, so a game's module offers them. **A game's
+  module declares its commands' mechanics** on its state's side (`ReadinessSpec.mechanics`, D132,
+  D141): a cooldown (`{ "/daily": { cooldownMin: 1440 } }`), a reset at set wall-clock times
   (`{ "/market": { resetsAt: { times: ["00:00"], timeZone: "Europe/Rome" } } }`, D165), an announced
   unlock (`{ "/chest": { unlock: { forMin: 30 } } }`, the announcement its parser's `announcedBy` or
   a reading's `unlocks`) and a reset

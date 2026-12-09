@@ -5,7 +5,8 @@
  * chat-out input (its out card); a service connector, whose account has no chat (`chat: false`,
  * D148), neither: today every one is an AI service. Seven kinds have a colour family and an icon; a
  * node of another (`agent`, `simulator`, which no plugin declares yet) or of none is drawn grey, with
- * no art. A plugin may name its own icon (its manifest's `icon`), drawn in its kind's colour. Pure,
+ * no art. A plugin may name its own icon (its manifest's `icon`), drawn in its kind's colour, and
+ * its running node's status one in its place (its `icon`, an attention's closed eye, D249). Pure,
  * tested apart from React.
  */
 import type { NodeView } from '#src/ui/api.ts';
@@ -53,11 +54,23 @@ export function kindOf(view: Pick<NodeView, 'kinds' | 'inputs' | 'outputs'>): Ca
   return first !== undefined && isKind(first) ? first : undefined;
 }
 
-/** The icon a card is drawn with: its plugin's own, if the editor knows it, else its kind's. */
+/** The icon a node's live status names (D249): its `icon`, a string, if it has one. */
+function statusIcon(status: unknown): string | undefined {
+  if (typeof status !== 'object' || status === null) return undefined;
+  const icon = (status as { icon?: unknown }).icon;
+  return typeof icon === 'string' ? icon : undefined;
+}
+
+/**
+ * The icon a card is drawn with: the one its running node's status names (D249), else its plugin's
+ * own, each if the editor knows it, else its kind's.
+ */
 export function iconOf(
-  view: Pick<NodeView, 'kinds' | 'inputs' | 'outputs' | 'icon'>
+  view: Pick<NodeView, 'kinds' | 'inputs' | 'outputs' | 'icon'>,
+  status?: unknown
 ): IconName | undefined {
   const kind = kindOf(view);
   if (kind === undefined) return undefined;
-  return view.icon !== undefined && isIconName(view.icon) ? view.icon : KIND_INFO[kind].icon;
+  const named = [statusIcon(status), view.icon].find((n) => n !== undefined && isIconName(n));
+  return named === undefined ? KIND_INFO[kind].icon : (named as IconName);
 }

@@ -14,14 +14,17 @@ import {
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  ALERT_ICON,
   ATTENTION,
   attentionConfig,
   type AttentionHandle,
   attentionPlugin,
   type AttentionStatus,
   attentionViewPlugin,
+  DEFAULT_ALERT_S,
   FOLLOWS,
   NEVER,
+  RESTING_ICON,
   type Sitting,
   SITTING_TIMER,
 } from './attention.ts';
@@ -167,6 +170,18 @@ describe('attentionConfig', () => {
     expect(json.properties['minGapMin']?.default).toBe(17);
   });
 
+  it('keeps a sitting alert four minutes by default, a draw between its bounds (D249)', () => {
+    expect(DEFAULT_ALERT_S).toBe(240);
+    expect(attentionConfig.parse({}).alertS).toEqual({ minS: 240, maxS: 240 });
+    expect(attentionConfig.parse({ alertS: { minS: 60, maxS: 120 } }).alertS).toEqual({
+      minS: 60,
+      maxS: 120,
+    });
+    expect(() => attentionConfig.parse({ alertS: { minS: 300 } })).toThrow(
+      'maxS must not be under minS'
+    );
+    expect(() => attentionConfig.parse({ alertS: { minS: -1, maxS: 0 } })).toThrow();
+  });
   it('is scheduled by default and follows nothing; its schedule checked only while scheduled', () => {
     expect(attentionConfig.parse({})).toMatchObject({
       scheduled: true,
@@ -205,7 +220,7 @@ describe('attentionConfig', () => {
       expect(p[key]?.shownWhen, key).toEqual({ scheduled: true });
     expect(p['listen']?.shownWhen).toEqual({ followsMyPlay: true });
     expect(p['followDelayS']?.shownWhen).toEqual({ followsMyPlay: true });
-    for (const key of ['scheduled', 'followsMyPlay', 'reaction', 'seed'])
+    for (const key of ['scheduled', 'followsMyPlay', 'reaction', 'alertS', 'seed'])
       expect(p[key]?.shownWhen, key).toBeUndefined();
     // Its two behaviours first.
     expect(Object.keys(p).slice(0, 2)).toEqual(['scheduled', 'followsMyPlay']);
@@ -478,13 +493,96 @@ describe('attention', () => {
 describe('its two behaviours: scheduled, and following your play (D138)', () => {
   const follows = { followsMyPlay: true, listen: [QUEST_CHAT] };
 
+  it('keeps each sitting alert a window drawn between its bounds (D249)', async () => {
+    const r = await run([fakePlayer('a', [])], {
+      config: { scheduled: false, alertS: { minS: 60, maxS: 120 } },
+    });
+    expect(r.status()).toMatchObject({ icon: RESTING_ICON });
+    expect(r.status()).not.toHaveProperty('alertUntil');
+    const windows: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const now = r.kit.clock.now();
+      await r.kit.core.controls.act(ATTENTION, 'sitNow', {});
+      expect(r.status().icon).toBe(ALERT_ICON);
+      windows.push((r.status().alertUntil as number) - now);
+      r.kit.runUntil(now + 5 * MIN);
+      expect(r.status().icon).toBe(RESTING_ICON);
+    }
+    for (const w of windows) {
+      expect(w).toBeGreaterThanOrEqual(60_000);
+      expect(w).toBeLessThanOrEqual(120_000);
+    }
+    expect(new Set(windows).size).toBeGreaterThan(1);
+    await r.kit.stop();
+  });
+
+  it('keeps a sitting alert on your message and on Wake now, and while a player is busy in it (D249)', async () => {
+    const log: string[] = [];
+    let busy = false;
+    const r = await run([fakePlayer('a', log, { busy: () => busy })], {
+      config: { scheduled: false, ...follows, alertS: { minS: 60, maxS: 60 } },
+      reads: [QUEST_CHAT],
+    });
+    await r.kit.core.controls.act(ATTENTION, 'sitNow', {});
+    expect(r.status()).toMatchObject({ alertUntil: T0 + 60_000, icon: ALERT_ICON });
+    busy = true;
+    r.kit.runUntil(T0 + 30_000);
+    r.say(QUEST_CHAT, '/play');
+    expect(r.status().alertUntil).toBe(T0 + 90_000);
+    r.kit.runUntil(T0 + 40_000);
+    await r.kit.core.controls.act(ATTENTION, 'sitNow', {});
+    expect(r.status().alertUntil).toBe(T0 + 100_000);
+    expect(log).toEqual(['a #1 at 0', 'a again', 'a again']);
+    // Its window over, a player still busy in the sitting: alert still.
+    r.kit.runUntil(T0 + 200_000);
+    expect(r.status()).not.toHaveProperty('alertUntil');
+    expect(r.status().icon).toBe(ALERT_ICON);
+    busy = false;
+    expect(r.status().icon).toBe(RESTING_ICON);
+    // A sitting that follows a message, due while a player is in one: open again from then.
+    r.say(QUEST_CHAT, 'hi');
+    busy = true;
+    r.kit.runUntil(T0 + 203_000);
+    expect(r.status().alertUntil).toBe(T0 + 263_000);
+    expect(log.at(-1)).toBe('a again');
+    // Off: no window open, not even once on again.
+    r.kit.core.controls.turnOff();
+    expect(r.status()).not.toHaveProperty('alertUntil');
+    expect(r.status().icon).toBe(RESTING_ICON);
+    r.kit.core.controls.turnOn();
+    busy = false;
+    expect(r.status()).toMatchObject({ icon: RESTING_ICON });
+    expect(r.status()).not.toHaveProperty('alertUntil');
+    await r.kit.stop();
+  });
+
+  it('keeps its alert window across a restart (D249)', async () => {
+    const r = await run([fakePlayer('a', [])], {
+      config: { scheduled: false },
+      documents: {
+        [ATTENTION]: {
+          state: { last: { t: T0 - MIN, byHand: false }, sittings: 2, alertUntil: T0 + MIN },
+        },
+      },
+    });
+    expect(r.status()).toMatchObject({ alertUntil: T0 + MIN, icon: ALERT_ICON });
+    r.kit.runUntil(T0 + MIN);
+    expect(r.status().icon).toBe(RESTING_ICON);
+    await r.kit.stop();
+  });
+
   it('plans nothing when not scheduled, and says it never plays', async () => {
     const log: string[] = [];
     const r = await run([fakePlayer('a', log)], {
       // The schedule left as written, invalid, does not matter.
       config: { scheduled: false, minGapMin: 0 },
     });
-    expect(r.status()).toEqual({ mode: 'never plays', players: 1, next: NEVER });
+    expect(r.status()).toEqual({
+      mode: 'never plays',
+      players: 1,
+      next: NEVER,
+      icon: RESTING_ICON,
+    });
     r.kit.runUntil(T0 + 24 * 60 * MIN);
     expect(log).toEqual([]);
     r.kit.core.controls.turnOff();

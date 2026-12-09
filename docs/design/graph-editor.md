@@ -77,6 +77,14 @@ every colour of its family is computed (§11).
 - **A plugin may name its own icon**, in its kind's colour: an optional manifest field `icon`, one
   of the editor's icon names (`icons.json`); an unknown name falls back to the kind's. Today:
   `collection` names `table`, `script` names `code`, `owner-notice` names `bell`.
+- **A running node's status may name the icon its card draws** (D249), overriding its manifest's
+  `icon` (or its kind's) while it says so: its `status` read's `icon`, one of the editor's names,
+  read from what the editor already polls (`GET /status`); an unknown name falls back as the
+  manifest's does. The card's band, its art and its zoomed-out emblem draw it, and its row in a
+  collapsed subgraph; a node not running draws its manifest's or kind's. Today `attention` names
+  `eye` while a sitting is alert and `eye-closed` otherwise: a closed eye, the open eye's lower lid
+  as one curve with three lashes below it, stroke paths in the set's style, two-tone as every card's
+  art.
 - **`stats` becomes `state`** in the manifest's kinds (D179's list), with a load-time alias so that
   modules declaring `stats` keep loading. `owner-notice` declares `actor`: it only sends.
 - **`service` becomes `ai`** as a card kind (`kinds.ts`). A service connector that is not an AI

@@ -25,6 +25,12 @@
  *   started (`ready`), so that a restart after the owner played does not play at once.
  * - A sitting due while the person is still busy with the last (a reaction reserved past now) waits
  *   a gap after that.
+ * - **An alert window** (bot-os.md D249): each sitting stays open at least `alertS` (a draw between
+ *   its `minS` and `maxS`) from its start, as a person keeps glancing at the chat after sitting
+ *   down; its players look again meanwhile, so that a command freed during it (another player's
+ *   boost, a rest ending) is played in it. Each send and answer read of a player (`keepAlert`),
+ *   and the owner's message during it, keep it open at least `minS` from then. Its next sitting is
+ *   still planned from the sitting's start.
  * - **Reaction:** a player asks when the person acts next (`react`), after reading `length`
  *   characters; it reserves that moment, so that the players of one person act one after the
  *   other, never in the same second.
@@ -35,7 +41,8 @@
  *   the owner's), it drops its plan, and its players are inactive with it (a required input).
  *
  * Its read `status` gives its behaviours, its players, its last sitting and its next (not
- * scheduled, `follows your play`), which its node's widget (its
+ * scheduled, `follows your play`), when its alert window ends, and the icon its card draws (an open
+ * eye while a sitting is alert, a closed one otherwise, D249), which its node's widget (its
  * next sitting, on its card) and page (Sittings) show (D112). Its action `sitNow` starts a sitting
  * at once, its card's **Wake now** (its quick action, D181). Each step is published as
  * `attention.step`, with its node's id. It knows no game and sends nothing.
@@ -66,6 +73,11 @@ export const SITTING_GRACE_MS = 10 * 60_000;
 export const FOLLOW_TIMER = 'follow';
 /** How long after the owner's message a sitting that follows it starts, by default. */
 export const DEFAULT_FOLLOW_DELAY_S = 3;
+/** Its card's icon while a sitting is alert, and otherwise (D249). */
+export const ALERT_ICON = 'eye';
+export const RESTING_ICON = 'eye-closed';
+/** How long a sitting stays alert, by default (D249): the minutes a person keeps glancing. */
+export const DEFAULT_ALERT_S = 240;
 /** Its next sitting, when it plans none of its own (D138). */
 export const FOLLOWS = 'follows your play';
 export const NEVER = 'never: neither scheduled nor following your play';
@@ -101,6 +113,13 @@ export interface AttentionPlayer {
 export interface AttentionHandle {
   /** Joins its sittings; the function returned leaves them. */
   join(player: AttentionPlayer): () => void;
+  /**
+   * Until when its sittings' alert window is open (D249), in ms; none open: a moment past. A player
+   * in a sitting with nothing in flight keeps looking until then.
+   */
+  alertUntil(): number;
+  /** A player sent or read an answer (D249): the window stays open at least `minS` from now. */
+  keepAlert(): void;
   /**
    * When the person acts next, after reading `length` characters (an answer; none: a glance), as
    * of now, or of `after` if later (a moment awaited, D146): that moment, reserved, so that the
@@ -140,6 +159,24 @@ const reactionShape = z
       .default(0.1)
       .describe('The chance that the person takes longer, distracted'),
     longMaxS: z.number().min(0).default(60).describe('The most seconds a longer one adds'),
+  })
+  .refine((r) => r.maxS >= r.minS, { message: 'maxS must not be under minS', path: ['maxS'] });
+
+/** How long a sitting stays alert (D249), each field with its default. */
+const alertShape = z
+  .object({
+    minS: z
+      .number()
+      .min(0)
+      .default(DEFAULT_ALERT_S)
+      .describe(
+        'The least seconds a sitting stays open from its start; each send, answer read or message of yours keeps it open this long from then'
+      ),
+    maxS: z
+      .number()
+      .min(0)
+      .default(DEFAULT_ALERT_S)
+      .describe('The most seconds a sitting stays open from its start'),
   })
   .refine((r) => r.maxS >= r.minS, { message: 'maxS must not be under minS', path: ['maxS'] });
 
@@ -231,6 +268,11 @@ export const attentionConfig = z
     reaction: reactionShape
       .default(() => reactionShape.parse({}))
       .describe('How fast they act within a sitting'),
+    alertS: alertShape
+      .default(() => alertShape.parse({}))
+      .describe(
+        'How long a sitting stays alert: its players keep looking, as a person keeps glancing at the chat, so that a command ready meanwhile is played in it'
+      ),
     seed: z
       .number()
       .int()
@@ -256,10 +298,14 @@ export const attentionConfig = z
   });
 export type AttentionConfig = z.output<typeof attentionConfig>;
 
-/** What it keeps: its last sitting (the person's by hand too) and the last one's number. */
+/**
+ * What it keeps: its last sitting (the person's by hand too), the last one's number, and until when
+ * its alert window is open (D249).
+ */
 export interface AttentionState {
   last?: { t: number; byHand: boolean };
   sittings?: number;
+  alertUntil?: number;
 }
 
 export interface AttentionStatus {
@@ -269,6 +315,10 @@ export interface AttentionStatus {
   last?: number;
   byHand?: boolean;
   next?: number | string;
+  /** When its alert window ends, while it is open (D249). */
+  alertUntil?: number;
+  /** The icon its card draws (D249): an open eye while a sitting is alert, else a closed one. */
+  icon: string;
 }
 
 const stepSchema = z.object({
@@ -336,6 +386,12 @@ export function attentionPlugin(): Plugin {
               last: z.number().optional().describe('Last sitting'),
               byHand: z.boolean().optional().describe('By hand'),
               next: z.union([z.number(), z.string()]).optional().describe('Next sitting'),
+              alertUntil: z.number().optional().describe('Alert until'),
+              icon: z
+                .string()
+                .describe(
+                  'The icon its card draws: an open eye while a sitting is alert, a closed one otherwise'
+                ),
             }),
           },
         },
@@ -411,12 +467,16 @@ class Attention {
   private readonly c: AttentionConfig;
   private readonly planner: Planner;
   private readonly rng: Rng;
+  /** Its alert windows' draws (D249), apart, so that its reactions draw as before. */
+  private readonly alertRng: Rng;
   private readonly players = new Map<string, AttentionPlayer>();
   private last: AttentionState['last'];
   private sittings: number;
   private plan: Plan | undefined;
   /** Until when the person is busy: the last reaction reserved. */
   private busyUntil = 0;
+  /** Until when its sittings' alert window is open (D249), kept across a restart. */
+  private alertUntil: number;
   private stopped = false;
   /** Its sittings by how they went (`sat`, `by hand`), for the summary. */
   private readonly tally: Tally;
@@ -426,11 +486,13 @@ class Attention {
     this.c = ctx.config as AttentionConfig;
     const seed = this.c.seed ?? (ctx.clock.now() ^ hash(ctx.id)) >>> 0;
     this.rng = new Rng(seed);
+    this.alertRng = new Rng(seed ^ 0x2545f491);
     // Its nights drawn from their date and its id: a restart keeps them.
     this.planner = new Planner(this.c, new Rng(seed ^ 0x5bd1e995), ctx.id);
     const kept = ctx.store.read<AttentionState>('state');
     this.last = kept?.last;
     this.sittings = kept?.sittings ?? 0;
+    this.alertUntil = kept?.alertUntil ?? 0;
     this.tally = new Tally(ctx.clock);
     this.plan = ctx.scheduler.get(SITTING_TIMER)?.payload as Plan | undefined;
   }
@@ -456,10 +518,12 @@ class Attention {
       pause: (reason: string) => {
         this.stopped = true;
         this.ctx.scheduler.cancel(FOLLOW_TIMER);
+        this.closeAlert();
         this.drop(`stopped: ${reason}`);
       },
       off: () => {
         this.ctx.scheduler.cancel(FOLLOW_TIMER);
+        this.closeAlert();
         this.drop('the bot is off');
       },
       on: () => {
@@ -480,6 +544,8 @@ class Attention {
             if (this.players.get(node) === player) this.players.delete(node);
           };
         },
+        alertUntil: () => this.alertUntil,
+        keepAlert: () => this.keepAlert(),
         react: (o = {}) => this.react(o.length ?? 0, o.after),
         next: () => this.next(),
       }),
@@ -500,12 +566,14 @@ class Attention {
       return { started: false, detail: 'not playing: it is stopped, or the bot is off' };
     if (this.inSitting()) {
       this.step('heard', 'woken by the owner in a sitting: its players look again');
+      this.keepAlert();
       for (const p of [...this.players.values()]) if (p.inSitting()) p.again();
       return { started: false, detail: 'in a sitting already: its players look again' };
     }
     this.ctx.scheduler.cancel(FOLLOW_TIMER);
     const now = this.ctx.clock.now();
     this.sittings++;
+    this.alert(now);
     this.remember({ t: now, byHand: false });
     this.tally.add('sat');
     const sitting: Sitting = { id: this.sittings, start: now };
@@ -518,12 +586,42 @@ class Attention {
 
   private status(): AttentionStatus {
     const next = this.next();
+    const open = this.playing() && this.alertUntil > this.ctx.clock.now();
+    // Alert while its window is open, or while a player of the sitting has something in flight.
+    const alert = open || (this.playing() && this.inSitting());
     return {
       mode: this.mode(),
       players: this.players.size,
       ...(this.last === undefined ? {} : { last: this.last.t, byHand: this.last.byHand }),
       ...(next === undefined ? {} : { next }),
+      ...(open ? { alertUntil: this.alertUntil } : {}),
+      icon: alert ? ALERT_ICON : RESTING_ICON,
     };
+  }
+
+  /**
+   * A sitting starts at `now` (D249): its alert window, drawn between `alertS`'s `minS` and
+   * `maxS`, never shortening one still open.
+   */
+  private alert(now: number): void {
+    const a = this.c.alertS;
+    const ms = Math.round((a.minS + this.alertRng.next() * (a.maxS - a.minS)) * 1000);
+    this.alertUntil = Math.max(this.alertUntil, now + ms);
+  }
+
+  /** A send, an answer read, or the owner's message in a sitting: open `minS` more from now. */
+  private keepAlert(): void {
+    const until = this.ctx.clock.now() + Math.round(this.c.alertS.minS * 1000);
+    if (until <= this.alertUntil) return;
+    this.alertUntil = until;
+    this.keep();
+  }
+
+  /** Stopped, or the bot off: no window open (D249). */
+  private closeAlert(): void {
+    if (this.alertUntil === 0) return;
+    this.alertUntil = 0;
+    this.keep();
   }
 
   /** Its behaviours, in words (D138). */
@@ -569,6 +667,7 @@ class Attention {
     if (!(this.c.listen ?? []).some((c) => inChat(m, c))) return;
     if (this.inSitting()) {
       this.step('heard', 'a message of yours: its players look again');
+      this.keepAlert();
       for (const p of [...this.players.values()]) if (p.inSitting()) p.again();
       return;
     }
@@ -589,11 +688,13 @@ class Attention {
   private follow(): void {
     if (!this.playing()) return;
     if (this.inSitting()) {
+      this.keepAlert();
       for (const p of [...this.players.values()]) if (p.inSitting()) p.again();
       return;
     }
     const now = this.ctx.clock.now();
     this.sittings++;
+    this.alert(now);
     this.remember({ t: now, byHand: true });
     this.tally.add('followed');
     const sitting: Sitting = { id: this.sittings, start: now, follow: true };
@@ -679,6 +780,7 @@ class Attention {
       return;
     }
     this.sittings++;
+    this.alert(now);
     this.remember({ t: now, byHand: false });
     this.tally.add('sat');
     const sitting: Sitting = { id: this.sittings, start: now };
@@ -689,7 +791,15 @@ class Attention {
 
   private remember(last: NonNullable<AttentionState['last']>): void {
     this.last = last;
-    this.ctx.store.write('state', { last, sittings: this.sittings } satisfies AttentionState);
+    this.keep();
+  }
+
+  private keep(): void {
+    this.ctx.store.write('state', {
+      ...(this.last === undefined ? {} : { last: this.last }),
+      sittings: this.sittings,
+      ...(this.alertUntil === 0 ? {} : { alertUntil: this.alertUntil }),
+    } satisfies AttentionState);
   }
 
   /**

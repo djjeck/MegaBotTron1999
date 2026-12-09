@@ -54,7 +54,8 @@ export function memberOf(view: NodeView, d: PluginNodeData): DeckMember {
   return {
     id: view.id,
     kind: kind === undefined ? 'kind-none' : `kind-${kind}`,
-    icon: iconOf(view),
+    // Its status's own while it runs (D249), as its card's.
+    icon: iconOf(view, d.live?.state === 'running' ? d.live.status : undefined),
     state,
     reason: d.live?.reason ?? state.pill?.text,
     login,

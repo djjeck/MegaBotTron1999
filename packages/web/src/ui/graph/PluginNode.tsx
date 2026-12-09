@@ -356,7 +356,8 @@ export function PluginNode({ data, selected }: NodeProps<PluginNodeType>) {
   const inputs = Object.entries(view.inputs);
   const outputs = Object.entries(view.outputs);
   const kind = kindOf(view);
-  const icon = iconOf(view);
+  // Its status's own while it runs (D249), else its plugin's, else its kind's.
+  const icon = iconOf(view, live?.state === 'running' ? live.status : undefined);
   const widget = view.widget;
   const now = useNow(widget?.show === 'until' && live?.state === 'running');
   // Its tier, from the map's zoom: it is drawn again only when its tier changes.

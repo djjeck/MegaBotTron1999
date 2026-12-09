@@ -16,8 +16,13 @@ import {
   type GraphInput,
 } from '@megabottron1999/core';
 import { describe, expect, it } from 'vitest';
-import { ATTENTION, attentionPlugin, type AttentionStatus } from '#src/attention.ts';
-import { ANSWER_POLL_MS, PLAYER, playerPlugin } from '#src/player.ts';
+import {
+  ATTENTION,
+  attentionPlugin,
+  type AttentionStatus,
+  DEFAULT_ALERT_S,
+} from '#src/attention.ts';
+import { ANSWER_POLL_MS, MAX_SENDS_PER_SITTING, PLAYER, playerPlugin } from '#src/player.ts';
 import { type Readiness } from '#src/readiness.ts';
 import { readinessPlugin, STATE_DOC } from '#src/state-plugin.ts';
 import {
@@ -76,15 +81,21 @@ function parser(b: Bot, pair: Pairing = firstInPrivate) {
   });
 }
 
-/** A bot's readiness state (D141): LoreBot's boost, once an hour, ends its turn's rest. */
-function state(b: Bot) {
+/**
+ * A bot's readiness state (D141): LoreBot's boost, once an hour (or every `boostCooldownMin`),
+ * ends its turn's rest.
+ */
+function state(b: Bot, boostCooldownMin = 60) {
   return readinessPlugin({
     id: `${b.id}-ready`,
     parser: { id: b.id, ...vocabularyOf(b) },
     ...('boost' in b
       ? {
           mechanics: {
-            '/boost': { cooldownMin: 60, effects: [{ command: '/quest', clear: true as const }] },
+            '/boost': {
+              cooldownMin: boostCooldownMin,
+              effects: [{ command: '/quest', clear: true as const }],
+            },
           },
         }
       : {}),
@@ -176,6 +187,10 @@ interface RunOptions {
    * pairing.
    */
   standalone?: Partial<Record<Bot['id'], Pairing>>;
+  /** LoreBot's boost held until then, as its state knows it (D249). */
+  boostReadyAt?: number;
+  /** LoreBot's boost's cooldown, in minutes (60 by default). */
+  boostCooldownMin?: number;
 }
 
 async function run(o: RunOptions = {}) {
@@ -190,7 +205,12 @@ async function run(o: RunOptions = {}) {
           [STATE_DOC]: {
             state: {
               readiness: {
-                commands: { '/play': { readyAt: until, why: 'its rest after a turn' } },
+                commands: {
+                  '/play': { readyAt: until, why: 'its rest after a turn' },
+                  ...(id === 'lore' && o.boostReadyAt !== undefined
+                    ? { '/boost': { readyAt: o.boostReadyAt, why: 'its cooldown' } }
+                    : {}),
+                },
                 holds: {},
               },
             },
@@ -299,7 +319,7 @@ async function run(o: RunOptions = {}) {
   kit.core.register(
     fakeConnectorPlugin(TELEGRAM_USER, group),
     ...BOTS.map((b) => parser(b, standalone[b.id])),
-    ...BOTS.map(state),
+    ...BOTS.map((b) => state(b, o.boostCooldownMin)),
     attentionPlugin(),
     playerPlugin()
   );
@@ -507,6 +527,107 @@ describe('a bot that answers in the group with a message of its own, not a reply
     expect(r.stepsOf('quest-player', 'read')).toEqual([]);
     expect(r.turn('quest')).not.toHaveProperty('answer');
     expect(unanswered.map((n) => n.node)).toEqual(['quest-player']);
+    await r.kit.stop();
+  });
+});
+
+describe('an alert sitting: its players keep looking for its window (D249)', () => {
+  /** alice, following her own messages in the group, each reaction 4 s. */
+  const following = {
+    scheduled: false,
+    followsMyPlay: true,
+    listen: [GROUP],
+    reaction: { minS: 4, maxS: 4, longChance: 0 },
+  };
+  const ALERT = DEFAULT_ALERT_S * 1000;
+  const m = T0 + 10 * MIN;
+
+  it('plays a turn another player’s boost freed a minute into the sitting, in that sitting', async () => {
+    const r = await run({
+      attention: following,
+      listen: true,
+      bob: ['quest', 'duel'],
+      // LoreBot's boost in the group, its cooldown over a minute into the sitting; its turn in
+      // private, by another player of alice's, sent as soon as ready (no margin).
+      players: { lore: { commands: [{ command: '/boost' }] } },
+      privateChat: { commands: [{ command: '/play', forms: ['/play'] }], marginS: 0 },
+      resting: { lore: T0 + 5 * 60 * MIN },
+      boostReadyAt: m + MIN,
+    });
+    await r.until(m);
+    r.group.byHand(GROUP, 'hello');
+    await r.until(m + ALERT + 3 * MIN);
+    expect(r.group.sent.map((s) => `${s.chat} ${s.text}`)).toEqual([
+      `${GROUP} /boost`,
+      '@LoreBot /play',
+    ]);
+    expect(r.group.replies.some((x) => x.text.startsWith('Too soon'))).toBe(false);
+    // One sitting, the one that followed alice's message.
+    expect(r.read<AttentionStatus>('alice', 'status')).toMatchObject({ last: m + 3000 });
+    const [boost] = r.stepsOf('lore-player', 'sent');
+    const [play] = r.stepsOf('lore-private', 'sent');
+    // The boost once ready, a minute in; the turn it freed after its answer, and a reaction.
+    expect(boost?.t).toBeGreaterThanOrEqual(m + MIN);
+    expect((play?.t as number) - (boost?.t as number)).toBeGreaterThanOrEqual(1000 + 4000);
+    expect(r.stepsOf('lore-private', 'done').map((e) => e['detail'])).toEqual([
+      'sitting #1 done: the alert window is over',
+    ]);
+    await r.kit.stop();
+  });
+
+  it('plays a rest that ends 30 s after a message it followed, each send and answer keeping it open', async () => {
+    const r = await run({
+      attention: following,
+      listen: true,
+      bob: ['duel', 'lore'],
+      resting: { quest: m + 30_000 },
+    });
+    const status = () => r.read<AttentionStatus>('alice', 'status');
+    await r.until(m);
+    expect(status()).not.toHaveProperty('alertUntil');
+    expect(status().icon).toBe('eye-closed');
+    r.group.byHand(GROUP, 'hello');
+    await r.until(m + 3000);
+    // Alert from the sitting's start, for its window.
+    expect(status()).toMatchObject({ alertUntil: m + 3000 + ALERT, icon: 'eye' });
+    const step = async (event: string) => {
+      while (r.stepsOf('quest-player', event).length === 0) await r.until(r.kit.clock.now() + 1000);
+      return r.stepsOf('quest-player', event)[0]?.t as number;
+    };
+    const sent = await step('sent');
+    expect(r.texts()).toEqual(['/play@QuestBot']);
+    // Its rest over, and its margin, then sent within the sitting.
+    expect(sent).toBeGreaterThanOrEqual(m + 35_000);
+    expect(status().alertUntil).toBe(sent + ALERT);
+    const read = await step('read');
+    expect(status().alertUntil).toBe(read + ALERT);
+    const done = await step('done');
+    // Nothing left in flight: over when its window is.
+    expect(done).toBe(read + ALERT);
+    expect(r.stepsOf('quest-player', 'done')[0]?.['detail']).toBe(
+      'sitting #1 done: the alert window is over'
+    );
+    expect(status()).not.toHaveProperty('alertUntil');
+    expect(status().icon).toBe('eye-closed');
+    await r.kit.stop();
+  });
+
+  it('ends a sitting at its most sends, its window open still', async () => {
+    const r = await run({
+      // A boost every 6 s: it and the turn free each other forever.
+      boostCooldownMin: 0.1,
+      bob: ['quest', 'duel'],
+      players: { lore: { commands: [{ command: '/play' }, { command: '/boost' }] } },
+    });
+    await r.until(r.first() + 15 * MIN);
+    // The turn and the boost, each freeing the other: the guard ends it.
+    expect(r.sent('lore-player')).toHaveLength(MAX_SENDS_PER_SITTING);
+    const done = r.stepsOf('lore-player', 'done');
+    expect(done.map((e) => e['detail'])).toEqual([
+      `sitting #1 done: ${MAX_SENDS_PER_SITTING} sends, the most in one`,
+    ]);
+    const last = r.stepsOf('lore-player', 'sent').at(-1)?.t as number;
+    expect(done[0]?.t).toBeLessThan(last + ALERT);
     await r.kit.stop();
   });
 });
