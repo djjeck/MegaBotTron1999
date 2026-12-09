@@ -12,6 +12,7 @@ import {
   type Item,
   macDate,
   macPageHtml,
+  mediaBlock,
   pageHtml,
   runParse,
   tgDate,
@@ -20,7 +21,7 @@ import {
 } from '#test/helpers.ts';
 import { tempDir } from '#test/temp-dir.ts';
 import { iterPages } from './files.ts';
-import { exportKey, ExportParser, pageKey, sortMessages } from './html.ts';
+import { exportKey, ExportParser, htmlMedia, pageKey, sortMessages } from './html.ts';
 import { parsePages } from './merge.ts';
 
 /** The test exports' dates are in New York's winter time (UTC-05:00, test/helpers.ts). */
@@ -79,11 +80,108 @@ describe('common parsing', () => {
     expect(p.messages.map((m) => m.id)).toStrictEqual([1000, 1001, 1002, 1003]); // services skipped
   });
 
-  it('message_without_text_is_skipped_but_sets_sender', () => {
-    const media: Item = { id: 7, date: tgDate(0), sender: 'Bob', text: null };
+  it('media_without_text_is_kept_with_its_media_and_sets_sender', () => {
+    const media: Item = { id: 7, date: tgDate(0), sender: 'Bob', text: null, reply_to: 5 };
     const follow: Item = { id: 8, date: tgDate(1), sender: 'Bob', text: 'seen?', _joined: true };
     const p = parseHtml('G', [media, follow]);
-    expect(p.messages.map((m) => [m.id, m.sender])).toStrictEqual([[8, 'Bob']]);
+    expect(p.messages.map((m) => [m.id, m.sender, m.text, m.reply_to, m.media])).toStrictEqual([
+      [7, 'Bob', '', 5, { kind: 'sticker', emoji: '🍐' }],
+      [8, 'Bob', 'seen?', null, undefined],
+    ]);
+  });
+});
+
+describe('media (D246)', () => {
+  /** One message per block, by Bob, the block alone or before a caption. */
+  const page = (blocks: readonly string[], caption?: string): ExportMessage[] => {
+    const body = blocks.map(
+      (b, i) =>
+        `<div class="message default clearfix" id="message${i + 1}"><div class="body">` +
+        `<div class="pull_right date details" title="${tgDate(i)}">12:00</div>` +
+        `<div class="from_name">Bob</div>${b}` +
+        (caption === undefined ? '' : `<div class="text">${caption}</div>`) +
+        '</div></div>'
+    );
+    const p = new ExportParser();
+    p.feed(`<div class="page_header"><div class="text bold">G</div></div>${body.join('\n')}`);
+    p.close();
+    return p.messages;
+  };
+
+  it('tells_each_kind_by_its_class_and_title_as_live', () => {
+    const cases: [string, string, unknown][] = [
+      ['media_photo', 'Photo', { kind: 'photo' }],
+      ['media_photo', 'Sticker 🍐', { kind: 'sticker', emoji: '🍐' }],
+      ['media_photo', 'Sticker', { kind: 'sticker' }],
+      ['media_photo', 'Self-destructing photo', { kind: 'photo' }],
+      ['media_photo', 'Something new', { kind: 'other' }],
+      ['media_video', 'GIF', { kind: 'animation' }],
+      ['media_video', 'Animation', { kind: 'animation' }],
+      ['media_video', 'Video', { kind: 'video' }],
+      ['media_video', 'Video file', { kind: 'video' }],
+      ['media_video', 'Video message', { kind: 'round' }],
+      ['media_video', 'Something new', { kind: 'other' }],
+      ['media_voice_message', 'Voice message', { kind: 'voice' }],
+      ['media_audio_file', 'The Band – Song', { kind: 'audio', title: 'The Band Song' }],
+      ['media_audio_file', 'song.mp3', { kind: 'audio' }],
+      ['media_file', 'pear.png', { kind: 'file' }],
+      ['block_link media_location', 'Location', { kind: 'location' }],
+      ['media_live_location', 'Live location', { kind: 'location' }],
+      ['media_venue', 'The Inn', { kind: 'venue', title: 'The Inn' }],
+      ['media_contact', 'Alice Liddell', { kind: 'contact', title: 'Alice Liddell' }],
+      ['media_contact', ' ', { kind: 'contact' }],
+      ['media_game', 'Quest', { kind: 'game', title: 'Quest' }],
+      ['media_invoice', 'A pear', { kind: 'other' }],
+    ];
+    const messages = page(cases.map(([cls, title]) => mediaBlock(cls, title)));
+    expect(messages.map((m) => m.media)).toStrictEqual(cases.map(([, , media]) => media));
+    expect(messages.every((m) => m.text === '')).toBe(true);
+    expect(htmlMedia('call', 'Outgoing')).toBeUndefined();
+  });
+
+  it('a_call_carries_nothing_and_a_block_without_title_its_class_alone', () => {
+    const call =
+      '<div class="media_wrap clearfix"><div class="media clearfix pull_left media_call success"><div class="body"><div class="title bold">Outgoing</div></div></div></div>';
+    expect(page([call])).toStrictEqual([]);
+    expect(page([call], 'hi').map((m) => m.media)).toStrictEqual([undefined]);
+    const bare =
+      '<div class="media_wrap clearfix"><div class="media clearfix pull_left media_voice_message"></div></div>';
+    expect(page([bare]).map((m) => m.media)).toStrictEqual([{ kind: 'voice' }]);
+  });
+
+  it('reads_a_shown_file_and_a_poll', () => {
+    const wrap = (cls: string, img: string): string =>
+      `<a class="${cls} clearfix pull_left" href="photos/x.jpg"><img class="${img}" src="photos/x.jpg"></a>`;
+    const poll =
+      '<div class="media_wrap clearfix"><div class="media_poll"><div class="question bold">Pears?</div>' +
+      '<div class="details">Poll</div><div class="answer">- Yes <span class="details">2 votes</span></div>' +
+      '<div class="answer">- No</div><div class="answer">- </div><div class="total details">2 votes</div></div></div>';
+    const empty = '<div class="media_wrap clearfix"><div class="media_poll"></div></div>';
+    expect(
+      page([
+        wrap('photo_wrap', 'photo'),
+        `<div class="media_wrap clearfix">${wrap('sticker_wrap', 'sticker')}</div>`,
+        wrap('animated_wrap', 'animated'),
+        wrap('video_file_wrap', 'video_file'),
+        poll,
+        empty,
+      ]).map((m) => m.media)
+    ).toStrictEqual([
+      { kind: 'photo' },
+      { kind: 'sticker' },
+      { kind: 'animation' },
+      { kind: 'video' },
+      { kind: 'poll', title: 'Pears?', options: ['Yes', 'No'] },
+      { kind: 'poll' },
+    ]);
+    // Captioned: the caption is its text, the media kept beside it.
+    expect(page([wrap('photo_wrap', 'photo')], 'A pear.')).toMatchObject([
+      { text: 'A pear.', media: { kind: 'photo' } },
+    ]);
+    // A link's preview is no media, as live.
+    const preview =
+      '<div class="media_wrap clearfix"><div class="webpage_preview"><div class="title bold">Example</div></div></div>';
+    expect(page([preview], 'https://example.net')[0]).not.toHaveProperty('media');
   });
 });
 
@@ -348,7 +446,8 @@ describe('attached text files', () => {
       const p = new ExportParser();
       p.feed(pageHtml(BOT, dm(file).messages), files);
       p.close();
-      expect(p.messages[1]).toStrictEqual(dm(file).clean()[1]);
+      // The file's block says what the message carries, its text kept or not (D246).
+      expect(p.messages[1]).toStrictEqual({ ...dm(file).clean()[1], media: { kind: 'file' } });
       expect(p.messages[1]).not.toHaveProperty('file_text');
     }
   });

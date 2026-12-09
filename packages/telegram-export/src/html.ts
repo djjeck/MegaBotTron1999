@@ -18,7 +18,7 @@ import {
   type ZonedDate,
 } from './dates.ts';
 import { type Attrs, feedHtml, type HtmlEvents } from './html-events.ts';
-import { type ExportMessage } from './messages.ts';
+import { type ExportMedia, type ExportMessage } from './messages.ts';
 import { pathName } from './paths.ts';
 import { compareCodePoints, parseDecimalInt, stripWs, WORD_CLASS, WS_CLASS } from './text.ts';
 
@@ -37,6 +37,65 @@ const VIA_BOT = new RegExp(`${WS_CLASS}+via${WS_CLASS}+@${WORD_CLASS}+$`, 'u');
 export const MEDIA_FILE = /(?:^|\s)media_file(?:\s|$)/u;
 /** macOS export avatar: `photos/author_<numeric Telegram user id>.jpg`. */
 const AUTHOR_PHOTO = /(?:^|\/)author_(-?[0-9]+)\.[A-Za-z0-9]+$/u;
+/** A media block without its file (`div.media … media_<kind>`, §5.6): its kind's class. */
+const MEDIA_BLOCK = /(?:^|\s)media(?:\s.*)?\smedia_([a-z_]+)(?:\s|$)/u;
+/** A media block with its file shown (`a.photo_wrap`, …): the kind it shows. */
+const MEDIA_WRAPS: Readonly<Record<string, ExportMedia['kind']>> = {
+  photo_wrap: 'photo',
+  sticker_wrap: 'sticker',
+  animated_wrap: 'animation',
+  video_file_wrap: 'video',
+};
+/** An audio's `Performer – Title`, as the writer joins them (else its file name). */
+const PERFORMER_TITLE = /^(.+?) – (.+)$/u;
+
+/**
+ * What a media block of the HTML says a message carries (bot-os.md D246), as `telegram-user`
+ * describes it live (D161): by its class and its title together (a sticker is a `media_photo`
+ * titled `Sticker 🍐`); `other` for a block it does not know; undefined for a call, which is no
+ * message's media live.
+ */
+export function htmlMedia(cls: string, title: string): ExportMedia | undefined {
+  const t = stripWs(title);
+  const titled = (kind: ExportMedia['kind'], name = t): ExportMedia =>
+    name === '' ? { kind } : { kind, title: name };
+  switch (cls) {
+    case 'photo': {
+      const sticker = /^Sticker(?:\s+(.*))?$/u.exec(t);
+      if (sticker !== null) {
+        const emoji = stripWs(sticker[1] ?? '');
+        return emoji === '' ? { kind: 'sticker' } : { kind: 'sticker', emoji };
+      }
+      return /^(?:Self-destructing )?[Pp]hoto$/u.test(t) ? { kind: 'photo' } : { kind: 'other' };
+    }
+    case 'video':
+      if (t === 'GIF' || t === 'Animation') return { kind: 'animation' };
+      if (t === 'Video message') return { kind: 'round' };
+      if (/^(?:Video|Video file|Self-destructing video)$/u.test(t)) return { kind: 'video' };
+      return { kind: 'other' };
+    case 'voice_message':
+      return { kind: 'voice' };
+    case 'audio_file': {
+      const m = PERFORMER_TITLE.exec(t);
+      return m === null ? { kind: 'audio' } : titled('audio', `${m[1]} ${m[2]}`);
+    }
+    case 'file':
+      return { kind: 'file' };
+    case 'location':
+    case 'live_location':
+      return { kind: 'location' };
+    case 'venue':
+      return titled('venue');
+    case 'contact':
+      return titled('contact');
+    case 'game':
+      return titled('game');
+    case 'call':
+      return undefined;
+    default:
+      return { kind: 'other' };
+  }
+}
 
 interface Current {
   id: number;
@@ -53,7 +112,15 @@ interface Current {
   authorId?: string;
   /** Link of the attached file (`a.media_file`), as written. */
   file?: string;
+  /** What it carries (bot-os.md D246): from a media block, its kind's class until its title. */
+  media?: ExportMedia;
+  /** The class of a media block whose title is still to come (`photo` for `media_photo`). */
+  mediaClass?: string;
+  /** A poll's question and answers. */
+  poll?: { question?: string; answers: string[] };
 }
+
+type Capture = 'from_name' | 'text' | 'media_title' | 'question' | 'answer';
 
 /**
  * Extracts messages from one messagesN.html page.
@@ -76,7 +143,7 @@ export class ExportParser implements HtmlEvents {
   /** Original author of the last message entry if it was a forward, else null. */
   private lastFwdFrom: string | null = null;
   private cur: Current | null = null;
-  private capture: 'from_name' | 'text' | null = null;
+  private capture: Capture | null = null;
   private captureDepth = 0;
   private buf: string[] = [];
   private skipSpan = 0; // inside a <span class="... date ..."> within from_name
@@ -150,11 +217,29 @@ export class ExportParser implements HtmlEvents {
       this.buf.push('\n');
       return;
     }
-    if (tag === 'span' && this.capture === 'from_name' && cls.includes('date')) {
+    if (
+      tag === 'span' &&
+      ((this.capture === 'from_name' && cls.includes('date')) ||
+        (this.capture === 'answer' && cls.includes('details')))
+    ) {
       this.skipSpan++;
       return;
     }
     if (tag === 'a' && MEDIA_FILE.test(cls) && a.get('href')) cur.file = a.get('href') as string;
+    if ((tag === 'a' || tag === 'div') && !this.capture && cur.media === undefined) {
+      const wrap = MEDIA_WRAPS[cls.split(/\s/u)[0] as string];
+      const block = MEDIA_BLOCK.exec(cls);
+      if (wrap !== undefined) cur.media = { kind: wrap };
+      else if (block !== null) {
+        cur.mediaClass = block[1] as string;
+        // Its title may not come (a call's, a block without one): the class alone, until then.
+        const media = htmlMedia(cur.mediaClass, '');
+        if (media !== undefined) cur.media = media;
+      } else if (tag === 'div' && cls === 'media_poll') {
+        cur.poll = { answers: [] };
+        cur.media = { kind: 'poll' };
+      }
+    }
     if (tag === 'a' && cur.ctx.includes('reply_to')) {
       const m = GO_TO_MESSAGE.exec(a.get('href') || '');
       if (m) cur.reply_to = parseDecimalInt(m[1] as string);
@@ -176,10 +261,18 @@ export class ExportParser implements HtmlEvents {
     } else if (cls.startsWith('reply_to')) {
       cur.ctx = 'reply_to';
     } else if (cls === 'from_name' || cls === 'text') {
-      this.capture = cls;
-      this.captureDepth = this.depth;
-      this.buf = [];
+      this.startCapture(cls);
+    } else if (cls === 'title bold' && cur.mediaClass !== undefined) {
+      this.startCapture('media_title');
+    } else if (cur.poll !== undefined && (cls === 'question bold' || cls === 'answer')) {
+      this.startCapture(cls === 'answer' ? 'answer' : 'question');
     }
+  }
+
+  private startCapture(capture: Capture): void {
+    this.capture = capture;
+    this.captureDepth = this.depth;
+    this.buf = [];
   }
 
   startendtag(tag: string, a: Attrs): void {
@@ -215,6 +308,17 @@ export class ExportParser implements HtmlEvents {
         const name = value.replace(VIA_BOT, '');
         if (this.fwdDepth !== null) cur.fwd_from = name;
         else cur.from = name;
+      } else if (this.capture === 'media_title') {
+        const media = htmlMedia(cur.mediaClass as string, value);
+        if (media === undefined) delete cur.media;
+        else cur.media = media;
+        delete cur.mediaClass;
+      } else if (this.capture === 'question') {
+        (cur.poll as { question?: string }).question = value;
+      } else if (this.capture === 'answer') {
+        // As written: `- Yes`, its votes (a `span.details`) skipped.
+        const answer = stripWs(value.replace(/^-(?:\s|$)/u, ''));
+        if (answer !== '') cur.poll?.answers.push(answer);
       } else {
         cur.text = value;
       }
@@ -247,7 +351,8 @@ export class ExportParser implements HtmlEvents {
     let fwdFrom = cur.fwd_from ?? null;
     if (!fwdFrom && cur.forwarded && cur.joined && this.lastFwdFrom) fwdFrom = this.lastFwdFrom;
     this.lastFwdFrom = cur.forwarded ? fwdFrom : null;
-    if (cur.text !== undefined) {
+    const media = mediaOf(cur);
+    if (cur.text !== undefined || media !== undefined) {
       const m: ExportMessage = {
         chat: this.chat,
         id: cur.id,
@@ -255,7 +360,7 @@ export class ExportParser implements HtmlEvents {
         sender,
         forwarded_from: fwdFrom,
         reply_to: cur.reply_to ?? null,
-        text: cur.text,
+        text: cur.text ?? '',
       };
       if (senderId !== null) m.sender_id = `user${senderId}`;
       const fileText = cur.file === undefined ? undefined : this.files.get(cur.file);
@@ -263,10 +368,22 @@ export class ExportParser implements HtmlEvents {
         m.file_name = pathName(cur.file as string);
         m.file_text = fileText;
       }
+      if (media !== undefined) m.media = media;
       this.messages.push(m);
     }
     this.cur = null;
   }
+}
+
+/** A message's media, a poll's with its question and answers. */
+function mediaOf(cur: Current): ExportMedia | undefined {
+  const poll = cur.poll;
+  if (poll === undefined) return cur.media;
+  return {
+    kind: 'poll',
+    ...(poll.question === undefined || poll.question === '' ? {} : { title: poll.question }),
+    ...(poll.answers.length === 0 ? {} : { options: poll.answers }),
+  };
 }
 
 /** Page number of a page path: `messages.html` is 1, `messages10.html` is 10. */

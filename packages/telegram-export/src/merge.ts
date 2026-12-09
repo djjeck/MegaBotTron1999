@@ -139,6 +139,9 @@ export function mergeExports(
       // An export made without its files, or one that does not say, takes another copy's.
       for (const f of KEPT)
         if (m[f] === undefined && prev.m[f] !== undefined) Object.assign(m, { [f]: prev.m[f] });
+      // One media, two copies (D246): what one says and the other does not (an emoji) is kept.
+      if (m.media !== undefined && prev.m.media?.kind === m.media.kind)
+        m.media = { ...prev.m.media, ...m.media };
     }
     byKey.set(k, { m, local });
   }

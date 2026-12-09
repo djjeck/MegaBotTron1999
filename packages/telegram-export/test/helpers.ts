@@ -157,6 +157,22 @@ export function htmlEscape(s: string, quote = true): string {
   return r;
 }
 
+/**
+ * A message's media block without its file (docs/telegram-export.md §5.6): `cls` its kind's class
+ * (`media_photo`), `title` its title (`Sticker 🍐`); a `media_wrap`, as a page shows it.
+ */
+export function mediaBlock(cls: string, title: string): string {
+  return (
+    `<div class="media_wrap clearfix"><div class="media clearfix pull_left ${cls}">` +
+    `<div class="fill pull_left"></div><div class="body"><div class="title bold">${title}</div>` +
+    '<div class="status details">Not included, change data exporting settings to download.</div>' +
+    '</div></div></div>'
+  );
+}
+
+/** A textless message's block: a sticker left out of the export. */
+const STICKER_BLOCK = mediaBlock('media_photo', 'Sticker 🍐');
+
 /** An attached file's block (docs/telegram-export.md §5.6): linked, or left out of the export. */
 function fileHtml(href: string | null): string {
   const body =
@@ -213,9 +229,7 @@ export function messageHtml(m: Item, joined: boolean): string {
     if (m._file) parts.push(fileHtml(m._file.href));
     parts.push(`  <div class="text">${text}</div>`);
   } else {
-    parts.push(
-      '  <div class="media_wrap clearfix"><div class="media"><div class="title bold">Sticker</div></div></div>'
-    );
+    parts.push(`  ${STICKER_BLOCK}`);
   }
   parts.push(' </div>');
   parts.push('</div>');
@@ -376,9 +390,7 @@ export function macMessageHtml(
   } else if (m.text !== null) {
     parts.push(`<div class="text">\n${macText(m.text)}</div>`);
   } else {
-    parts.push(
-      '<div class="media_wrap clearfix"><div class="media"><div class="title bold">Sticker</div></div></div>'
-    );
+    parts.push(STICKER_BLOCK);
   }
   parts.push('</div>');
   parts.push('</div>');

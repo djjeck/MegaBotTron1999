@@ -3030,9 +3030,9 @@ it('sells a rose', async () => {
   exports, HTML and JSON, read into one shape of message (`readExportPaths`, or the pure
   `readHtmlExport`, `readJsonExport` and `mergeExports`), and turned into the `Inbound`s the owner's
   account (`telegram-user`) would have delivered (`toInbounds`, by a per-replay mapping of the
-  owner, the chats and the senders; a JSON export's media, captionless ones too, as `media`,
-  bot-os.md D246), for a replay through real plugins; a command line prints either as JSON Lines.
-  The format: [telegram-export.md](telegram-export.md).
+  owner, the chats and the senders; an export's media, captionless ones too, as `media`, bot-os.md
+  D246, D247), for a replay through real plugins; a command line prints either as JSON Lines. The
+  format: [telegram-export.md](telegram-export.md).
 - **Replay** (`replay` of `@megabottron1999/telegram-export`, bot-os.md D131, #49's history): those
   `Inbound`s fed to a module's plugins, or to a graph file in the live format, on a kit whose
   `telegram-user` nodes are fake connectors (their config's `chats` filter and name what they

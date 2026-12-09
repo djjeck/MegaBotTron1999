@@ -18,12 +18,14 @@ nothing of the shell, so that the wiki could import them in place of its copy.
   `27.11.2025 19:14:19 UTC-05:00`, `sender`, `forwarded_from`, `reply_to`, `text`, and where known
   `chat_id`, `chat_type`, `sender_id`, `file_name`, `file_text`, `media`: an `ExportMedia`, in
   `InboundMedia`'s shape) and `Page` (an HTML page: `label`, `html`, its linked text `files`).
-- `src/html.ts`: `ExportParser` (one page's messages, the sender carried from the page before),
-  `pageKey`, `exportKey`, `sortMessages`, `exportOffsets`.
+- `src/html.ts`: `ExportParser` (one page's messages, the sender carried from the page before; a
+  message with media kept without a caption too, its text `''`, docs/bot-os.md D247), `htmlMedia` (a
+  media block's kind, by its class and title), `pageKey`, `exportKey`, `sortMessages`,
+  `exportOffsets`.
 - `src/json.ts`: `readJsonExport(json, label, files?)` (a chat's `result.json`, or an account's with
   every chat; a message with media is kept without a caption too, its text `''`, docs/bot-os.md
-  D246; the HTML reader leaves those out), `jsonMedia` (what a message carries, described from the
-  export's fields, its files never opened), `markedChatId`, `jsonText`, `jsonChats`,
+  D246, as the HTML reader keeps them, D247), `jsonMedia` (what a message carries, described from
+  the export's fields, its files never opened), `markedChatId`, `jsonText`, `jsonChats`,
   `jsonTextFiles`.
 - `src/merge.ts`: `ExportRecord`, `readHtmlExport(pages)`, `splitExports`,
   `mergeExports(records, { timeZone? })` (macOS dates given an offset, de-duplicated by (chat, id),

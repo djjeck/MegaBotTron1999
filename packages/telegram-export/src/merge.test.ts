@@ -106,6 +106,30 @@ describe('mergeExports', () => {
       expect(mergeExports(records).messages.map((m) => m.media)).toStrictEqual([{ kind: 'photo' }]);
   });
 
+  it('a_captionless_sticker_read_from_both_is_one_message_with_what_each_says', () => {
+    const dm = new Chat(BOT, 10);
+    dm.user('Alice', '/look', 0);
+    const sticker = dm.bot('', 1, { reply_to: 10 });
+    const exported = jsonExport(dm, 'bot_chat', 9);
+    const messages = exported['messages'] as Record<string, unknown>[];
+    Object.assign(messages[2] as object, { file: '(File not included.)', media_type: 'sticker' });
+    const json = readJsonExport(exported, 'r.json');
+    // Without text, drawn as a sticker block (test/helpers.ts), whose title gives the emoji the
+    // JSON copy lacks here.
+    Object.assign(sticker, { text: null });
+    const html = readHtmlExport([page('H/messages.html', pageHtml(BOT, dm.messages))]);
+    for (const records of [
+      [json, html],
+      [html, json],
+    ])
+      expect(
+        mergeExports(records).messages.map((m) => [m.id, m.text, m.reply_to, m.media])
+      ).toStrictEqual([
+        [10, '/look', null, undefined],
+        [11, '', 10, { kind: 'sticker', emoji: '🍐' }],
+      ]);
+  });
+
   it('an_html_copy_keeps_the_chat_and_sender_ids_of_its_json_copy', () => {
     const g = new Chat('Quest Lobby', 10);
     g.user('Bob', 'hello', 0);

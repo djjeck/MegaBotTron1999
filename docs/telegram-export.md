@@ -328,17 +328,22 @@ stripped. A `div.text` is never empty.
 </div>
 ```
 
-| Class suffix                                                                    | `title bold`                               |
-| ------------------------------------------------------------------------------- | ------------------------------------------ |
-| `media_photo`                                                                   | `Photo`, `Sticker`                         |
-| `media_video`                                                                   | `Animation`, `Video file`, `Video message` |
-| `media_voice_message`                                                           | `Voice message`                            |
-| `media_audio_file`, `media_file`                                                | file-specific                              |
-| `block_link media_location`, `media_live_location`, `media_venue`, `media_game` |                                            |
-| `media_poll` (with `question bold`, `answer`, `details`, `total details`)       |                                            |
+| Class suffix                                                                    | `title bold`                                                   |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `media_photo`                                                                   | `Photo`, `Sticker`, `Sticker 🍐` (its emoji)                   |
+| `media_video`                                                                   | `GIF` or `Animation`, `Video` or `Video file`, `Video message` |
+| `media_voice_message`                                                           | `Voice message`                                                |
+| `media_audio_file`, `media_file`                                                | file-specific                                                  |
+| `block_link media_location`, `media_live_location`, `media_venue`, `media_game` |                                                                |
+| `media_poll` (with `question bold`, `answer`, `details`, `total details`)       |                                                                |
 
 A captioned media message has a `div.text` after the `media_wrap`. A media block contains its own
-`div.body` and `div.title bold`.
+`div.body` and `div.title bold`. Exports differ in their titles: one made on Windows writes
+`Animation`, `Video file` and `Sticker` (its emoji in `status details`), the Telegram app on macOS
+`GIF`, `Video` and `Sticker 🍐`. A file the export holds is shown instead of the block, as a link
+with its picture: `a.photo_wrap` (`img.photo`), `a.sticker_wrap`, `a.animated_wrap` (a GIF),
+`a.video_file_wrap`, inside the `media_wrap` or, in the macOS app's export, directly in the
+message's `div.body`.
 
 An **attached file** (`media_file`) has the file's name as its `title bold` and its size as its
 `status details`. Left out of the export, it is a `div` whose `description` says so; included, the
@@ -449,34 +454,50 @@ The reader is `packages/telegram-export/src/`: [`html.ts`](../packages/telegram-
 [`listing.ts`](../packages/telegram-export/src/listing.ts), and
 [`files.ts`](../packages/telegram-export/src/files.ts) on disk.
 
-| Element                                                                | Function                                                    | Gives                                                                                                                                                                                                                                                                               |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `messages*.html` in folders (any depth)                                | `listExport`, `listInput`, `pageKey`                        | Pages (`messages.html`, `messagesN.html`, N ≥ 2 unpadded; other names ignored) in (folder, page number) order, folders and their entries sorted by name (code point order) at every level; a `result.json` in a folder without pages is a JSON export ([§13](#13-the-json-export)). |
-| Page folder (label minus last component, `\` → `/`)                    | `exportKey`, `splitExports`                                 | Export key (`.` for a bare page name): one export, read into one record by `readHtmlExport`; the last sender is carried to the next page only within it.                                                                                                                            |
-| First `div.text bold`; macOS: `div.name bold` inside `div.page_header` | `ExportParser.starttag`, `data`                             | `chat` (stripped). The macOS `div.subtitle details` is ignored.                                                                                                                                                                                                                     |
-| `div` with class starting `message default`                            | `ExportParser.starttag`, `flush`                            | Starts a message, flushes the previous one; `id` from `message<N>`. A `message service` div also flushes it, and its content is ignored.                                                                                                                                            |
-| `div.date details[title]` outside the forwarded block                  | `ExportParser.starttag`                                     | `date`, verbatim.                                                                                                                                                                                                                                                                   |
-| macOS date title (`27 November 2025, 19:00:02`)                        | `parseMacDate`, `exportOffsets`, `mergeExports`             | `date` in the Windows form (`27.11.2025 19:00:02 UTC-05:00`) with the export's offset ([§11.3](#113-dates-without-an-offset)); a warning says which offset and where it comes from.                                                                                                 |
-| macOS `img.userpic` in the message's own `div.pull_left userpic_wrap`  | `ExportParser.avatar`, `flush`                              | `sender_id` (`user<id>`), inherited by joined messages like the name ([§11.4](#114-sender-ids)).                                                                                                                                                                                    |
-| Outer `div.from_name`                                                  | `ExportParser.endtag`, `flush`                              | `sender` (stripped, trailing `via @bot` removed); if absent, the previous message's sender.                                                                                                                                                                                         |
-| `div.reply_to` → `<a href=…go_to_message(-?\d+)>`                      | `ExportParser.starttag`                                     | `reply_to`, negative ids included.                                                                                                                                                                                                                                                  |
-| `div.forwarded body` → `div.from_name` (its `date` span skipped)       | `ExportParser.starttag`, `endtag`, `flush`                  | `forwarded_from` (trailing `via @bot` removed); a joined forward without it takes the previous forward's.                                                                                                                                                                           |
-| `div.text` (`<br>` → `\n`, entities decoded, tags dropped)             | `ExportParser.starttag`, `startendtag`, `data`, `endtag`    | `text`; messages without it are not given but still set the sender.                                                                                                                                                                                                                 |
-| `a.media_file` whose `href` is `files/<name>.txt`                      | `linkedTextFiles`, `withTextFiles`, `ExportParser.starttag` | `file_name` and `file_text`: the content of the file beside the page, read like a page (UTF-8, line ends as `\n`); nothing for a file the export does not hold or that is not UTF-8.                                                                                                |
-| (chat, id)                                                             | `mergeExports`                                              | De-duplication across the exports of a run, HTML and JSON alike; the copy read last wins, but a date converted from a macOS export gives way to one written with its offset, and a known `sender_id`, `chat_id`, `chat_type`, `file_name` and `file_text` are kept.                 |
-| Date title                                                             | `parseWindowsDate`, `sortMessages`                          | Output sorted by instant, then chat, then id; a date not in the exact form of [§5.1](#51-date) counts as missing, and an undated message takes its chat neighbour's instant (by id).                                                                                                |
+| Element                                                                                                                                         | Function                                                    | Gives                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messages*.html` in folders (any depth)                                                                                                         | `listExport`, `listInput`, `pageKey`                        | Pages (`messages.html`, `messagesN.html`, N ≥ 2 unpadded; other names ignored) in (folder, page number) order, folders and their entries sorted by name (code point order) at every level; a `result.json` in a folder without pages is a JSON export ([§13](#13-the-json-export)).                                                 |
+| Page folder (label minus last component, `\` → `/`)                                                                                             | `exportKey`, `splitExports`                                 | Export key (`.` for a bare page name): one export, read into one record by `readHtmlExport`; the last sender is carried to the next page only within it.                                                                                                                                                                            |
+| First `div.text bold`; macOS: `div.name bold` inside `div.page_header`                                                                          | `ExportParser.starttag`, `data`                             | `chat` (stripped). The macOS `div.subtitle details` is ignored.                                                                                                                                                                                                                                                                     |
+| `div` with class starting `message default`                                                                                                     | `ExportParser.starttag`, `flush`                            | Starts a message, flushes the previous one; `id` from `message<N>`. A `message service` div also flushes it, and its content is ignored.                                                                                                                                                                                            |
+| `div.date details[title]` outside the forwarded block                                                                                           | `ExportParser.starttag`                                     | `date`, verbatim.                                                                                                                                                                                                                                                                                                                   |
+| macOS date title (`27 November 2025, 19:00:02`)                                                                                                 | `parseMacDate`, `exportOffsets`, `mergeExports`             | `date` in the Windows form (`27.11.2025 19:00:02 UTC-05:00`) with the export's offset ([§11.3](#113-dates-without-an-offset)); a warning says which offset and where it comes from.                                                                                                                                                 |
+| macOS `img.userpic` in the message's own `div.pull_left userpic_wrap`                                                                           | `ExportParser.avatar`, `flush`                              | `sender_id` (`user<id>`), inherited by joined messages like the name ([§11.4](#114-sender-ids)).                                                                                                                                                                                                                                    |
+| Outer `div.from_name`                                                                                                                           | `ExportParser.endtag`, `flush`                              | `sender` (stripped, trailing `via @bot` removed); if absent, the previous message's sender.                                                                                                                                                                                                                                         |
+| `div.reply_to` → `<a href=…go_to_message(-?\d+)>`                                                                                               | `ExportParser.starttag`                                     | `reply_to`, negative ids included.                                                                                                                                                                                                                                                                                                  |
+| `div.forwarded body` → `div.from_name` (its `date` span skipped)                                                                                | `ExportParser.starttag`, `endtag`, `flush`                  | `forwarded_from` (trailing `via @bot` removed); a joined forward without it takes the previous forward's.                                                                                                                                                                                                                           |
+| `div.text` (`<br>` → `\n`, entities decoded, tags dropped)                                                                                      | `ExportParser.starttag`, `startendtag`, `data`, `endtag`    | `text`; a message without it is given only with media (its text `''`, bot-os.md D247), and still sets the sender.                                                                                                                                                                                                                   |
+| `div.media … media_<kind>` and its `div.title bold`; `a.photo_wrap`, `a.sticker_wrap`, `a.animated_wrap`, `a.video_file_wrap`; `div.media_poll` | `htmlMedia`, `ExportParser.starttag`, `endtag`, `flush`     | `media` (bot-os.md D247), by the class and the title together (table below).                                                                                                                                                                                                                                                        |
+| `a.media_file` whose `href` is `files/<name>.txt`                                                                                               | `linkedTextFiles`, `withTextFiles`, `ExportParser.starttag` | `file_name` and `file_text`: the content of the file beside the page, read like a page (UTF-8, line ends as `\n`); nothing for a file the export does not hold or that is not UTF-8.                                                                                                                                                |
+| (chat, id)                                                                                                                                      | `mergeExports`                                              | De-duplication across the exports of a run, HTML and JSON alike; the copy read last wins, but a date converted from a macOS export gives way to one written with its offset, and a known `sender_id`, `chat_id`, `chat_type`, `file_name`, `file_text` and `media` are kept (a `media` of the same kind in both: what either says). |
+| Date title                                                                                                                                      | `parseWindowsDate`, `sortMessages`                          | Output sorted by instant, then chat, then id; a date not in the exact form of [§5.1](#51-date) counts as missing, and an undated message takes its chat neighbour's instant (by id).                                                                                                                                                |
 
-Media (except attached text files), reactions, inline keyboards, avatars (except the macOS sender
-id), pagination links and service entries are ignored: the HTML reader gives no `media`, and leaves
-out a message with media and no caption, unlike the JSON reader ([§13](#13-the-json-export),
-bot-os.md D246). The HTML's media take many forms, as their files were exported or not (a
-`photo_wrap` with the picture, a `sticker_wrap`, a generic block of [§5.6](#56-media-placeholders)
-whose English title names the kind), and none was checked against a real export; a replay that needs
-captionless media reads the JSON export. A leading `/cmd@BotName` is kept as written: which commands
-are a bot's is the reading plugin's business. Output: one `ExportMessage`
-([`messages.ts`](../packages/telegram-export/src/messages.ts)) per message, with keys `chat`, `id`,
-`date`, `sender`, `forwarded_from`, `reply_to`, `text`, then `chat_id`, `chat_type`, `sender_id`,
-`file_name`, `file_text` and `media` when known.
+Reactions, inline keyboards, avatars (except the macOS sender id), link previews (`webpage_preview`:
+the link is in the text, as live), pagination links and service entries are ignored. A message's
+media is described by its block's class and title together, as `telegram-user` describes it live
+(`Inbound.media`, bot-os.md D161, D247), never from its file, whether or not the export holds it; a
+message with media and no caption is kept, its `text` `''`:
+
+| Block                                                                      | `media`                                                                        |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `media_photo` titled `Photo` (or `Self-destructing photo`); `a.photo_wrap` | `photo`                                                                        |
+| `media_photo` titled `Sticker`, `Sticker 🍐`; `a.sticker_wrap`             | `sticker`, its `emoji` from the title                                          |
+| `media_video` titled `GIF`, `Animation`; `a.animated_wrap`                 | `animation`                                                                    |
+| `media_video` titled `Video`, `Video file`; `a.video_file_wrap`            | `video`                                                                        |
+| `media_video` titled `Video message`                                       | `round`                                                                        |
+| `media_voice_message`                                                      | `voice`                                                                        |
+| `media_audio_file`                                                         | `audio`; titled `Performer – Title`, its `title` as live (performer and title) |
+| `media_file` (any file: a picture or a video sent as a file)               | `file`                                                                         |
+| `media_location`, `media_live_location`                                    | `location` (never the coordinates)                                             |
+| `media_venue`, `media_contact`, `media_game`                               | `venue`, `contact`, `game`, their `title`                                      |
+| `media_poll` (`question bold`, `answer`s)                                  | `poll`, its `title` and `options` (each without its `- `, its votes skipped)   |
+| `media_call`                                                               | none (a call is no message's media live)                                       |
+| another class, or a title not above                                        | `other`                                                                        |
+
+A leading `/cmd@BotName` is kept as written: which commands are a bot's is the reading plugin's
+business. Output: one `ExportMessage` ([`messages.ts`](../packages/telegram-export/src/messages.ts))
+per message, with keys `chat`, `id`, `date`, `sender`, `forwarded_from`, `reply_to`, `text`, then
+`chat_id`, `chat_type`, `sender_id`, `file_name`, `file_text` and `media` when known.
 
 Each export is read once, into an `ExportRecord` (`readHtmlExport`, `readJsonExport`): plain JSON
 data, its messages in export order with their dates as written, since the offset of a macOS date
@@ -626,7 +647,7 @@ What it contains (all with chat `Quest Lobby`):
 | 1000 | Bob Stone  |                 |          | `/craft@QuestBot basket`                                           |
 | 1001 | QuestBot   |                 | 1000     | `@bob_s, you climb the frozen stream and find a pistachio nougat!` |
 | 1002 | QuestBot   |                 |          | `Level up!\nYou can craft another one's worth.`                    |
-| 1003 | Carol Vale |                 |          | (sticker, no text)                                                 |
+| 1003 | Carol Vale |                 |          | `''`, its `media` `{ kind: 'sticker' }`                            |
 | 1004 | Carol Vale | QuestBot        | 998      | `@carol_v, you have:\n- a stone x2`                                |
 
 ## 11. The macOS export
@@ -830,10 +851,10 @@ Entity types: `plain`, `mention`, `mention_name` (with `user_id`), `hashtag`, `c
 so the visible text is their concatenation, as in the HTML ([§5.3](#53-text)): a command addressed
 to a bot reads `/play@QuestBot`, as typed.
 
-Unlike the HTML reader, a message with media and no visible text (a sticker, a photo without
-caption) is kept, its `text` `''`, as `telegram-user` delivers it live (bot-os.md D246); a message
-with neither text nor media is left out. Its `media` (`jsonMedia`) describes it in the shape of
-`Inbound.media` (bot-os.md D161), from the fields alone (the export's files are never opened):
+As the HTML reader (bot-os.md D247), a message with media and no visible text (a sticker, a photo
+without caption) is kept, its `text` `''`, as `telegram-user` delivers it live (bot-os.md D246); a
+message with neither text nor media is left out. Its `media` (`jsonMedia`) describes it in the shape
+of `Inbound.media` (bot-os.md D161), from the fields alone (the export's files are never opened):
 
 | Field                                                                                               | `media`                                                        |
 | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -851,9 +872,11 @@ with neither text nor media is left out. Its `media` (`jsonMedia`) describes it 
 
 The writer exports no dice and no stories; a photo's `width` and `height` are not carried.
 
-A folder holding both `messages*.html` and `result.json` is read from its HTML: for its captionless
-media, give the JSON export on its own. A JSON and an HTML export of the same chat merge into one
-copy of each message, by (chat title, id), with the JSON's ids and `media` kept.
+A folder holding both `messages*.html` and `result.json` is read from its HTML, which keeps
+captionless media too ([§9](#9-how-the-html-reader-reads-each-element), bot-os.md D247). A JSON and
+an HTML export of the same chat merge into one copy of each message, by (chat title, id), with the
+JSON's ids kept, and one `media`: of the copy read last, what the other says beside it (a sticker's
+emoji) kept.
 
 Checked against the writer's source (Telegram Desktop's `dev` branch, November 2026), not against a
 real JSON export: that `name` is the title the HTML header shows; since which version
@@ -892,7 +915,7 @@ A replay feeds a recorded chat to plugins as the owner's own account (`telegram-
 | `text`, `time`, `id`, `replyTo` | The text as written; the date's instant in milliseconds (an undated message takes its neighbour's); the ids as strings.                                                                                                                                                                                    |
 | `playback`                      | As the replay asks: live (`false`) by default.                                                                                                                                                                                                                                                             |
 | `document`                      | A text file the export holds: `{ name, mime: 'text/plain', size, text }`.                                                                                                                                                                                                                                  |
-| `media`                         | The message's `media` (a JSON export's, [§13](#13-the-json-export)), as it is; `text` is then its caption, `''` without one (bot-os.md D161, D246).                                                                                                                                                        |
+| `media`                         | The message's `media` ([§9](#9-how-the-html-reader-reads-each-element), [§13](#13-the-json-export)), as it is; `text` is then its caption, `''` without one (bot-os.md D161, D246, D247).                                                                                                                  |
 
 `replay` ([`replay.ts`](../packages/telegram-export/src/replay.ts), bot-os.md D131) feeds them to
 real plugins on the dev kit, in time order on its virtual clock, its `telegram-user` nodes faked.
