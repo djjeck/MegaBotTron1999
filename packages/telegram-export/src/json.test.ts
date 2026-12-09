@@ -5,7 +5,14 @@ import { BOT, Chat, jsonExport, pageHtml, runParse, writeExport } from '#test/he
 import { tempDir } from '#test/temp-dir.ts';
 import { readJsonFile } from './files.ts';
 import { ExportParser } from './html.ts';
-import { jsonChats, jsonText, jsonTextFiles, markedChatId, readJsonExport } from './json.ts';
+import {
+  jsonChats,
+  jsonMedia,
+  jsonText,
+  jsonTextFiles,
+  markedChatId,
+  readJsonExport,
+} from './json.ts';
 
 const IDS = { Alice: 111000111, Bob: 222000222, [BOT]: 444000444 };
 
@@ -143,6 +150,95 @@ describe('readJsonExport', () => {
     expect(r.messages.map((m) => [m.file_name, m.file_text])).toStrictEqual([
       ['file.txt', 'x'],
       [undefined, undefined],
+    ]);
+  });
+});
+
+describe('jsonMedia', () => {
+  it('describes_each_kind_as_the_live_connector_does', () => {
+    const file = { file: '(File not included. Change data exporting settings to download.)' };
+    const cases: [Record<string, unknown>, unknown][] = [
+      [{ text: 'hello' }, undefined],
+      [
+        { photo: 'photos/photo_1.jpg', photo_file_size: 9, width: 640, height: 480 },
+        { kind: 'photo' },
+      ],
+      [
+        { ...file, media_type: 'sticker', sticker_emoji: ' 🍐 ' },
+        { kind: 'sticker', emoji: '🍐' },
+      ],
+      [{ ...file, media_type: 'sticker' }, { kind: 'sticker' }],
+      [{ ...file, media_type: 'video_message' }, { kind: 'round' }],
+      [{ ...file, media_type: 'voice_message' }, { kind: 'voice' }],
+      [{ ...file, media_type: 'animation' }, { kind: 'animation' }],
+      [{ ...file, media_type: 'video_file' }, { kind: 'video' }],
+      [
+        { ...file, media_type: 'audio_file', performer: 'The Band', title: 'Song' },
+        { kind: 'audio', title: 'The Band Song' },
+      ],
+      [{ ...file, media_type: 'audio_file' }, { kind: 'audio' }],
+      // A picture sent as a file stays a file, as live.
+      [{ file: 'files/pear.png', mime_type: 'image/png', width: 64, height: 64 }, { kind: 'file' }],
+      [{ ...file, media_type: 'something_new' }, { kind: 'file' }],
+      [
+        { contact_information: { first_name: 'Alice', last_name: '', phone_number: '+0' } },
+        { kind: 'contact', title: 'Alice' },
+      ],
+      [{ contact_information: {} }, { kind: 'contact' }],
+      [
+        { place_name: 'The Inn', location_information: { latitude: 1, longitude: 2 } },
+        { kind: 'venue', title: 'The Inn' },
+      ],
+      [{ address: 'Somewhere' }, { kind: 'venue' }],
+      [{ location_information: null }, { kind: 'location' }],
+      [
+        { game_title: 'Quest', game_description: 'x' },
+        { kind: 'game', title: 'Quest' },
+      ],
+      [{ game_description: 'x' }, { kind: 'game' }],
+      [
+        {
+          poll: {
+            question: [{ type: 'bold', text: 'Pears?' }],
+            answers: [{ text: 'Yes' }, { text: 'No' }, null],
+          },
+        },
+        { kind: 'poll', title: 'Pears?', options: ['Yes', 'No'] },
+      ],
+      [{ poll: {} }, { kind: 'poll' }],
+      [{ todo_list: {} }, { kind: 'other' }],
+      [{ paid_stars_amount: 5 }, { kind: 'other' }],
+    ];
+    for (const [r, media] of cases) expect(jsonMedia(r)).toStrictEqual(media);
+  });
+
+  it('keeps_media_without_a_caption_as_the_live_connector_delivers_it', () => {
+    const json = {
+      name: 'QuestBot',
+      type: 'bot_chat',
+      id: 9,
+      messages: [
+        { id: 1, type: 'message', from: 'Alice', from_id: 'user7', text: '/look' },
+        {
+          id: 2,
+          type: 'message',
+          from: 'QuestBot',
+          from_id: 'user9',
+          reply_to_message_id: 1,
+          photo: 'photos/photo_1.jpg',
+          text: '',
+          text_entities: [],
+        },
+        { id: 3, type: 'message', photo: 'photos/photo_2.jpg', text: 'A pear.' },
+        // Neither text nor media: left out, as before.
+        { id: 4, type: 'message', text: '' },
+      ],
+    };
+    const r = readJsonExport(json, 'r.json');
+    expect(r.messages.map((m) => [m.id, m.text, m.reply_to, m.sender_id, m.media])).toStrictEqual([
+      [1, '/look', null, 'user7', undefined],
+      [2, '', 1, 'user9', { kind: 'photo' }],
+      [3, 'A pear.', null, undefined, { kind: 'photo' }],
     ]);
   });
 });

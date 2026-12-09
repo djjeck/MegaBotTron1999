@@ -148,6 +148,27 @@ describe('toInbounds', () => {
     ).toStrictEqual(['5', '4']);
   });
 
+  it('says_what_a_message_carries_besides_its_text', () => {
+    const base: ExportMessage = {
+      chat: null,
+      id: 2,
+      date: null,
+      sender: null,
+      forwarded_from: null,
+      reply_to: 1,
+      text: '',
+    };
+    const [photo, text] = toInbounds(
+      [
+        { ...base, media: { kind: 'photo' } },
+        { ...base, id: 3, text: 'hi' },
+      ],
+      { owner: {} }
+    );
+    expect(photo).toMatchObject({ id: '2', replyTo: '1', text: '', media: { kind: 'photo' } });
+    expect(text).not.toHaveProperty('media');
+  });
+
   it('gives_an_exported_sender_id_in_the_bot_api_s_form', () => {
     expect(
       ['user42', 'channel42', 'chat42', '42', '-10042', 'bot42', 'user'].map(senderIdOf)

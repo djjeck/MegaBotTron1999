@@ -467,11 +467,16 @@ The reader is `packages/telegram-export/src/`: [`html.ts`](../packages/telegram-
 | Date title                                                             | `parseWindowsDate`, `sortMessages`                          | Output sorted by instant, then chat, then id; a date not in the exact form of [§5.1](#51-date) counts as missing, and an undated message takes its chat neighbour's instant (by id).                                                                                                |
 
 Media (except attached text files), reactions, inline keyboards, avatars (except the macOS sender
-id), pagination links and service entries are ignored. A leading `/cmd@BotName` is kept as written:
-which commands are a bot's is the reading plugin's business. Output: one `ExportMessage`
+id), pagination links and service entries are ignored: the HTML reader gives no `media`, and leaves
+out a message with media and no caption, unlike the JSON reader ([§13](#13-the-json-export),
+bot-os.md D246). The HTML's media take many forms, as their files were exported or not (a
+`photo_wrap` with the picture, a `sticker_wrap`, a generic block of [§5.6](#56-media-placeholders)
+whose English title names the kind), and none was checked against a real export; a replay that needs
+captionless media reads the JSON export. A leading `/cmd@BotName` is kept as written: which commands
+are a bot's is the reading plugin's business. Output: one `ExportMessage`
 ([`messages.ts`](../packages/telegram-export/src/messages.ts)) per message, with keys `chat`, `id`,
 `date`, `sender`, `forwarded_from`, `reply_to`, `text`, then `chat_id`, `chat_type`, `sender_id`,
-`file_name` and `file_text` when known.
+`file_name`, `file_text` and `media` when known.
 
 Each export is read once, into an `ExportRecord` (`readHtmlExport`, `readJsonExport`): plain JSON
 data, its messages in export order with their dates as written, since the offset of a macOS date
@@ -815,7 +820,7 @@ of Telegram Desktop's JSON writer (its source, `export_output_json.cpp`); the re
 | `text`                                                                                           | A string when the text is plain, else an array of strings (plain parts) and entity objects `{ type, text, … }`; `""` without text.                                                                 | `text`: the parts' texts joined, stripped                                                                                                                   |
 | `text_entities`                                                                                  | The same parts, every one an object, plain ones `{ "type": "plain", "text": … }`.                                                                                                                  | —                                                                                                                                                           |
 | `file`, `file_name`, `file_size`, `mime_type`                                                    | An attached file: its path relative to the export (`files/notes.txt`), or a note in parentheses when it was not exported; the name it was sent with.                                               | `file_name`, `file_text` (a `files/*.txt` the export holds)                                                                                                 |
-| `photo`, `media_type`, `sticker_emoji`, `poll`, `location_information`, `contact_information`, … | Other media.                                                                                                                                                                                       | —                                                                                                                                                           |
+| `photo`, `media_type`, `sticker_emoji`, `poll`, `location_information`, `contact_information`, … | Other media.                                                                                                                                                                                       | `media` (below)                                                                                                                                             |
 | `inline_bot_buttons`, `reactions`                                                                | Inline keyboard, reactions.                                                                                                                                                                        | —                                                                                                                                                           |
 
 Entity types: `plain`, `mention`, `mention_name` (with `user_id`), `hashtag`, `cashtag`,
@@ -825,10 +830,30 @@ Entity types: `plain`, `mention`, `mention_name` (with `user_id`), `hashtag`, `c
 so the visible text is their concatenation, as in the HTML ([§5.3](#53-text)): a command addressed
 to a bot reads `/play@QuestBot`, as typed.
 
-As the HTML reader: a message without a visible text (a sticker, a photo without caption) is left
-out, and a folder holding both `messages*.html` and `result.json` is read from its HTML. A JSON and
-an HTML export of the same chat merge into one copy of each message, by (chat title, id), with the
-JSON's ids kept.
+Unlike the HTML reader, a message with media and no visible text (a sticker, a photo without
+caption) is kept, its `text` `''`, as `telegram-user` delivers it live (bot-os.md D246); a message
+with neither text nor media is left out. Its `media` (`jsonMedia`) describes it in the shape of
+`Inbound.media` (bot-os.md D161), from the fields alone (the export's files are never opened):
+
+| Field                                                                                               | `media`                                                        |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `photo`                                                                                             | `photo`                                                        |
+| `file` with `media_type` `sticker` (and `sticker_emoji`)                                            | `sticker`, its `emoji`                                         |
+| `file` with `media_type` `video_message`, `voice_message`, `animation`, `video_file`                | `round`, `voice`, `animation`, `video`                         |
+| `file` with `media_type` `audio_file` (and `performer`, `title`)                                    | `audio`, its `title` (performer and title)                     |
+| `file` without `media_type` (any file: a picture sent as a file, a text file)                       | `file`                                                         |
+| `contact_information`                                                                               | `contact`, its `title` (first and last name; never the number) |
+| `place_name` or `address` (a venue)                                                                 | `venue`, its `title`                                           |
+| `location_information` alone                                                                        | `location` (never the coordinates)                             |
+| `game_title`, `game_description`, `game_link`                                                       | `game`, its `title`                                            |
+| `poll` (`question`, `answers[].text`)                                                               | `poll`, its `title` (the question) and `options`               |
+| `invoice_information`, `todo_list`, `giveaway_information`, `giveaway_results`, `paid_stars_amount` | `other`                                                        |
+
+The writer exports no dice and no stories; a photo's `width` and `height` are not carried.
+
+A folder holding both `messages*.html` and `result.json` is read from its HTML: for its captionless
+media, give the JSON export on its own. A JSON and an HTML export of the same chat merge into one
+copy of each message, by (chat title, id), with the JSON's ids and `media` kept.
 
 Checked against the writer's source (Telegram Desktop's `dev` branch, November 2026), not against a
 real JSON export: that `name` is the title the HTML header shows; since which version
@@ -867,6 +892,7 @@ A replay feeds a recorded chat to plugins as the owner's own account (`telegram-
 | `text`, `time`, `id`, `replyTo` | The text as written; the date's instant in milliseconds (an undated message takes its neighbour's); the ids as strings.                                                                                                                                                                                    |
 | `playback`                      | As the replay asks: live (`false`) by default.                                                                                                                                                                                                                                                             |
 | `document`                      | A text file the export holds: `{ name, mime: 'text/plain', size, text }`.                                                                                                                                                                                                                                  |
+| `media`                         | The message's `media` (a JSON export's, [§13](#13-the-json-export)), as it is; `text` is then its caption, `''` without one (bot-os.md D161, D246).                                                                                                                                                        |
 
 `replay` ([`replay.ts`](../packages/telegram-export/src/replay.ts), bot-os.md D131) feeds them to
 real plugins on the dev kit, in time order on its virtual clock, its `telegram-user` nodes faked.

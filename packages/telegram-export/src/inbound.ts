@@ -11,7 +11,8 @@
  * or bot, `senderId` the sender's id in the Bot API's form and `senderUsername` the username
  * without `@` (bot-os.md D167; each absent where unknown), `own` for the account's own (a
  * forward is its forwarder's), `id` and `replyTo` as strings, `time` in milliseconds, the text as
- * written (`/cmd@Bot` included), and a text file's content in `document`.
+ * written (`/cmd@Bot` included, `''` for media without a caption), a text file's content in
+ * `document`, and what it carries besides its text in `media` (D161), where the export says (D246).
  */
 import { type Inbound } from '@megabottron1999/core';
 import { windowsDateSeconds } from './dates.ts';
@@ -173,6 +174,7 @@ export function toInbounds(
               text: m.file_text,
             },
           }),
+      ...(m.media === undefined ? {} : { media: m.media }),
     };
   });
   // Stable: messages of one instant keep the merge's order.

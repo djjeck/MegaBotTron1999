@@ -91,6 +91,21 @@ describe('mergeExports', () => {
       ]);
   });
 
+  it('an_html_copy_keeps_the_media_of_its_json_copy', () => {
+    const dm = new Chat(BOT, 10);
+    dm.bot('A pear.', 0);
+    const exported = jsonExport(dm, 'bot_chat', 9);
+    const messages = exported['messages'] as Record<string, unknown>[];
+    Object.assign(messages[1] as object, { photo: 'photos/photo_1.jpg', width: 640, height: 480 });
+    const json = readJsonExport(exported, 'r.json');
+    const html = readHtmlExport([page('H/messages.html', pageHtml(BOT, dm.messages))]);
+    for (const records of [
+      [json, html],
+      [html, json],
+    ])
+      expect(mergeExports(records).messages.map((m) => m.media)).toStrictEqual([{ kind: 'photo' }]);
+  });
+
   it('an_html_copy_keeps_the_chat_and_sender_ids_of_its_json_copy', () => {
     const g = new Chat('Quest Lobby', 10);
     g.user('Bob', 'hello', 0);

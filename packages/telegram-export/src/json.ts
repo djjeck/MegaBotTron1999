@@ -11,7 +11,7 @@
 import { formatWindowsDate, offsetAt, parseJsonDate, type WallClock } from './dates.ts';
 import { TEXT_FILE_LINK } from './listing.ts';
 import { type ExportRecord } from './merge.ts';
-import { type ExportMessage } from './messages.ts';
+import { type ExportMedia, type ExportMessage } from './messages.ts';
 import { pathName } from './paths.ts';
 import { stripWs } from './text.ts';
 
@@ -140,11 +140,93 @@ const num = (x: unknown): number | undefined =>
 /** A string, or null for anything else. */
 const str = (x: unknown): string | null => (typeof x === 'string' ? x : null);
 
+/** A trimmed, non-empty string, or undefined. */
+const named = (x: unknown): string | undefined =>
+  typeof x === 'string' && x.trim() !== '' ? x.trim() : undefined;
+
+/** Names joined with a space, those missing left out; undefined when none is there. */
+function joined(...names: unknown[]): string | undefined {
+  const s = names.map(named).filter((n) => n !== undefined);
+  return s.length === 0 ? undefined : s.join(' ');
+}
+
+/** A document's kind, by the writer's `media_type`; a plain file (a picture sent as a file) without. */
+const DOCUMENT_KINDS: Readonly<Record<string, ExportMedia['kind']>> = {
+  sticker: 'sticker',
+  video_message: 'round',
+  voice_message: 'voice',
+  animation: 'animation',
+  video_file: 'video',
+  audio_file: 'audio',
+};
+
+/** The media kinds no `InboundMedia` kind names, by the field that marks each. */
+const OTHER_MEDIA = [
+  'invoice_information',
+  'todo_list',
+  'giveaway_information',
+  'giveaway_results',
+  'paid_stars_amount',
+];
+
+/**
+ * What a JSON export's message carries besides its text (bot-os.md D246), as `telegram-user`
+ * describes it live (D161), from the writer's own fields (docs/telegram-export.md §13): a `photo`, a
+ * document (`file`) by its `media_type` (a sticker with its emoji, an audio with its performer and
+ * title; none: a `file`), a contact by name, a venue by its title, a location, a game, a poll and its
+ * answers; none for a text alone. Described, never read: the export's files are not opened.
+ */
+export function jsonMedia(r: Readonly<Record<string, unknown>>): ExportMedia | undefined {
+  if (typeof r['photo'] === 'string') return { kind: 'photo' };
+  if (typeof r['file'] === 'string') {
+    const kind = DOCUMENT_KINDS[str(r['media_type']) ?? ''] ?? 'file';
+    const emoji = kind === 'sticker' ? named(r['sticker_emoji']) : undefined;
+    const title = kind === 'audio' ? joined(r['performer'], r['title']) : undefined;
+    return {
+      kind,
+      ...(emoji === undefined ? {} : { emoji }),
+      ...(title === undefined ? {} : { title }),
+    };
+  }
+  const contact = r['contact_information'];
+  if (typeof contact === 'object' && contact !== null) {
+    const c = contact as Record<string, unknown>;
+    const title = joined(c['first_name'], c['last_name']);
+    return { kind: 'contact', ...(title === undefined ? {} : { title }) };
+  }
+  if ('place_name' in r || 'address' in r) {
+    const title = named(r['place_name']);
+    return { kind: 'venue', ...(title === undefined ? {} : { title }) };
+  }
+  if ('location_information' in r) return { kind: 'location' };
+  if ('game_title' in r || 'game_description' in r || 'game_link' in r) {
+    const title = named(r['game_title']);
+    return { kind: 'game', ...(title === undefined ? {} : { title }) };
+  }
+  const poll = r['poll'];
+  if (typeof poll === 'object' && poll !== null) {
+    const p = poll as { question?: unknown; answers?: unknown };
+    const title = jsonText(p.question);
+    const answers = Array.isArray(p.answers) ? p.answers : [];
+    const options = answers
+      .map((a) => jsonText((a as { text?: unknown } | null)?.text))
+      .filter((t) => t !== '');
+    return {
+      kind: 'poll',
+      ...(title === '' ? {} : { title }),
+      ...(options.length === 0 ? {} : { options }),
+    };
+  }
+  if (OTHER_MEDIA.some((k) => k in r)) return { kind: 'other' };
+  return undefined;
+}
+
 /**
  * Reads a JSON export (parsed: a chat's export, or an account's with every chat) into a record.
- * Only messages with a visible text are kept, as the HTML reader keeps them: service messages,
- * and media without a caption, are left out. `files`: the attached text files the export holds,
- * by their `file` path (jsonTextFiles).
+ * Messages with a visible text or with media (jsonMedia, bot-os.md D246: a photo without a caption
+ * too, its text `''`, as `telegram-user` delivers it) are kept; service messages, and a message
+ * with neither, are left out. `files`: the attached text files the export holds, by their `file`
+ * path (jsonTextFiles).
  */
 export function readJsonExport(
   json: unknown,
@@ -162,7 +244,8 @@ export function readJsonExport(
       const id = num(r['id']);
       if (r['type'] !== 'message' || id === undefined) continue;
       const text = jsonText(r['text']);
-      if (text === '') continue;
+      const media = jsonMedia(r);
+      if (text === '' && media === undefined) continue;
       const reply = num(r['reply_to_message_id']);
       const m: ExportMessage = {
         chat: str(chat.name),
@@ -184,6 +267,7 @@ export function readJsonExport(
         m.file_name = str(r['file_name']) ?? pathName(file as string);
         m.file_text = fileText;
       }
+      if (media !== undefined) m.media = media;
       messages.push(m);
     }
   }

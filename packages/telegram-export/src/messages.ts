@@ -28,7 +28,7 @@ export interface ExportMessage {
   reply_to: number | null;
   /**
    * Visible text, stripped: lines joined by `\n`, entities decoded, markup dropped; `/cmd@Bot` as
-   * written. A file's caption for a message with a file.
+   * written. A file's caption for a message with a file; `''` for media without a caption.
    */
   text: string;
   /**
@@ -51,6 +51,42 @@ export interface ExportMessage {
    * docs/telegram-export.md §5.6): the file's content, read like a page (`decodeText`).
    */
   file_text?: string;
+  /**
+   * What the message carries besides its text, where the export says (JSON: docs/telegram-export.md
+   * §13, bot-os.md D246), as a live connector describes it (`Inbound.media`, D161): described from
+   * the export's fields, its file never read. A message with media may have no text.
+   */
+  media?: ExportMedia;
+}
+
+/**
+ * A message's media, in the shape of the core's `InboundMedia` (bot-os.md D161), which this file
+ * does not import: the readers import nothing of the shell.
+ */
+export interface ExportMedia {
+  kind:
+    | 'photo'
+    | 'sticker'
+    | 'animation'
+    | 'video'
+    | 'round'
+    | 'voice'
+    | 'audio'
+    | 'file'
+    | 'poll'
+    | 'location'
+    | 'venue'
+    | 'contact'
+    | 'dice'
+    | 'game'
+    | 'story'
+    | 'other';
+  /** A sticker's emoji. */
+  emoji?: string;
+  /** A poll's question, an audio's performer and title, a venue's, a game's, a contact's name. */
+  title?: string;
+  /** A poll's answers. */
+  options?: string[];
 }
 
 /** One page of an HTML export as found: where it came from, and its HTML. */

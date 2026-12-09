@@ -16,12 +16,15 @@ nothing of the shell, so that the wiki could import them in place of its copy.
 
 - `src/messages.ts`: `ExportMessage` (`chat`, `id`, `date` in the form
   `27.11.2025 19:14:19 UTC-05:00`, `sender`, `forwarded_from`, `reply_to`, `text`, and where known
-  `chat_id`, `chat_type`, `sender_id`, `file_name`, `file_text`) and `Page` (an HTML page: `label`,
-  `html`, its linked text `files`).
+  `chat_id`, `chat_type`, `sender_id`, `file_name`, `file_text`, `media`: an `ExportMedia`, in
+  `InboundMedia`'s shape) and `Page` (an HTML page: `label`, `html`, its linked text `files`).
 - `src/html.ts`: `ExportParser` (one page's messages, the sender carried from the page before),
   `pageKey`, `exportKey`, `sortMessages`, `exportOffsets`.
 - `src/json.ts`: `readJsonExport(json, label, files?)` (a chat's `result.json`, or an account's with
-  every chat), `markedChatId`, `jsonText`, `jsonChats`, `jsonTextFiles`.
+  every chat; a message with media is kept without a caption too, its text `''`, docs/bot-os.md
+  D246; the HTML reader leaves those out), `jsonMedia` (what a message carries, described from the
+  export's fields, its files never opened), `markedChatId`, `jsonText`, `jsonChats`,
+  `jsonTextFiles`.
 - `src/merge.ts`: `ExportRecord`, `readHtmlExport(pages)`, `splitExports`,
   `mergeExports(records, { timeZone? })` (macOS dates given an offset, de-duplicated by (chat, id),
   sorted; `timeZone` needed only for a macOS export no other export overlaps), `parsePages`,
@@ -37,7 +40,7 @@ nothing of the shell, so that the wiki could import them in place of its copy.
   account's own), the `chats` (by title or chat id: the name the connector's config lists, whether
   private, aliases), the `senders` (by id or display name: the username) and their `ids` (by display
   name, for an export that gives none); each sender's id as `senderId`, in the Bot API's form
-  (`senderIdOf`, docs/bot-os.md D167).
+  (`senderIdOf`, docs/bot-os.md D167); a message's `media` as `Inbound.media` (D161, D246).
 - `src/replay.ts` (Node, docs/bot-os.md D131):
   `replay({ plugins, inbounds, graph?, playback?, self?, start?, until?, config?, settings?, documents?, history? })`
   runs a module's plugins, or a graph file in the live format (its path), on a `DevKit` whose

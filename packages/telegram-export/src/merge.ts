@@ -99,7 +99,7 @@ export interface MergeResult {
 }
 
 /** The optional fields a copy without them takes from another copy of its message. */
-const KEPT = ['chat_id', 'chat_type', 'sender_id', 'file_name', 'file_text'] as const;
+const KEPT = ['chat_id', 'chat_type', 'sender_id', 'file_name', 'file_text', 'media'] as const;
 
 /**
  * Joins the records of a run, in order, into one list of messages. Gives macOS dates their UTC
@@ -138,7 +138,7 @@ export function mergeExports(
       }
       // An export made without its files, or one that does not say, takes another copy's.
       for (const f of KEPT)
-        if (m[f] === undefined && prev.m[f] !== undefined) m[f] = prev.m[f] as string;
+        if (m[f] === undefined && prev.m[f] !== undefined) Object.assign(m, { [f]: prev.m[f] });
     }
     byKey.set(k, { m, local });
   }
