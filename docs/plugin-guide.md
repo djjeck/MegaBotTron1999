@@ -201,6 +201,13 @@ chat simulator (`@megabottron1999/connectors/test/telegram-chat.ts`, [D241](bot-
 types, taps and forwards through the real core and `telegram-bot`, against a model of Telegram that
 refuses what Telegram refuses.
 
+**6.5 A turn parser declares how its bot's answers pair with the owner's sends: `pair`.** Which
+message answers which send, when the bot does not reply to it, is the game's knowledge, not the
+shell's: `'replies'` for a bot that answers only by replying, `firstInPrivate` for one that answers
+in its private chat with messages of its own, or a function of the message and the chat's sends (a
+bot that answers a group in order). A spec without it warns at its load, and a later release refuses
+it ([D248](bot-os.md), §5).
+
 ## 7. Config and its form
 
 **7.1 A text that may hold several lines says `long`.** The editor draws a config's text as one

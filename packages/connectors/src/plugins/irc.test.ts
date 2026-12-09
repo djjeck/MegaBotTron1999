@@ -205,6 +205,8 @@ describe('the irc plugin in the core', () => {
       'person',
       // A reaction to a message read (D232), which the outbox refuses for IRC (D231).
       'react',
+      // A message delivered earlier, read again as it was (D248).
+      'readAgain',
       'reads',
       // A reply to a message read (D233), which IRC's messages, with no ids, never allow.
       'reply',

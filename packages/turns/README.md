@@ -13,7 +13,12 @@ the node that tells the owner what needs attention, and a view, a page of the ow
   each answer (`<id>.turn`, `<id>.answer`: the outcome, the wait the bot states, what the message
   announces unlocked and its announced effects, and whether it answers a send), and a message its
   grammar leaves that answers a send or announces an unlock (`<id>.reply`); it reports to drift what
-  it cannot read. It pairs each send with its answer and declares its events answers to every form
+  it cannot read. It pairs each send with its answer: a reply to it, or the message its spec's
+  pairing gives (`pair`, D248: `'replies'`, or a function of the message and the chat's sends, such
+  as `firstInPrivate`, the rule before it, which a spec without `pair` still follows, with a warning
+  at its load: a later release requires it); a live message it pairs with no send is held a moment
+  (`HOLD_MS`, 2 s, or `HOLD_MESSAGES`, 5 more of its chat) for a send told late, those behind it
+  waiting, so that a chat's messages are read in order. It declares its events answers to every form
   of their command (D98), which hold nothing back in the outbox (D142): when a command may go again
   is the state's readiness, reduced from these events. A send a player tells it of (`actions.sent`,
   its one member: its own player's, or another's of the same account, D139, D140, through a

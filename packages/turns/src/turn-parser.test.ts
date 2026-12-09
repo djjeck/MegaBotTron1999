@@ -25,10 +25,16 @@ import {
   questReadyPlugin,
 } from '#test/quest.ts';
 import {
+  ANSWER_WINDOW_MS,
   type BotMessage,
   commandOf,
+  firstInPrivate,
+  HOLD_MESSAGES,
+  HOLD_MS,
   isPrivate,
   isTurnCommand,
+  type KnownSend,
+  type Pairing,
   PARSED_DOC,
   turnParserPlugin,
   type TurnParserSpec,
@@ -61,6 +67,10 @@ const run = (
   state: Plugin = stateOf(),
   documents?: Record<string, Record<string, unknown>>
 ) => runParser(plugin, {}, group, documents, state);
+
+/** Lets the hold of a message that pairs with no send end (D248). */
+const holdOver = (p: { kit: { clock: { now(): number }; runUntil(t: number): void } }): void =>
+  p.kit.runUntil(p.kit.clock.now() + HOLD_MS);
 
 /** The sends it published (D141): chat, command, by hand, id. */
 const sends = (p: { all: BusEvent[] }) =>
@@ -185,6 +195,10 @@ describe('a turn parser', () => {
     const document = { name: 'bag.txt', mime: 'text/plain', size: 12, text: '- 1 x Pebble' };
     p.hear({ ...bot, chat: PRIVATE, text: 'Your bag', document });
     p.hear({ ...bot, chat: PRIVATE, text: 'Hello' });
+    // Neither answers a send: each is read once its hold is over (D248), with its time.
+    expect(seen).toEqual([]);
+    holdOver(p);
+    expect(seen.map((m) => m.time)).toEqual([T0, T0]);
     expect(seen.map((m) => [m.text, m.document])).toEqual([
       ['Your bag', document],
       ['Hello', undefined],
@@ -272,6 +286,7 @@ describe('a turn parser', () => {
     p.hear({ ...bot, chat: PRIVATE, text: 'Defeated.' });
     // Only the first answers the turn.
     p.hear({ ...bot, chat: PRIVATE, text: 'Something else' });
+    holdOver(p);
     // A turn sent by its player, twice told; its answer comes too late.
     await p.iface.sent({ chat: PRIVATE, id: '77', t: p.kit.clock.now() });
     await p.iface.sent({ chat: PRIVATE, id: '77', t: p.kit.clock.now() });
@@ -313,6 +328,7 @@ describe('a turn parser', () => {
     });
     const p = await run(plugin);
     p.hear({ ...bot, chat: PRIVATE, text: 'Hello' });
+    holdOver(p);
     await p.iface.sent({ chat: PRIVATE, id: '5', t: T0 });
     p.hear({ ...bot, chat: PRIVATE, replyTo: '5', text: 'Wait.' });
     expect(p.all.filter((e) => e.type === 'quest.reply')).toMatchObject([
@@ -343,6 +359,7 @@ describe('a turn parser', () => {
     q.hear({ ...bot, ...inPrivate, chat: PRIVATE, aliases: [PRIVATE_ID], text: 'Hi' });
     // A connector that does not say: a `@username` is a private chat.
     q.hear({ ...bot, chat: PRIVATE, text: 'Hi' });
+    holdOver(q);
     expect(seen).toEqual([false, true, true]);
   });
 
@@ -351,6 +368,9 @@ describe('a turn parser', () => {
     p.hear({ ...bot, chat: PRIVATE, replyTo: '9', text: 'Too soon: 40 minutes.' });
     p.hear({ ...bot, chat: PRIVATE, replyTo: '10', text: 'Found an apple.' });
     p.hear({ ...bot, chat: PRIVATE, replyTo: '11', text: 'Unreadable' });
+    // Each is held for its send, told late (D248), and read as it is once none was.
+    expect(p.outcomes()).toEqual([]);
+    holdOver(p);
     expect(p.outcomes()).toEqual(['nothing', 'gain']);
     expect(p.iface.rest()).toMatchObject({ until: T0 + 40 * MIN, why: 'it said too soon' });
     p.kit.runUntil(T0 + 41 * MIN);
@@ -411,8 +431,9 @@ describe('its turn commands, its game’s (bot-os.md D70)', () => {
       fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify(graph));
       const account = new FakeConnector({ account: 'telegram:alice' });
       const turns: unknown[] = [];
+      const clock = new VirtualClock(T0);
       const core = new Core({
-        clock: new VirtualClock(T0),
+        clock,
         graphFile: new GraphFile(dir),
         record: (r) => {
           if (r.type === 'quest.turn') turns.push(r['outcome']);
@@ -428,9 +449,11 @@ describe('its turn commands, its game’s (bot-os.md D70)', () => {
       // The file keeps the key, untouched; the parser counts its spec's commands alone.
       expect(core.graph()?.nodes[1]).toEqual(graph.nodes[1]);
       const hear = (m: { senderUsername: string; own?: boolean; text: string }): void =>
-        account.hear({ ...m, chat: PRIVATE, time: T0 });
+        account.hear({ ...m, chat: PRIVATE, time: clock.now() });
       hear({ ...own, text: '/play' });
       hear({ ...bot, text: 'Found an apple.' });
+      // Its hold over (D248), it answered nothing of the parser's.
+      clock.advance(HOLD_MS);
       hear({ ...own, text: '/quest' });
       hear({ ...bot, text: 'Found a pear.' });
       expect(turns).toEqual([{ kind: 'gain', bot: QUESTBOT, item: 'a pear' }]);
@@ -467,6 +490,7 @@ describe('its other commands, as events its state reduces (bot-os.md D132, D141)
     expect(at(p, '/chest')).toEqual({ ready: true, since: T0 });
     // A message no grammar reads that announces it: published as a reply.
     p.hear({ ...bot, chat: PRIVATE, text: 'A chest appears!' });
+    holdOver(p);
     expect(p.all.at(-1)).toMatchObject({ type: 'quest.reply', unlocks: ['/chest'] });
     expect(p.all.at(-1)).not.toHaveProperty('answer');
     await p.kit.stop();
@@ -707,5 +731,313 @@ describe('a command’s aliases (bot-os.md D140)', () => {
     for (const form of ['/play', '/quest', `/play@${QUESTBOT}`, `/quest@${QUESTBOT}`])
       expect(outbox.held(GROUP, form)).toBeUndefined();
     await p.kit.stop();
+  });
+});
+
+describe('its pairing, of a message that replies to no send (bot-os.md D248)', () => {
+  const vocabulary = { turnCommands: ['/play'], commands: { '/daily': {} } };
+  /** Pairs a bot message with the oldest send not answered yet: a bot that answers in order. */
+  const inOrder: Pairing = (_m, sent) => sent.find((s) => !s.answered);
+  /**
+   * @QuestBot's parser with `/daily`, of `pair` (none: left out), each message its grammar reads
+   * put in `seen`, and each warning at its load in `warned`.
+   */
+  const parserOf = (pair: Pairing | undefined, seen: BotMessage[] = [], warned: string[] = []) => {
+    const plugin = turnParserPlugin({
+      id: QUEST,
+      bot: QUESTBOT,
+      description: 'x',
+      ...vocabulary,
+      ...(pair === undefined ? {} : { pair }),
+      read: (m): TurnReading => {
+        seen.push(m);
+        if (!m.answers) return undefined;
+        if (m.command === '/daily') return { outcome: { kind: 'coins', bot: QUESTBOT } };
+        return { outcome: { kind: 'gain', bot: QUESTBOT }, restMs: 15 * MIN };
+      },
+    });
+    return {
+      ...plugin,
+      create: (ctx: Parameters<typeof plugin.create>[0]) =>
+        plugin.create({
+          ...ctx,
+          log: { ...ctx.log, warn: (line: string) => void warned.push(line) },
+        }),
+    };
+  };
+  const play = (pair: Pairing | undefined, seen?: BotMessage[], warned?: string[]) =>
+    run(parserOf(pair, seen, warned), GROUP, stateOf(vocabulary));
+  /** What it published of its answers: type, chat, command, answer. */
+  const answers = (p: { events: BusEvent[] }) =>
+    p.events.map((e) => [e.type, e['chat'], e['command'], e['answer']]);
+
+  it("pairs the bot's own message in the group as its spec says: an answer to its command, the send answered", async () => {
+    const calls: (readonly KnownSend[])[] = [];
+    const p = await play((m, sent) => (calls.push(sent), inOrder(m, sent)));
+    const daily = p.hear({ ...own, chat: GROUP, text: '/daily' });
+    p.kit.clock.advance(1000);
+    const turn = p.hear({ ...own, chat: GROUP, text: '/play' });
+    p.hear({ ...bot, chat: GROUP, text: 'Coins!' });
+    p.hear({ ...bot, chat: GROUP, text: 'Found a map.' });
+    expect(answers(p)).toEqual([
+      ['quest.answer', GROUP, '/daily', { length: 6 }],
+      ['quest.turn', GROUP, undefined, { length: 12 }],
+    ]);
+    // Given the chat's sends, oldest first, each as it stood: the first answered by the second call.
+    expect(calls).toEqual([
+      [
+        { chat: GROUP, id: daily, t: T0, command: '/daily', byHand: true, answered: false },
+        { chat: GROUP, id: turn, t: T0 + 1000, command: '/play', byHand: true, answered: false },
+      ],
+      [
+        { chat: GROUP, id: daily, t: T0, command: '/daily', byHand: true, answered: true },
+        { chat: GROUP, id: turn, t: T0 + 1000, command: '/play', byHand: true, answered: false },
+      ],
+    ]);
+    // Its state takes each answer (D141): the player reads it without waiting its window.
+    expect(p.iface.ready()['/daily']).toMatchObject({ answer: { t: T0 + 1000, length: 6 } });
+    expect(p.iface.ready()['/play']).toMatchObject({ ready: false, answer: { length: 12 } });
+    // Both answered: a third message pairs with none, and is read as no answer once its hold ends.
+    p.hear({ ...bot, chat: GROUP, text: 'Found a pear.' });
+    holdOver(p);
+    expect(p.events).toHaveLength(2);
+    await p.kit.stop();
+  });
+
+  it('pairs nothing its spec gives that is answered, or not of its list', async () => {
+    const seen: BotMessage[] = [];
+    // The first send, always; then a copy of it, which is not one of the sends it was given.
+    let copy = false;
+    const p = await play((_m, sent) => {
+      const first = sent[0];
+      return copy && first !== undefined ? { ...first } : first;
+    }, seen);
+    p.hear({ ...own, chat: GROUP, text: '/play' });
+    p.hear({ ...bot, chat: GROUP, text: 'Found a map.' });
+    p.hear({ ...bot, chat: GROUP, text: 'Found a pear.' });
+    copy = true;
+    p.hear({ ...own, chat: GROUP, text: '/daily' });
+    holdOver(p);
+    p.hear({ ...bot, chat: GROUP, text: 'Coins!' });
+    holdOver(p);
+    expect(seen.map((m) => [m.text, m.answers])).toEqual([
+      ['Found a map.', true],
+      ['Found a pear.', false],
+      ['Coins!', false],
+    ]);
+    await p.kit.stop();
+  });
+
+  it("'replies' pairs nothing but a reply, in private as in the group", async () => {
+    const seen: BotMessage[] = [];
+    const warned: string[] = [];
+    const p = await play('replies', seen, warned);
+    p.hear({ ...own, chat: PRIVATE, text: '/play' });
+    p.hear({ ...bot, chat: PRIVATE, text: 'Found a map.' });
+    const sent = p.hear({ ...own, chat: GROUP, text: '/play' });
+    p.hear({ ...bot, chat: GROUP, text: 'Found a fig.' });
+    holdOver(p);
+    p.hear({ ...bot, chat: GROUP, replyTo: sent, text: 'Found a pear.' });
+    expect(seen.map((m) => [m.text, m.answers])).toEqual([
+      ['Found a map.', false],
+      ['Found a fig.', false],
+      ['Found a pear.', true],
+    ]);
+    expect(answers(p)).toEqual([['quest.turn', GROUP, undefined, { length: 13 }]]);
+    // It declares its pairing: no warning.
+    expect(warned).toEqual([]);
+    await p.kit.stop();
+  });
+
+  it('warns once at its load when its spec declares no pairing, and pairs as before', async () => {
+    const warned: string[] = [];
+    const p = await play(undefined, [], warned);
+    expect(warned).toEqual([
+      'quest declares no pairing (pair): it pairs replies and firstInPrivate, as before; a later release requires one (bot-os.md D248)',
+    ]);
+    p.hear({ ...own, chat: PRIVATE, text: '/play' });
+    p.hear({ ...bot, chat: PRIVATE, text: 'Found a map.' });
+    expect(answers(p)).toEqual([['quest.turn', PRIVATE, undefined, { length: 12 }]]);
+    expect(warned).toHaveLength(1);
+    await p.kit.stop();
+  });
+
+  describe('firstInPrivate, the rule before it', () => {
+    const message = (o: Partial<BotMessage> = {}): BotMessage => ({
+      text: 'Found a map.',
+      private: true,
+      answers: false,
+      replies: false,
+      time: T0 + MIN,
+      self: 'alice',
+      selfId: '1001',
+      ...o,
+    });
+    const send = (o: Partial<KnownSend> = {}): KnownSend => ({
+      chat: PRIVATE,
+      t: T0,
+      command: '/play',
+      byHand: true,
+      answered: false,
+      ...o,
+    });
+
+    it("pairs in private the chat's last send, unanswered, within the window", () => {
+      const older = send({ id: '1', t: T0 - MIN });
+      const last = send({ id: '2' });
+      expect(firstInPrivate(message(), [older, last])).toBe(last);
+      // Sent after the message (told late, D248): it answers it all the same.
+      expect(firstInPrivate(message({ time: T0 - 1 }), [last])).toBe(last);
+      expect(firstInPrivate(message({ time: T0 + ANSWER_WINDOW_MS }), [last])).toBe(last);
+      expect(firstInPrivate(message({ time: T0 + ANSWER_WINDOW_MS + 1 }), [last])).toBeUndefined();
+      expect(firstInPrivate(message(), [])).toBeUndefined();
+      // Not in the group, nor a reply (to a send it does not know).
+      expect(firstInPrivate(message({ private: false }), [last])).toBeUndefined();
+      expect(firstInPrivate(message({ replies: true }), [last])).toBeUndefined();
+    });
+
+    it('pairs nothing when the last send was answered, an older one still unanswered (/play, then /daily)', () => {
+      const turn = send({ id: '1' });
+      const daily = send({ id: '2', t: T0 + 1000, command: '/daily', answered: true });
+      expect(firstInPrivate(message(), [turn, daily])).toBeUndefined();
+    });
+
+    it('pairs as a parser that declares none does, message for message', async () => {
+      /** What a parser of `pair` reads of the same conversation in private. */
+      const conversation = async (pair: Pairing | undefined) => {
+        const seen: BotMessage[] = [];
+        const p = await play(pair, seen);
+        p.hear({ ...own, chat: PRIVATE, text: '/play' });
+        p.kit.clock.advance(1000);
+        const daily = p.hear({ ...own, chat: PRIVATE, text: '/daily' });
+        // A reply to the daily, then a message of its own: the last send is answered, the turn not.
+        p.hear({ ...bot, chat: PRIVATE, replyTo: daily, text: 'Coins!' });
+        p.hear({ ...bot, chat: PRIVATE, text: 'Found a map.' });
+        holdOver(p);
+        p.hear({ ...own, chat: PRIVATE, text: '/play' });
+        p.kit.clock.advance(ANSWER_WINDOW_MS);
+        p.hear({ ...bot, chat: PRIVATE, text: 'Found a fig.' });
+        p.hear({ ...bot, chat: PRIVATE, replyTo: '9', text: 'Found a pear.' });
+        holdOver(p);
+        p.hear({ ...own, chat: PRIVATE, text: '/play' });
+        p.hear({ ...bot, chat: PRIVATE, text: 'Found a plum.' });
+        await p.kit.stop();
+        return { seen: seen.map((m) => [m.text, m.answers, m.command]), events: answers(p) };
+      };
+      const before = await conversation(undefined);
+      expect(before.seen).toEqual([
+        ['Coins!', true, '/daily'],
+        ['Found a map.', false, undefined],
+        ['Found a fig.', true, '/play'],
+        ['Found a pear.', false, undefined],
+        ['Found a plum.', true, '/play'],
+      ]);
+      expect(await conversation(firstInPrivate)).toEqual(before);
+    });
+  });
+
+  describe('the hold, for a send told late', () => {
+    it('pairs a message heard before its send, once the send is told, by a player or by hand', async () => {
+      const p = await play(inOrder);
+      // The bot's answer of its own, then the player's send it answers, told.
+      p.hear({ ...bot, chat: GROUP, text: 'Found a map.' });
+      expect(p.events).toEqual([]);
+      p.kit.clock.advance(100);
+      await p.iface.sent({ chat: GROUP, id: '7', t: T0 + 100 });
+      // Its reply to a send not known yet, then the owner's send heard, by hand.
+      p.hear({ ...bot, chat: GROUP, replyTo: '1002', text: 'Coins!' });
+      p.hear({ ...own, chat: GROUP, text: '/daily' });
+      expect(answers(p)).toEqual([
+        ['quest.turn', GROUP, undefined, { length: 12 }],
+        ['quest.answer', GROUP, '/daily', { length: 6 }],
+      ]);
+      // Read at their own times.
+      expect(p.events.map((e) => e.t)).toEqual([T0, T0 + 100]);
+      expect(p.iface.ready()['/play']).toMatchObject({ answer: { t: T0, length: 12 } });
+      await p.kit.stop();
+    });
+
+    it('reads it unpaired once HOLD_MS have passed since it came', async () => {
+      const seen: BotMessage[] = [];
+      const p = await play(inOrder, seen);
+      p.hear({ ...bot, chat: GROUP, text: 'Found a map.' });
+      p.kit.runUntil(T0 + HOLD_MS - 1);
+      expect(seen).toEqual([]);
+      p.kit.runUntil(T0 + HOLD_MS);
+      expect(seen.map((m) => [m.text, m.answers])).toEqual([['Found a map.', false]]);
+      // A send told after it is no longer its.
+      await p.iface.sent({ chat: GROUP, id: '7', t: T0 + HOLD_MS });
+      expect(p.events).toEqual([]);
+      await p.kit.stop();
+    });
+
+    it('reads it unpaired once HOLD_MESSAGES more of its chat were heard, the last one still its chance', async () => {
+      const seen: BotMessage[] = [];
+      const p = await play(inOrder, seen);
+      p.hear({ ...bot, chat: GROUP, text: 'Found a map.' });
+      // Messages of another chat count for nothing.
+      for (let i = 0; i < HOLD_MESSAGES; i++) p.hear({ ...own, chat: PRIVATE, text: 'hello' });
+      for (let i = 0; i < HOLD_MESSAGES - 1; i++) p.hear({ ...own, chat: GROUP, text: 'hello' });
+      expect(seen).toEqual([]);
+      p.hear({ ...own, chat: GROUP, text: '/play' });
+      expect(seen.map((m) => [m.text, m.answers])).toEqual([['Found a map.', true]]);
+      // Without a send at the last: read as no answer.
+      p.hear({ ...bot, chat: GROUP, text: 'Found a fig.' });
+      for (let i = 0; i < HOLD_MESSAGES - 1; i++) p.hear({ ...own, chat: GROUP, text: 'hello' });
+      expect(seen).toHaveLength(1);
+      p.hear({ ...own, chat: GROUP, text: 'hello' });
+      expect(seen.map((m) => [m.text, m.answers])).toEqual([
+        ['Found a map.', true],
+        ['Found a fig.', false],
+      ]);
+      await p.kit.stop();
+    });
+
+    it("reads a chat's messages in order, those behind a held one waiting for it; another chat's not", async () => {
+      const seen: BotMessage[] = [];
+      const p = await play('replies', seen);
+      const sent = p.hear({ ...own, chat: GROUP, text: '/play' });
+      const mine = p.hear({ ...own, chat: PRIVATE, text: '/play' });
+      p.hear({ ...bot, chat: GROUP, text: 'News.' });
+      // A reply to a send it knows, which would pair at once, waits behind it.
+      p.hear({ ...bot, chat: GROUP, replyTo: sent, text: 'Found a map.' });
+      // Another chat's is read at once.
+      p.hear({ ...bot, chat: PRIVATE, replyTo: mine, text: 'Elsewhere.' });
+      expect(seen.map((m) => m.text)).toEqual(['Elsewhere.']);
+      p.kit.clock.advance(1000);
+      p.hear({ ...bot, chat: GROUP, text: 'More news.' });
+      // The first's hold over, the reply behind it is read; the next held for its own 2 s.
+      p.kit.runUntil(T0 + HOLD_MS);
+      expect(seen.map((m) => [m.text, m.answers])).toEqual([
+        ['Elsewhere.', true],
+        ['News.', false],
+        ['Found a map.', true],
+      ]);
+      p.kit.runUntil(T0 + 1000 + HOLD_MS - 1);
+      expect(seen).toHaveLength(3);
+      p.kit.runUntil(T0 + 1000 + HOLD_MS);
+      expect(seen.at(-1)).toMatchObject({ text: 'More news.', answers: false });
+      await p.kit.stop();
+    });
+
+    it('never holds history, which counts for no hold either', async () => {
+      const seen: BotMessage[] = [];
+      const p = await play(inOrder, seen);
+      p.hear({ ...bot, chat: GROUP, text: 'Found a map.' });
+      for (let i = 0; i < HOLD_MESSAGES; i++)
+        p.hear({ ...bot, chat: GROUP, text: 'Found a fig.', playback: true });
+      expect(seen.map((m) => m.text)).toEqual(Array(HOLD_MESSAGES).fill('Found a fig.'));
+      await p.iface.sent({ chat: GROUP, id: '7', t: T0 });
+      expect(seen.at(-1)).toMatchObject({ text: 'Found a map.', answers: true });
+      await p.kit.stop();
+    });
+
+    it('reads what it holds when it stops', async () => {
+      const seen: BotMessage[] = [];
+      const p = await play(inOrder, seen);
+      p.hear({ ...bot, chat: GROUP, text: 'Found a map.' });
+      await p.kit.stop();
+      expect(seen.map((m) => [m.text, m.answers])).toEqual([['Found a map.', false]]);
+    });
   });
 });

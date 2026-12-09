@@ -17,10 +17,10 @@ import {
 } from '@megabottron1999/core';
 import { describe, expect, it } from 'vitest';
 import { ATTENTION, attentionPlugin, type AttentionStatus } from '#src/attention.ts';
-import { PLAYER, playerPlugin } from '#src/player.ts';
+import { ANSWER_POLL_MS, PLAYER, playerPlugin } from '#src/player.ts';
 import { type Readiness } from '#src/readiness.ts';
 import { readinessPlugin, STATE_DOC } from '#src/state-plugin.ts';
-import { turnParserPlugin, type TurnReading } from '#src/turn-parser.ts';
+import { type Pairing, turnParserPlugin, type TurnReading } from '#src/turn-parser.ts';
 
 const T0 = Date.parse('2026-11-06T12:00:00Z');
 const MIN = 60_000;
@@ -44,11 +44,12 @@ const vocabularyOf = (b: Bot) => ({
  * A bot's parser: "Found an apple." rests it 15 minutes, "Too soon: N minutes." N, "Boosted." ends
  * the rest, as the bot says (its effect names the turn by its alias, `/quest`).
  */
-function parser(b: Bot) {
+function parser(b: Bot, pair?: Pairing) {
   return turnParserPlugin({
     id: b.id,
     description: `@${b.bot}'s answers to the owner's turns`,
     ...vocabularyOf(b),
+    ...(pair === undefined ? {} : { pair }),
     read: (m): TurnReading => {
       if (!m.answers) return undefined;
       if (m.text === 'Found an apple.')
@@ -94,10 +95,13 @@ class Group extends FakeConnector {
   private n = 500;
   readonly rest = new Map<string, number>();
   readonly replies: { bot: string; text: string }[] = [];
+  /** The bots that answer in the group with a message of their own, replying to nothing (D248). */
+  private readonly standalone: readonly string[];
 
-  constructor(clock: Clock) {
+  constructor(clock: Clock, standalone: readonly string[] = []) {
     super({ account: 'telegram:alice' });
     this.clock = clock;
+    this.standalone = standalone;
   }
 
   deliver(chat: string, text: string): Promise<{ id?: string }> {
@@ -139,7 +143,7 @@ class Group extends FakeConnector {
         senderUsername: b.bot,
         time: t,
         id: String(this.n++),
-        replyTo,
+        ...(this.standalone.includes(b.bot) && !chat.startsWith('@') ? {} : { replyTo }),
         text: reply,
       });
     }
@@ -161,6 +165,11 @@ interface RunOptions {
    * a probe on bob's that plays only `/boost` (#96).
    */
   privateChat?: Record<string, unknown>;
+  /**
+   * The bots that answer in the group with a message of their own (D248), each with its parser's
+   * pairing.
+   */
+  standalone?: Partial<Record<Bot['id'], Pairing>>;
 }
 
 async function run(o: RunOptions = {}) {
@@ -274,12 +283,16 @@ async function run(o: RunOptions = {}) {
       if (r.type === `${PLAYER}.step`) steps.push(r as BusEvent);
     },
   });
-  const group = new Group(kit.clock);
+  const standalone = o.standalone ?? {};
+  const group = new Group(
+    kit.clock,
+    BOTS.filter((b) => b.id in standalone).map((b) => b.bot)
+  );
   for (const [id, until] of Object.entries(o.resting ?? {}))
     group.rest.set(BOTS.find((b) => b.id === id)?.bot as string, until);
   kit.core.register(
     fakeConnectorPlugin(TELEGRAM_USER, group),
-    ...BOTS.map(parser),
+    ...BOTS.map((b) => parser(b, standalone[b.id])),
     ...BOTS.map(state),
     attentionPlugin(),
     playerPlugin()
@@ -304,11 +317,13 @@ async function run(o: RunOptions = {}) {
   };
   const ready = (p: Bot['id']) => read<Record<string, Readiness>>(`${p}-ready`, 'ready');
   const turn = (p: Bot['id']) => ready(p)[BOTS.find((b) => b.id === p)?.turn[0] as string];
-  const sent = (player: string) =>
-    steps.filter((e) => e['player'] === player && e['event'] === 'sent').map((e) => e['detail']);
+  /** A player's steps of one kind, each its time and detail. */
+  const stepsOf = (player: string, event: string) =>
+    steps.filter((e) => e['player'] === player && e['event'] === event);
+  const sent = (player: string) => stepsOf(player, 'sent').map((e) => e['detail']);
   const texts = () => group.sent.map((s) => s.text);
   const first = () => read<AttentionStatus>('alice', 'status').next as number;
-  return { kit, group, until, read, ready, turn, sent, texts, first };
+  return { kit, group, until, read, ready, turn, stepsOf, sent, texts, first };
 }
 
 describe('three bots in one group, one person: each command as the form of widest reach (D140)', () => {
@@ -448,6 +463,44 @@ describe('a player in its bot’s private chat, beside a probe there that plays 
     // a bare `/play` in the group would reach QuestBot and DuelBot, still resting.
     expect(sends(r)).toEqual([`${GROUP} /play`, `${GROUP} /boost`, '@LoreBot /play']);
     expect(r.group.replies.some((x) => x.text.startsWith('Too soon'))).toBe(false);
+    await r.kit.stop();
+  });
+});
+
+describe('a bot that answers in the group with a message of its own, not a reply (D248)', () => {
+  /** Pairs a message with the oldest send not answered yet: the bot answers in order. */
+  const inOrder: Pairing = (_m, sent) => sent.find((s) => !s.answered);
+  /** QuestBot alone ready, answering standalone; its parser paired as `pair` says. */
+  const play = async (pair: Pairing) => {
+    const r = await run({
+      standalone: { quest: pair },
+      resting: { duel: T0 + 5 * 60 * MIN, lore: T0 + 5 * 60 * MIN },
+    });
+    await r.until(r.first() + 5 * MIN);
+    const [sent] = r.stepsOf('quest-player', 'sent');
+    const unanswered = r.kit.core.notices().filter((n) => n.kind === 'unanswered');
+    return { r, sent, unanswered };
+  };
+
+  it('its parser pairs it in order: the player reads it at once, and the core tells no unanswered', async () => {
+    const { r, sent, unanswered } = await play(inOrder);
+    expect(r.texts()).toEqual(['/play@QuestBot']);
+    expect(r.group.replies).toEqual([{ bot: 'QuestBot', text: 'Found an apple.' }]);
+    // The answer, a second after the send, read at the player's next look: not its 120 s window.
+    const read = r.stepsOf('quest-player', 'read');
+    expect(read.map((e) => e['detail'])).toEqual(['/play: 15 characters']);
+    expect((read[0]?.t as number) - (sent?.t as number)).toBeLessThanOrEqual(ANSWER_POLL_MS);
+    expect(r.turn('quest')).toMatchObject({ ready: false, answer: { length: 15 } });
+    expect(unanswered).toEqual([]);
+    await r.kit.stop();
+  });
+
+  it("paired by replies alone, it answers nothing: the player waits its window, the core tells it's unanswered", async () => {
+    const { r, unanswered } = await play('replies');
+    expect(r.group.replies).toEqual([{ bot: 'QuestBot', text: 'Found an apple.' }]);
+    expect(r.stepsOf('quest-player', 'read')).toEqual([]);
+    expect(r.turn('quest')).not.toHaveProperty('answer');
+    expect(unanswered.map((n) => n.node)).toEqual(['quest-player']);
     await r.kit.stop();
   });
 });

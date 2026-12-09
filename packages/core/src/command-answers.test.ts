@@ -66,12 +66,17 @@ const parser = definePlugin({
   },
   create: (c) => {
     contexts.set(c.id, c);
+    const handle = c.connector('chat');
     return {
       start: () =>
-        void c.connector('chat').onMessage((m) => {
+        void handle.onMessage((m) => {
           const [word = '', arg = ''] = m.text.split(' ');
           const old = m.playback ? { playback: true as const } : {};
-          if (word === 'ok') c.bus.publish('quest.give', { result: 'ok', ...old }, m.time);
+          const ok = () => c.bus.publish('quest.give', { result: 'ok' }, m.time);
+          // Held a second, then read as the message (D248), or read with no message.
+          if (word === 'held') c.clock.setTimeout(() => handle.readAgain(m, ok), 1000);
+          else if (word === 'unheld') c.clock.setTimeout(ok, 1000);
+          else if (word === 'ok') c.bus.publish('quest.give', { result: 'ok', ...old }, m.time);
           else if (word === 'no') c.bus.publish('quest.give', { result: 'no', why: arg, ...old });
           else if (word === 'wait')
             c.bus.publish('quest.give', { result: 'wait', until: m.time + Number(arg) * 1000 });
@@ -176,6 +181,27 @@ describe('command answers in the core (D98)', () => {
     await flush();
     bot('ok');
     await expect(again).resolves.toMatchObject({ answer: { status: 'ok' } });
+    await core.stop();
+  });
+
+  it('pairs an answer a parser read later as its message (D248), and none read without one', async () => {
+    const { bot, clock, core, out } = await instance();
+    const q = out.enqueue('@QuestBot', '/give alice');
+    await flush();
+    // Its own message and history, read again later, are no answer.
+    bot('held', { own: true });
+    bot('held', { playback: true });
+    // An answer read outside any message is none either.
+    bot('unheld');
+    clock.advance(1000);
+    await flush();
+    expect(q.status()).toBe('sent');
+    bot('held');
+    clock.advance(999);
+    await flush();
+    expect(q.status()).toBe('sent');
+    clock.advance(1);
+    await expect(q).resolves.toMatchObject({ answer: { status: 'ok' } });
     await core.stop();
   });
 

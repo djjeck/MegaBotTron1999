@@ -1907,6 +1907,10 @@ interface ChatInHandle extends ConnectorHandle {
   hold(options: { chat: string; person: string; forMs: number }): MessageHold; // thrown if refused
   clearButtons(target: { chat: string; message: string }): QueuedSend; // a message it sent
   editMessage(edit: MessageEditTarget): QueuedSend; // a message it sent (D239, D240)
+  // runs `read` as the reading of a message it delivered earlier, held by the node (D248): what
+  // the node publishes meanwhile is heard from that chat (D93) and may answer a command sent there
+  // (D98), as during the message's delivery; its own messages and history none
+  readAgain(message: Inbound, read: () => void): void;
 }
 
 interface MessageEditTarget {
@@ -4192,15 +4196,16 @@ its bytes is for later.
   only, with no way to send; its default edge reads from its bot and the owner
   (`senders: ["@<bot>", "me"]`). Its game gives it a spec (`TurnParserSpec`): its `id`, its
   `description`, its grammar (`read`, given each of its bot's messages as a `BotMessage`: `text`,
-  `private`, `answers`, `command`, `replies`, `self` and `selfId` (the owner's username and id, the
-  id the key to the owner by, bot-os.md D167), and `document`, the file it carries with its text
-  when it has one, such as the bot's export of the player's state, beside the caption in `text`,
-  D82), and its bot's **vocabulary** (`BotVocabulary`, which its readiness state is given too): its
-  `bot`; its `turnCommands`, the bot's turn by first word, its name first and its aliases after
-  (`["/play"]`, or `["/play", "/quest"]`: one turn, bot-os.md D140), a fact of the game, so it has
-  no config (bot-os.md D70); and its other commands (`commands`, bot-os.md D132), each with its
-  `aliases` (D140) and, for one the bot announces, `announcedBy`, a regular expression on the text
-  of a message of the bot's (in private, or answering the owner) that announces it unlocked:
+  `private`, `answers`, `command`, `replies`, `time` (when it was sent, ms, `Inbound.time`,
+  bot-os.md D248), `self` and `selfId` (the owner's username and id, the id the key to the owner by,
+  bot-os.md D167), and `document`, the file it carries with its text when it has one, such as the
+  bot's export of the player's state, beside the caption in `text`, D82), and its bot's
+  **vocabulary** (`BotVocabulary`, which its readiness state is given too): its `bot`; its
+  `turnCommands`, the bot's turn by first word, its name first and its aliases after (`["/play"]`,
+  or `["/play", "/quest"]`: one turn, bot-os.md D140), a fact of the game, so it has no config
+  (bot-os.md D70); and its other commands (`commands`, bot-os.md D132), each with its `aliases`
+  (D140) and, for one the bot announces, `announcedBy`, a regular expression on the text of a
+  message of the bot's (in private, or answering the owner) that announces it unlocked:
   `{ "/daily": {}, "/chest": { announcedBy: "A chest appears!" }, "/boost": { aliases: ["/b"] } }`.
   **One command, its aliases** (D140): any of a command's names, bare or addressed to its bot, sent
   or heard, is that command, named by its name in every event and in `BotMessage.command`; a name or
@@ -4217,12 +4222,34 @@ its bytes is for later.
   (`announcedBy`, or a reading's `unlocks`), `effects` what it announces of other commands' holds (a
   reading's `effects`: `clear`, or `shortenMin`), each by its command's name; `answer`
   (`{ length }`, in characters) says that it answers a send; `playback: true` marks a message played
-  back (D83). Which of its bot's messages answer a send: a reply to it or, in the private chat, the
-  first message within two minutes of it (a chat is private as its connector says,
-  `Inbound.private`, so that one configured by id counts; from a connector that does not say, a chat
-  named by `@username`). A message it claims and cannot read goes to drift (§4.7) and is published
-  with an `unknown` outcome. **Its answers** (§4.6, Command answers, bot-os.md D98): its `<id>.turn`
-  answers its turn's every form, `refused` with `cooldown` for a "too soon" (`kind: nothing`,
+  back (D83). **Which of its bot's messages answer a send** (bot-os.md D248): a reply to a send it
+  knows answers it, whatever else; any other message answers the send its spec's pairing gives
+  (`pair`, a `Pairing`): `'replies'`, none (a bot that answers only by replying), or a function
+  `(m: BotMessage, sends: readonly KnownSend[]) => KnownSend | undefined`, given the message as its
+  grammar sees it and the chat's recent sends, oldest first (`KnownSend`:
+  `{ chat, id?, t, command, byHand, answered }`, `command` by its name, D140), which returns the one
+  it answers, an unanswered one of them (an answered one, or one not of the list, pairs nothing);
+  pure, it may be called more than once for one message. `firstInPrivate`, exported, is the rule
+  before D248, for a bot that answers in its private chat with messages of its own: in private, a
+  message that replies to nothing answers the chat's last send, if that one is unanswered and at
+  most `ANSWER_WINDOW_MS` (two minutes) older than the message (a chat is private as its connector
+  says, `Inbound.private`, so that one configured by id counts; from a connector that does not say,
+  a chat named by `@username`). A pairing is a reply's: the reading gets `answers: true` and the
+  send's `command`, its event `answer`, and the send is answered. **`pair` is optional in this
+  release:** a spec without it pairs replies and `firstInPrivate`, as before, and its parser warns
+  at its load that it declares none; a later release requires it. **The late send** (D248): a live
+  message of its bot's that pairs with no send (a reply to an id it does not know, or one its
+  pairing pairs with none) is held, at most `HOLD_MS` (2 s, on its clock, from its arrival) or until
+  `HOLD_MESSAGES` (5) more messages of its chat are heard (the owner's among them), whichever comes
+  first: a send of that chat told meanwhile (`sent`, or the owner's own message heard) offers it
+  again, its reply first, then the pairing, and paired, it is read as that send's answer; at the end
+  of its hold it is read unpaired. The later messages of its bot's in that chat wait behind it, so
+  that a chat's messages are read in order; history (`playback`) is never held, nor counted. A held
+  message is read as its delivery would have been (`ChatInHandle.readAgain`, §4.5): an answer it
+  publishes then answers a command for the core too (§4.6); at its stop, it reads what it still
+  holds. A message it claims and cannot read goes to drift (§4.7) and is published with an `unknown`
+  outcome. **Its answers** (§4.6, Command answers, bot-os.md D98): its `<id>.turn` answers its
+  turn's every form, `refused` with `cooldown` for a "too soon" (`kind: nothing`,
   `reason: cooldown`), `ok` (`rest`) for any other outcome read, not an `unknown` one, within two
   minutes; its `<id>.answer` each of its other commands the same way (`when: { command }`), so that
   a send queued by any node settles with the bot's answer. Its answers name each command by each of

@@ -13,8 +13,11 @@
  * - knows the owner's sends of them: by hand (from any device, which the account sees), and those a
  *   player sends (told through `actions.sent`, since the account never sees its own sends come
  *   back), each published as `<id>.sent`;
- * - tells which of its bot's messages answer one: a reply to it, or, in the private chat, where
- *   every message is the owner's, the first message within two minutes of it;
+ * - tells which of its bot's messages answer one: a reply to it, or one its spec pairs with it
+ *   (`spec.pair`, bot-os.md D248: by default, in the private chat, where every message is the
+ *   owner's, the first message within two minutes of it, `firstInPrivate`); a message it pairs with
+ *   none is held a moment (`HOLD_MS`, `HOLD_MESSAGES`) for a send told late, the later messages of
+ *   its chat waiting behind it;
  * - publishes what it reads as `<id>.turn`, the outcome of a turn, or `<id>.answer`, that of
  *   another command, each with the wait the bot stated (`retryAt`), the commands the message
  *   announces unlocked (`unlocks`) and its effects on other commands' holds (`effects`), and, when
@@ -44,6 +47,7 @@ import {
   ME,
   type Plugin,
   Tally,
+  type TimerHandle,
 } from '@megabottron1999/core';
 import { z } from 'zod';
 
@@ -68,6 +72,8 @@ export interface BotMessage {
   command?: string;
   /** It replies to a message, whichever (a turn of a device the account missed, or another command). */
   replies: boolean;
+  /** When it was sent, in milliseconds, as its connector says (`Inbound.time`, bot-os.md D248). */
+  time: number;
   /** the owner's username, without `@`, once the account knows it. */
   self: string | undefined;
   /** the owner's id (bot-os.md D167), once the account knows it: the key to the owner by. */
@@ -162,6 +168,50 @@ export interface TurnParserSpec extends BotVocabulary {
   id: string;
   description: string;
   read(m: BotMessage): TurnReading;
+  /**
+   * Which of the owner's sends a bot message that replies to none of them answers (bot-os.md D248):
+   * `'replies'`, none (the bot answers only by replying), or a function of the message and the
+   * chat's sends. A reply to a known send pairs with it whatever this says. Left out, the parser
+   * pairs as before D248 (`firstInPrivate`) and warns at load: a later release requires it.
+   */
+  pair?: Pairing;
+}
+
+/**
+ * One of the owner's sends a parser knows (bot-os.md D248), as its pairing is given it: its chat,
+ * its message's id (if known), when, its command by its name (D140), whether the owner sent it by
+ * hand rather than a player, and whether a message of the bot's answered it already.
+ */
+export interface KnownSend {
+  chat: string;
+  id?: string;
+  t: number;
+  command: string;
+  byHand: boolean;
+  answered: boolean;
+}
+
+/**
+ * How a parser pairs a bot message that replies to none of the owner's known sends (bot-os.md
+ * D248): only replies pair (`'replies'`), or a function given the message, as its grammar sees it,
+ * and the chat's recent sends, oldest first, that returns the send it answers (an unanswered one of
+ * them) or none. Pure: it may be called more than once for one message, each time a send of its
+ * chat is told while the message is held. An answered send, or one not of the list, pairs nothing.
+ */
+export type Pairing =
+  'replies' | ((m: BotMessage, sends: readonly KnownSend[]) => KnownSend | undefined);
+
+/**
+ * The pairing of a bot that answers in its private chat with messages of its own, the rule before
+ * bot-os.md D248: in private, a message that replies to nothing answers the chat's last send, if
+ * that one is unanswered and at most `ANSWER_WINDOW_MS` older than the message.
+ */
+export function firstInPrivate(m: BotMessage, sends: readonly KnownSend[]): KnownSend | undefined {
+  if (!m.private || m.replies) return undefined;
+  const last = sends.at(-1);
+  return last !== undefined && !last.answered && m.time - last.t <= ANSWER_WINDOW_MS
+    ? last
+    : undefined;
 }
 
 /** A command, as a spec names it: its first word. */
@@ -204,6 +254,14 @@ export const TURN_PARSER_CONTRACT = { 'actions.sent': { input: sentSchema } };
 
 /** How long after a send the first message of the bot in private still answers it. */
 export const ANSWER_WINDOW_MS = 2 * 60_000;
+/**
+ * How long a bot message that pairs with no send is held at most, on the parser's clock from its
+ * arrival, for a send told late (bot-os.md D248): the account has heard the owner's own command
+ * after its answer, by 4 to 62 ms.
+ */
+export const HOLD_MS = 2_000;
+/** How many later messages of its chat a held message waits, at most (bot-os.md D248). */
+export const HOLD_MESSAGES = 5;
 /** How many of the owner's sends are kept, to match replies to. */
 const KEPT_SENDS = 100;
 /** The store's document of what it parsed: the owner's recent sends. */
@@ -215,14 +273,16 @@ interface Parsed {
    * The owner's sends: `command`, the command by its name; `byHand`, sent by the owner rather than
    * told by a player.
    */
-  sends: {
-    chat: string;
-    id?: string;
-    t: number;
-    answered: boolean;
-    command: string;
-    byHand: boolean;
-  }[];
+  sends: KnownSend[];
+}
+
+/** A bot message of a chat not read yet (bot-os.md D248): held, or waiting behind one held. */
+interface Queued {
+  m: Inbound;
+  /** When it arrived, on the parser's clock. */
+  arrived: number;
+  /** How many messages of its chat were heard since it arrived. */
+  after: number;
 }
 
 const outcomeSchema = z.looseObject({ kind: z.string(), bot: z.string() });
@@ -478,10 +538,7 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
       const sends: Parsed['sends'] = kept?.sends ?? [];
       const keep = (): void => ctx.store.write(PARSED_DOC, { sends } satisfies Parsed);
       /** A send counted: kept to pair its answer with, and published (D141). */
-      const remember = (
-        sent: Omit<Parsed['sends'][number], 'answered'>,
-        playback: boolean
-      ): void => {
+      const remember = (sent: Omit<KnownSend, 'answered'>, playback: boolean): void => {
         if (sent.id !== undefined && sends.some((x) => x.chat === sent.chat && x.id === sent.id))
           return;
         sends.push({ ...sent, answered: false });
@@ -499,20 +556,74 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
           sent.t
         );
       };
-      /** The send `m` answers, marked answered; undefined if none. */
-      const answered = (m: Inbound): Parsed['sends'][number] | undefined => {
-        let sent: Parsed['sends'][number] | undefined;
-        if (m.replyTo !== undefined)
-          sent = sends.find((x) => x.chat === m.chat && x.id === m.replyTo);
-        else if (isPrivate(m)) {
-          const last = sends.findLast((x) => x.chat === m.chat);
-          if (last !== undefined && !last.answered && m.time - last.t <= ANSWER_WINDOW_MS)
-            sent = last;
+      // Its pairing (D248): left out, the rule before it, and a warning that one will be required.
+      const pair = spec.pair ?? firstInPrivate;
+      if (spec.pair === undefined)
+        ctx.log.warn(
+          `${spec.id} declares no pairing (pair): it pairs replies and firstInPrivate, as before; a later release requires one (bot-os.md D248)`
+        );
+      /** `m` as its grammar sees it, `sent` the send it answers. */
+      const messageOf = (m: Inbound, sent: KnownSend | undefined): BotMessage => ({
+        text: m.text,
+        private: isPrivate(m),
+        answers: sent !== undefined,
+        ...(sent === undefined ? {} : { command: sent.command }),
+        replies: m.replyTo !== undefined,
+        time: m.time,
+        self: handle.self(),
+        selfId: handle.selfId(),
+        ...(m.document === undefined ? {} : { document: m.document }),
+      });
+      /**
+       * The send `m` answers, or undefined (D248): the one it replies to, else the one its spec's
+       * pairing gives, of the chat's sends (each a copy: the pairing changes none), an unanswered one.
+       */
+      const pairOf = (m: Inbound): KnownSend | undefined => {
+        const ofChat = sends.filter((x) => x.chat === m.chat);
+        if (m.replyTo !== undefined) {
+          const to = ofChat.find((x) => x.id === m.replyTo);
+          if (to !== undefined) return to;
         }
-        if (sent === undefined) return undefined;
-        sent.answered = true;
-        keep();
-        return sent;
+        if (pair === 'replies') return undefined;
+        const copies = ofChat.map((x) => ({ ...x }));
+        const got = pair(messageOf(m, undefined), copies);
+        const sent = got === undefined ? undefined : ofChat[copies.indexOf(got)];
+        return sent?.answered === false ? sent : undefined;
+      };
+      /**
+       * The bot's messages not read yet, by chat (D248): the first held for a send told late, the
+       * others waiting behind it, so that a chat's messages are read in order.
+       */
+      const queues = new Map<string, Queued[]>();
+      /** The timer that ends the hold of each chat's first message. */
+      const timers = new Map<string, TimerHandle>();
+      /** Reads `q`, as the answer to `sent` if any, as its delivery would have (D248). */
+      const readHeld = (q: Queued, sent: KnownSend | undefined): void =>
+        handle.readAgain(q.m, () => readMessage(q.m, sent));
+      /**
+       * Reads what it can of `chat`'s queue, in order (D248): its first message once it pairs, or
+       * unpaired once its hold is over (`HOLD_MS` since it arrived, `HOLD_MESSAGES` heard since),
+       * then each behind it the same way; the first it cannot read yet is held, on a timer.
+       */
+      const drain = (chat: string, all = false): void => {
+        const queue = queues.get(chat) ?? [];
+        ctx.clock.clearTimeout(timers.get(chat));
+        timers.delete(chat);
+        for (let q = queue[0]; q !== undefined; q = queue[0]) {
+          const sent = pairOf(q.m);
+          const left = q.arrived + HOLD_MS - ctx.clock.now();
+          if (!all && sent === undefined && left > 0 && q.after < HOLD_MESSAGES) {
+            ctx.clock.clearTimeout(timers.get(chat));
+            timers.set(
+              chat,
+              ctx.clock.setTimeout(() => drain(chat), left)
+            );
+            return;
+          }
+          queue.shift();
+          readHeld(q, sent);
+        }
+        if (queues.get(chat) === queue) queues.delete(chat);
       };
       /** Effects by their commands' names (D140); one naming no command of its bot's, dropped. */
       const resolved = (effects: readonly CommandEffect[] | undefined): CommandEffect[] =>
@@ -521,7 +632,8 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
           return c === undefined ? [] : [{ ...e, command: c }];
         });
       handle.onMessage((m) => {
-        const old = m.playback ? { playback: true } : {};
+        // History is never held, nor counts against a hold (D248): its sends are known already.
+        if (!m.playback) for (const q of queues.get(m.chat) ?? []) q.after += 1;
         if (m.own === true) {
           const command = named(m.text);
           if (command !== undefined)
@@ -535,10 +647,29 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
               },
               m.playback
             );
+          drain(m.chat);
           return;
         }
-        if (m.senderUsername?.toLowerCase() !== spec.bot.toLowerCase()) return;
-        const sent = answered(m);
+        if (m.senderUsername?.toLowerCase() !== spec.bot.toLowerCase()) {
+          drain(m.chat);
+          return;
+        }
+        if (m.playback) {
+          readMessage(m, pairOf(m));
+          return;
+        }
+        const queue = queues.get(m.chat) ?? [];
+        queues.set(m.chat, queue);
+        queue.push({ m, arrived: ctx.clock.now(), after: 0 });
+        drain(m.chat);
+      });
+      /** Reads the bot's message `m`, as the answer to `sent` if any, marked answered. */
+      function readMessage(m: Inbound, sent: KnownSend | undefined): void {
+        if (sent !== undefined) {
+          sent.answered = true;
+          keep();
+        }
+        const old = m.playback ? { playback: true } : {};
         const command = sent?.command;
         const answer = sent === undefined ? {} : { answer: { length: m.text.trim().length } };
         // An announcement unlocks a command (D132), whatever the grammar makes of its message.
@@ -546,16 +677,7 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
           isPrivate(m) || sent !== undefined
             ? patterns.filter((p) => p.re.test(m.text)).map((p) => p.command)
             : [];
-        const reading = spec.read({
-          text: m.text,
-          private: isPrivate(m),
-          answers: sent !== undefined,
-          ...(command === undefined ? {} : { command }),
-          replies: m.replyTo !== undefined,
-          self: handle.self(),
-          selfId: handle.selfId(),
-          ...(m.document === undefined ? {} : { document: m.document }),
-        });
+        const reading = spec.read(messageOf(m, sent));
         const unlocksOf = (more: readonly string[]) => {
           const all = [
             ...new Set(
@@ -618,7 +740,7 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
           },
           t
         );
-      });
+      }
       const iface: TurnParserInterface = {
         actions: {
           // A send reaches its bot (D139) in its private chat, or in a group its edge reads, bare
@@ -637,10 +759,18 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
               },
               false
             );
+            // A message of its chat held for it is read now (D248).
+            drain(s.chat);
           },
         },
       };
-      return { interface: iface };
+      return {
+        interface: iface,
+        // What it still holds is read as it is (D248), not lost at a restart.
+        stop: () => {
+          for (const chat of [...queues.keys()]) drain(chat, true);
+        },
+      };
     },
   });
 }

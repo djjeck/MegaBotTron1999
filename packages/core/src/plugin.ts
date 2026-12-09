@@ -16,6 +16,7 @@ import {
   type ChatSurface,
   type Connector,
   type ConnectorHandle,
+  type Inbound,
   type ReadFilter,
 } from './connector.ts';
 import { type OwnCost } from './costs.ts';
@@ -138,6 +139,14 @@ export interface ChatInHandle extends ConnectorHandle {
    * connector that cannot (`Connector.replacesPhotos`).
    */
   editMessage(edit: MessageEditTarget): QueuedSend;
+  /**
+   * Runs `read` as the reading of `message`, one this handle delivered earlier that the node held
+   * before reading it (bot-os.md D248: a turn parser's hold, for a send told late): as during the
+   * message's delivery, an event the node publishes meanwhile is heard from its chat (D93) and, if
+   * its manifest declares it an answer, answers a command sent there (D98); its own messages and
+   * history none. Synchronous: what `read` publishes after it returns is not the message's.
+   */
+  readAgain(message: Inbound, read: () => void): void;
 }
 
 /** What `ChatInHandle.editMessage` edits, and to what (bot-os.md D239, D240). */

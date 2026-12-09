@@ -2740,6 +2740,18 @@ export class Core {
               ...(t.buttons === undefined ? {} : { buttons: t.buttons }),
               ...(t.photo === undefined ? {} : { photo: t.photo }),
             }),
+          // A message it delivered earlier, read now (D248): as its delivery was, what the node
+          // publishes meanwhile is heard from its chat, and may answer a command sent there.
+          readAgain: (m, fn) => {
+            const was = { reading, heard };
+            reading = m.own === true || m.playback ? undefined : m;
+            heard = false;
+            try {
+              fn();
+            } finally {
+              ({ reading, heard } = was);
+            }
+          },
           onMessage: (h) => {
             const listener = (m: Inbound): void => {
               if (entry.up !== true) return;
