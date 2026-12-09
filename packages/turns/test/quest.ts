@@ -5,7 +5,12 @@
  */
 import { type Plugin } from '@megabottron1999/core';
 import { readinessPlugin } from '#src/state-plugin.ts';
-import { type TurnOutcome, turnParserPlugin, type TurnReading } from '#src/turn-parser.ts';
+import {
+  firstInPrivate,
+  type TurnOutcome,
+  turnParserPlugin,
+  type TurnReading,
+} from '#src/turn-parser.ts';
 
 export const QUEST = 'quest';
 export const QUESTBOT = 'QuestBot';
@@ -35,6 +40,8 @@ export function questPlugin(turnCommands: readonly string[] = ['/play']): Plugin
     bot: QUESTBOT,
     description: "@QuestBot's answers to the owner's turns",
     turnCommands,
+    // It answers in private with messages of its own, or replies (bot-os.md D248).
+    pair: firstInPrivate,
     read: (m): TurnReading => {
       if (!m.answers && !(m.private && m.replies)) return undefined;
       const read = readQuest(m.text);
@@ -112,6 +119,7 @@ export function questGamePlugin(): Plugin {
     id: QUEST,
     description: "@QuestBot's answers to the owner's commands",
     ...QUEST_VOCABULARY,
+    pair: firstInPrivate,
     read: (m): TurnReading => {
       if (!m.answers && !(m.private && m.replies)) return undefined;
       const read =

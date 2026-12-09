@@ -4235,9 +4235,10 @@ its bytes is for later.
   most `ANSWER_WINDOW_MS` (two minutes) older than the message (a chat is private as its connector
   says, `Inbound.private`, so that one configured by id counts; from a connector that does not say,
   a chat named by `@username`). A pairing is a reply's: the reading gets `answers: true` and the
-  send's `command`, its event `answer`, and the send is answered. **`pair` is optional in this
-  release:** a spec without it pairs replies and `firstInPrivate`, as before, and its parser warns
-  at its load that it declares none; a later release requires it. **The late send** (D248): a live
+  send's `command`, its event `answer`, and the send is answered. **`pair` is required** (since
+  0.1.126; 0.1.125 warned of a spec without it): `turnParserPlugin` throws, naming the parser and
+  D248, for a spec without it or with anything but `'replies'` or a function, so that a JavaScript
+  or script module, which no type checks, is refused at its load. **The late send** (D248): a live
   message of its bot's that pairs with no send (a reply to an id it does not know, or one its
   pairing pairs with none) is held, at most `HOLD_MS` (2 s, on its clock, from its arrival) or until
   `HOLD_MESSAGES` (5) more messages of its chat are heard (the owner's among them), whichever comes

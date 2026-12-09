@@ -205,8 +205,8 @@ refuses what Telegram refuses.
 message answers which send, when the bot does not reply to it, is the game's knowledge, not the
 shell's: `'replies'` for a bot that answers only by replying, `firstInPrivate` for one that answers
 in its private chat with messages of its own, or a function of the message and the chat's sends (a
-bot that answers a group in order). A spec without it warns at its load, and a later release refuses
-it ([D248](bot-os.md), §5).
+bot that answers a group in order). It is required: a spec without it, or with anything else, is
+refused at its load ([D248](bot-os.md), §5).
 
 ## 7. Config and its form
 

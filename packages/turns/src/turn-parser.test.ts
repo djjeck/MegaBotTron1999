@@ -188,6 +188,7 @@ describe('a turn parser', () => {
       id: QUEST,
       bot: QUESTBOT,
       description: 'x',
+      pair: firstInPrivate,
       turnCommands: ['/play'],
       read: (m) => (seen.push(m), undefined),
     });
@@ -323,6 +324,7 @@ describe('a turn parser', () => {
       id: QUEST,
       bot: QUESTBOT,
       description: 'x',
+      pair: firstInPrivate,
       turnCommands: ['/play'],
       read: () => undefined,
     });
@@ -351,6 +353,7 @@ describe('a turn parser', () => {
       id: QUEST,
       bot: QUESTBOT,
       description: 'x',
+      pair: firstInPrivate,
       turnCommands: ['/play'],
       read: (m) => (seen.push(m.private), undefined),
     });
@@ -401,7 +404,13 @@ describe('its turn commands, its game’s (bot-os.md D70)', () => {
     expect(manifest.events?.['quest.turn']?.description).toBe(
       "What @QuestBot answered to a turn of the owner's, as its grammar reads it"
     );
-    const spec = { id: 'x', bot: 'XBot', description: 'x', read: () => undefined };
+    const spec = {
+      id: 'x',
+      bot: 'XBot',
+      description: 'x',
+      pair: 'replies' as const,
+      read: () => undefined,
+    };
     expect(() => turnParserPlugin({ ...spec, turnCommands: [] })).toThrow(
       'turn parser x: expected its turn commands, as /play, not []'
     );
@@ -569,6 +578,7 @@ describe('its other commands, as events its state reduces (bot-os.md D132, D141)
       id: QUEST,
       bot: QUESTBOT,
       description: 'x',
+      pair: firstInPrivate,
       ...vocabulary,
       read: (m): TurnReading => {
         if (m.text === 'Found a map.')
@@ -646,6 +656,7 @@ describe('its other commands, as events its state reduces (bot-os.md D132, D141)
         id: 'x',
         bot: 'XBot',
         description: 'x',
+        pair: firstInPrivate,
         turnCommands: ['/play'],
         commands: { daily: {} },
         read: () => undefined,
@@ -679,6 +690,7 @@ describe('a command’s aliases (bot-os.md D140)', () => {
       id: QUEST,
       bot: QUESTBOT,
       description: 'x',
+      pair: firstInPrivate,
       ...vocabulary,
       read: (m): TurnReading => {
         if (!m.answers) return undefined;
@@ -739,16 +751,16 @@ describe('its pairing, of a message that replies to no send (bot-os.md D248)', (
   /** Pairs a bot message with the oldest send not answered yet: a bot that answers in order. */
   const inOrder: Pairing = (_m, sent) => sent.find((s) => !s.answered);
   /**
-   * @QuestBot's parser with `/daily`, of `pair` (none: left out), each message its grammar reads
-   * put in `seen`, and each warning at its load in `warned`.
+   * @QuestBot's parser with `/daily`, of `pair`, each message its grammar reads put in `seen`, and
+   * each warning at its load in `warned`.
    */
-  const parserOf = (pair: Pairing | undefined, seen: BotMessage[] = [], warned: string[] = []) => {
+  const parserOf = (pair: Pairing, seen: BotMessage[] = [], warned: string[] = []) => {
     const plugin = turnParserPlugin({
       id: QUEST,
       bot: QUESTBOT,
       description: 'x',
       ...vocabulary,
-      ...(pair === undefined ? {} : { pair }),
+      pair,
       read: (m): TurnReading => {
         seen.push(m);
         if (!m.answers) return undefined;
@@ -765,7 +777,7 @@ describe('its pairing, of a message that replies to no send (bot-os.md D248)', (
         }),
     };
   };
-  const play = (pair: Pairing | undefined, seen?: BotMessage[], warned?: string[]) =>
+  const play = (pair: Pairing, seen?: BotMessage[], warned?: string[]) =>
     run(parserOf(pair, seen, warned), GROUP, stateOf(vocabulary));
   /** What it published of its answers: type, chat, command, answer. */
   const answers = (p: { events: BusEvent[] }) =>
@@ -844,22 +856,32 @@ describe('its pairing, of a message that replies to no send (bot-os.md D248)', (
       ['Found a pear.', true],
     ]);
     expect(answers(p)).toEqual([['quest.turn', GROUP, undefined, { length: 13 }]]);
-    // It declares its pairing: no warning.
+    // Nothing warned at its load: its pairing, required, needs no word.
     expect(warned).toEqual([]);
     await p.kit.stop();
   });
 
-  it('warns once at its load when its spec declares no pairing, and pairs as before', async () => {
-    const warned: string[] = [];
-    const p = await play(undefined, [], warned);
-    expect(warned).toEqual([
-      'quest declares no pairing (pair): it pairs replies and firstInPrivate, as before; a later release requires one (bot-os.md D248)',
-    ]);
-    p.hear({ ...own, chat: PRIVATE, text: '/play' });
-    p.hear({ ...bot, chat: PRIVATE, text: 'Found a map.' });
-    expect(answers(p)).toEqual([['quest.turn', PRIVATE, undefined, { length: 12 }]]);
-    expect(warned).toHaveLength(1);
-    await p.kit.stop();
+  it('refuses at its load a spec that declares no pairing, or not one (a script, JavaScript)', () => {
+    /** A spec of @QuestBot's of `pair`, as a module its types do not check may give it. */
+    const of = (pair: unknown) => () =>
+      turnParserPlugin({
+        id: QUEST,
+        bot: QUESTBOT,
+        description: 'x',
+        ...vocabulary,
+        ...(pair === undefined ? {} : { pair }),
+        read: () => undefined,
+      } as unknown as TurnParserSpec);
+    expect(of(undefined)).toThrow(
+      "turn parser quest: declares no pairing (pair): give 'replies', or a function such as firstInPrivate (bot-os.md D248)"
+    );
+    expect(of('first')).toThrow(
+      `turn parser quest: its pairing (pair) is neither 'replies' nor a function, but "first" (bot-os.md D248)`
+    );
+    expect(of(null)).toThrow("neither 'replies' nor a function, but null (bot-os.md D248)");
+    expect(of({ replies: true })).toThrow("neither 'replies' nor a function, but object");
+    expect(of('replies')).not.toThrow();
+    expect(of(firstInPrivate)).not.toThrow();
   });
 
   describe('firstInPrivate, the rule before it', () => {
@@ -902,9 +924,9 @@ describe('its pairing, of a message that replies to no send (bot-os.md D248)', (
       expect(firstInPrivate(message(), [turn, daily])).toBeUndefined();
     });
 
-    it('pairs as a parser that declares none does, message for message', async () => {
-      /** What a parser of `pair` reads of the same conversation in private. */
-      const conversation = async (pair: Pairing | undefined) => {
+    it('pairs as a parser did before D248, message for message', async () => {
+      /** What a parser of `pair` reads of a conversation in private. */
+      const conversation = async (pair: Pairing) => {
         const seen: BotMessage[] = [];
         const p = await play(pair, seen);
         p.hear({ ...own, chat: PRIVATE, text: '/play' });
@@ -922,17 +944,16 @@ describe('its pairing, of a message that replies to no send (bot-os.md D248)', (
         p.hear({ ...own, chat: PRIVATE, text: '/play' });
         p.hear({ ...bot, chat: PRIVATE, text: 'Found a plum.' });
         await p.kit.stop();
-        return { seen: seen.map((m) => [m.text, m.answers, m.command]), events: answers(p) };
+        return seen.map((m) => [m.text, m.answers, m.command]);
       };
-      const before = await conversation(undefined);
-      expect(before.seen).toEqual([
+      // The answers the rule before D248 found: a reply, then a message of its own of the window.
+      expect(await conversation(firstInPrivate)).toEqual([
         ['Coins!', true, '/daily'],
         ['Found a map.', false, undefined],
         ['Found a fig.', true, '/play'],
         ['Found a pear.', false, undefined],
         ['Found a plum.', true, '/play'],
       ]);
-      expect(await conversation(firstInPrivate)).toEqual(before);
     });
   });
 

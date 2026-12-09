@@ -20,7 +20,12 @@ import { ATTENTION, attentionPlugin, type AttentionStatus } from '#src/attention
 import { ANSWER_POLL_MS, PLAYER, playerPlugin } from '#src/player.ts';
 import { type Readiness } from '#src/readiness.ts';
 import { readinessPlugin, STATE_DOC } from '#src/state-plugin.ts';
-import { type Pairing, turnParserPlugin, type TurnReading } from '#src/turn-parser.ts';
+import {
+  firstInPrivate,
+  type Pairing,
+  turnParserPlugin,
+  type TurnReading,
+} from '#src/turn-parser.ts';
 
 const T0 = Date.parse('2026-11-06T12:00:00Z');
 const MIN = 60_000;
@@ -42,14 +47,15 @@ const vocabularyOf = (b: Bot) => ({
 
 /**
  * A bot's parser: "Found an apple." rests it 15 minutes, "Too soon: N minutes." N, "Boosted." ends
- * the rest, as the bot says (its effect names the turn by its alias, `/quest`).
+ * the rest, as the bot says (its effect names the turn by its alias, `/quest`). Paired as `pair`
+ * says (D248): by default, `firstInPrivate`, the rule of a bot that replies in its group.
  */
-function parser(b: Bot, pair?: Pairing) {
+function parser(b: Bot, pair: Pairing = firstInPrivate) {
   return turnParserPlugin({
     id: b.id,
     description: `@${b.bot}'s answers to the owner's turns`,
     ...vocabularyOf(b),
-    ...(pair === undefined ? {} : { pair }),
+    pair,
     read: (m): TurnReading => {
       if (!m.answers) return undefined;
       if (m.text === 'Found an apple.')

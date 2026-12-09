@@ -14,10 +14,11 @@
  *   player sends (told through `actions.sent`, since the account never sees its own sends come
  *   back), each published as `<id>.sent`;
  * - tells which of its bot's messages answer one: a reply to it, or one its spec pairs with it
- *   (`spec.pair`, bot-os.md D248: by default, in the private chat, where every message is the
- *   owner's, the first message within two minutes of it, `firstInPrivate`); a message it pairs with
- *   none is held a moment (`HOLD_MS`, `HOLD_MESSAGES`) for a send told late, the later messages of
- *   its chat waiting behind it;
+ *   (`spec.pair`, bot-os.md D248, which every spec declares: only replies, `'replies'`, or a
+ *   function, as `firstInPrivate`: in the private chat, where every message is the owner's, the
+ *   first message within two minutes of it); a message it pairs with none is held a moment
+ *   (`HOLD_MS`, `HOLD_MESSAGES`) for a send told late, the later messages of its chat waiting
+ *   behind it;
  * - publishes what it reads as `<id>.turn`, the outcome of a turn, or `<id>.answer`, that of
  *   another command, each with the wait the bot stated (`retryAt`), the commands the message
  *   announces unlocked (`unlocks`) and its effects on other commands' holds (`effects`), and, when
@@ -171,10 +172,10 @@ export interface TurnParserSpec extends BotVocabulary {
   /**
    * Which of the owner's sends a bot message that replies to none of them answers (bot-os.md D248):
    * `'replies'`, none (the bot answers only by replying), or a function of the message and the
-   * chat's sends. A reply to a known send pairs with it whatever this says. Left out, the parser
-   * pairs as before D248 (`firstInPrivate`) and warns at load: a later release requires it.
+   * chat's sends, as `firstInPrivate`. A reply to a known send pairs with it whatever this says.
+   * Required: a spec without it, or with another value, is refused at its load.
    */
-  pair?: Pairing;
+  pair: Pairing;
 }
 
 /**
@@ -359,13 +360,26 @@ export function vocabularyProblem(v: BotVocabulary): string | undefined {
 }
 
 /**
+ * What is wrong with a spec's pairing (bot-os.md D248), or undefined: a script or a JavaScript
+ * module may leave it out, or give something else, which its types would refuse.
+ */
+function pairingProblem(pair: unknown): string | undefined {
+  if (pair === 'replies' || typeof pair === 'function') return undefined;
+  if (pair === undefined)
+    return "declares no pairing (pair): give 'replies', or a function such as firstInPrivate (bot-os.md D248)";
+  const what =
+    typeof pair === 'string' ? JSON.stringify(pair) : pair === null ? 'null' : typeof pair;
+  return `its pairing (pair) is neither 'replies' nor a function, but ${what} (bot-os.md D248)`;
+}
+
+/**
  * A parser plugin of one game bot, from its grammar (`spec`, code a game gives). Its default edge
  * reads the private chat with its bot; an edge of the graph that also reads the game's group (its
  * id) has it read the sends the owner makes there by hand.
  */
 export function turnParserPlugin(spec: TurnParserSpec): Plugin {
   const privateChat = `@${spec.bot}`;
-  const problem = vocabularyProblem(spec);
+  const problem = vocabularyProblem(spec) ?? pairingProblem(spec.pair as unknown);
   if (problem !== undefined) throw new Error(`turn parser ${spec.id}: ${problem}`);
   /** Each command by its name with its aliases (D140): the turn first. */
   const commands = vocabularyCommands(spec);
@@ -556,12 +570,8 @@ export function turnParserPlugin(spec: TurnParserSpec): Plugin {
           sent.t
         );
       };
-      // Its pairing (D248): left out, the rule before it, and a warning that one will be required.
-      const pair = spec.pair ?? firstInPrivate;
-      if (spec.pair === undefined)
-        ctx.log.warn(
-          `${spec.id} declares no pairing (pair): it pairs replies and firstInPrivate, as before; a later release requires one (bot-os.md D248)`
-        );
+      // Its pairing (D248), checked when it was made.
+      const { pair } = spec;
       /** `m` as its grammar sees it, `sent` the send it answers. */
       const messageOf = (m: Inbound, sent: KnownSend | undefined): BotMessage => ({
         text: m.text,
