@@ -1992,6 +1992,138 @@ describe('TelegramUserConnector.photo (D151)', () => {
     expect(location.thumbSize).toBe('y');
   });
 
+  it("answers a link preview's picture, Telegram's copy, when the message has no photo of its own (D250)", async () => {
+    const url = 'https://example.net/lantern.png';
+    const preview = { className: 'Photo', sizes: SIZES };
+    const webPage = (webpage: unknown) => ({ className: 'MessageMediaWebPage', webpage });
+    const f = fake({
+      history: {
+        [GROUP]: [
+          raw({
+            id: 1,
+            message: '​The lantern glows',
+            media: webPage({ className: 'WebPage', url, photo: preview }),
+          }),
+          raw({ id: 2, media: webPage({ className: 'WebPage', url }) }),
+          raw({ id: 3, media: webPage({ className: 'WebPagePending', url }) }),
+          raw({ id: 4, media: webPage({ className: 'WebPageEmpty' }) }),
+          // Its own photo, a link in its caption: its own.
+          raw({
+            id: 5,
+            message: url,
+            media: photoMedia([{ className: 'PhotoSize', type: 'x', w: 8, h: 6, size: 10 }]),
+          }),
+        ],
+      },
+    });
+    const asked: unknown[] = [];
+    f.client.downloadMedia = (m, params) => (
+      asked.push([m, params.thumb]),
+      Promise.resolve(Buffer.from(JPEG))
+    );
+    const { c } = await connector(f);
+    expect(await c.photo(GROUP, '1')).toEqual({
+      data: JPEG,
+      mime: 'image/jpeg',
+      width: 1280,
+      height: 960,
+    });
+    // The preview's Photo itself, by its largest size's type; never the message, nor the URL.
+    expect(asked).toEqual([[preview, 'y']]);
+    for (const id of ['2', '3', '4']) expect(await c.photo(GROUP, id)).toBeNull();
+    expect(asked).toHaveLength(1);
+    expect(await c.photo(GROUP, '5')).toMatchObject({ width: 8, height: 6 });
+    expect((asked[1] as unknown[])[0]).toMatchObject({ id: 5 });
+  });
+
+  it('answers a pending preview once Telegram has built it, the message fetched anew (D250)', async () => {
+    const media = {
+      className: 'MessageMediaWebPage',
+      webpage: { className: 'WebPagePending', url: 'https://example.net/a.png' },
+    };
+    const f = fake({ history: { [GROUP]: [raw({ id: 1, media })] } });
+    f.client.downloadMedia = () => Promise.resolve(Buffer.from(JPEG));
+    const { c } = await connector(f);
+    expect(await c.photo(GROUP, '1')).toBeNull();
+    media.webpage = {
+      className: 'WebPage',
+      url: 'https://example.net/a.png',
+      photo: { className: 'Photo', sizes: SIZES },
+    } as never;
+    expect(await c.photo(GROUP, '1')).toMatchObject({ data: JPEG, width: 1280 });
+  });
+
+  it("downloads a preview's picture through GramJS's own downloadMedia, not its document (D250)", async () => {
+    const photo = new Api.Photo({
+      id: returnBigInt(5),
+      accessHash: returnBigInt(-6),
+      fileReference: Buffer.from([1, 2, 3]),
+      date: 1_793_000_000,
+      dcId: 2,
+      sizes: [
+        new Api.PhotoSize({ type: 'm', w: 320, h: 240, size: 9000 }),
+        new Api.PhotoSizeProgressive({ type: 'y', w: 1280, h: 960, sizes: [5000, 60_000] }),
+      ],
+    });
+    // A preview with a document too (a GIF's): GramJS, given the message, would take that.
+    const document = new Api.Document({
+      id: returnBigInt(7),
+      accessHash: returnBigInt(8),
+      fileReference: Buffer.from([4]),
+      date: 1_793_000_000,
+      mimeType: 'video/mp4',
+      size: returnBigInt(1000),
+      dcId: 2,
+      attributes: [],
+    });
+    const message = new Api.Message({
+      id: 41,
+      peerId: new Api.PeerChannel({ channelId: returnBigInt(1_000_000_001) }),
+      date: 1_793_000_000,
+      message: '​The lantern glows',
+      media: new Api.MessageMediaWebPage({
+        webpage: new Api.WebPage({
+          id: returnBigInt(9),
+          url: 'https://example.net/lantern.png',
+          displayUrl: 'example.net/lantern.png',
+          hash: 0,
+          photo,
+          document,
+        }),
+      }),
+    });
+    const gram = createTelegramClient({ apiId: 1, apiHash: 'x', session: '' });
+    const asked: Api.upload.GetFile[] = [];
+    gram.getSender = ((dcId: number) => Promise.resolve({ dcId })) as never;
+    gram.invokeWithSender = ((request: Api.upload.GetFile) => (
+      asked.push(request),
+      Promise.resolve(
+        new Api.upload.File({
+          type: new Api.storage.FileJpeg(),
+          mtime: 0,
+          bytes: Buffer.from(JPEG),
+        })
+      )
+    )) as never;
+    const f = fake({ history: { [GROUP]: [message as unknown as RawMessage] } });
+    f.client.downloadMedia = (m, params) => gram.downloadMedia(m, params);
+    const { c } = await connector(f);
+    expect(mediaOf(message as unknown as RawMessage)).toEqual({
+      kind: 'preview',
+      url: 'https://example.net/lantern.png',
+      photo: true,
+    });
+    expect(await c.photo(GROUP, '41')).toEqual({
+      data: JPEG,
+      mime: 'image/jpeg',
+      width: 1280,
+      height: 960,
+    });
+    const location = asked[0]?.location as Api.InputPhotoFileLocation;
+    expect(location).toBeInstanceOf(Api.InputPhotoFileLocation);
+    expect(location.thumbSize).toBe('y');
+  });
+
   it('waits for the connection, up to CONNECT_WAIT_MS, when asked while it connects (D243)', async () => {
     const f = fake({ history: { [GROUP]: [raw({ id: 1, media: photoMedia(SIZES) })] } });
     f.client.downloadMedia = () => Promise.resolve(Buffer.from(JPEG));
@@ -2120,7 +2252,6 @@ describe('mediaOf (D161)', () => {
   it('describes the rest, a contact by name alone, a place without its coordinates', () => {
     expect(mediaOf({})).toBeUndefined();
     expect(of('MessageMediaEmpty')).toBeUndefined();
-    expect(of('MessageMediaWebPage')).toBeUndefined();
     expect(of('MessageMediaPhoto')).toEqual({ kind: 'photo' });
     expect(
       of('MessageMediaPoll', {
@@ -2154,5 +2285,35 @@ describe('mediaOf (D161)', () => {
     expect(of('MessageMediaGame')).toEqual({ kind: 'game' });
     expect(of('MessageMediaStory')).toEqual({ kind: 'story' });
     expect(of('MessageMediaInvoice')).toEqual({ kind: 'other' });
+  });
+
+  it('tells a link preview, with its URL, its title and whether it has a picture (D250)', () => {
+    const url = 'https://example.net/lantern.png';
+    const page = (webpage: unknown) => of('MessageMediaWebPage', { webpage });
+    expect(
+      page({ className: 'WebPage', url, title: ' Lantern ', photo: { className: 'Photo' } })
+    ).toEqual({ kind: 'preview', url, title: 'Lantern', photo: true });
+    // No picture: none, or one Telegram could not keep.
+    expect(page({ className: 'WebPage', url })).toEqual({ kind: 'preview', url, photo: false });
+    expect(page({ className: 'WebPage', url, photo: { className: 'PhotoEmpty' } })).toEqual({
+      kind: 'preview',
+      url,
+      photo: false,
+    });
+    // Pending: Telegram still builds it, its URL as it has it, if any.
+    expect(page({ className: 'WebPagePending', url })).toEqual({
+      kind: 'preview',
+      url,
+      photo: false,
+      pending: true,
+    });
+    expect(page({ className: 'WebPagePending' })).toEqual({
+      kind: 'preview',
+      photo: false,
+      pending: true,
+    });
+    // An empty one is no preview.
+    expect(page({ className: 'WebPageEmpty', url })).toBeUndefined();
+    expect(page(undefined)).toBeUndefined();
   });
 });

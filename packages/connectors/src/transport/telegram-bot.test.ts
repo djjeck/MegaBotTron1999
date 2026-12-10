@@ -1567,4 +1567,15 @@ describe('mediaOf (D161)', () => {
     expect(of({ paid_media: {} })).toEqual({ kind: 'other' });
     expect(of({ giveaway: {} })).toEqual({ kind: 'other' });
   });
+
+  it('tells a link preview where the Bot API does, by its URL, never its picture (D250)', () => {
+    const url = 'https://example.net/a.png';
+    expect(of({ text: 'a', link_preview_options: { url } })).toEqual({ kind: 'preview', url });
+    expect(of({ text: 'a', link_preview_options: { show_above_text: true } })).toEqual({
+      kind: 'preview',
+    });
+    expect(of({ text: 'a', link_preview_options: { is_disabled: true, url } })).toBeUndefined();
+    // A photo with a link in its caption is a photo.
+    expect(of({ photo: [], link_preview_options: { url } })).toEqual({ kind: 'photo' });
+  });
 });

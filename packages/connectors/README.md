@@ -82,51 +82,53 @@ when a chat sent it) and whether the sender is a bot (`senderBot`, D159). `irc` 
 `senderUsername`, and no id, display name or bot. Both say what a message carries besides its text
 (`media`, D161): a photo, a sticker and its emoji, a GIF, a video, a video note, a voice note, an
 audio's performer and title, a file, a poll's question and answers, a location, a venue's title, a
-contact's name (never a number or coordinates), a die and its emoji, a game, a story; described,
-never downloaded, its caption the text (`''` without one), so `telegram-bot` passes on a sticker or
-a photo without a caption too. Both say where a forward came from (`forward`, D230): its kind
-(`user`, `hidden_user`, `chat`, `channel`), the original's time and its sender's id; `telegram-bot`
-gives the Bot API's `forward_origin` whole (the sender's username, name, whether it is a bot, a
-channel post's id and signature), `telegram-user` MTProto's forward header, which names the sender
-by id alone (a hidden user's name, a channel post's id and signature too). `irc` has no forwards. A
-bot's message with inline buttons gives their labels, row by row (`buttons`, `telegram-user`, D145;
-`[]` when it has none), and an edit gives them as they now are. Both Telegram connectors send photos
-through the outbox (`deliverPhoto`, D150), with a caption, plain, Markdown or Telegram HTML (D164),
-in reply to a message: `telegram-bot` with the Bot API's `sendPhoto`, answering the photo's
-`file_id`; `telegram-user` with GramJS's `sendFile`, answering
-`<id>:<access hash>:<file reference>`; each sends one again by the id it gave. `irc` sends none, and
-the outbox refuses them with why. Both react to a message through the outbox (`react`, D231; to a
-message a node read, through its chat-in handle, D232), with one emoji or none to clear the
-account's reaction: `telegram-bot` with the Bot API's `setMessageReaction`, which lets a bot use
-only Telegram's standard reaction emoji (a chat may allow fewer); `telegram-user` with MTProto's
-`messages.sendReaction`, in a chat it monitors. Both send a node's text reply to a message it read
-(its chat-in handle's `reply`, D233) as a Telegram reply to that message; `irc`'s messages have no
-id, so the outbox refuses a reply to one with why. For a conversation in a private chat (D237):
-`telegram-bot` sends a reply's buttons as its inline keyboard in any chat, each carrying its
-command, a tap running it where a commands edge serves it (`telegram-user`, whose messages carry no
-buttons, refuses such a reply); it removes the buttons of a message a node sent
-(`editMessageReplyMarkup`, a message with none already no failure); it edits such a message's text,
-or a photo's caption (D239: `editMessageText`, `editMessageCaption`, its buttons in `reply_markup`
-as the core gives them, those the node named or else those it had, Markdown as Telegram HTML and
-plain again if Telegram cannot parse it; in the owner's chat through its switchboard's `edit`, a
-photo's caption with the picture the core knows, or else `editMessageCaption` and then the buttons
-through the switchboard; a message as it already is, or that Telegram no longer has, no failure, the
-latter logged), and replaces a photo message's picture with its caption (D240: one
-`editMessageMedia`, `replacesPhotos`, answering the new picture's id; in the owner's chat, the
-switchboard's `edit` with `photo`, which gives none), which `telegram-user` and `irc` cannot, the
-outbox refusing with why; and both hold a person's next message in a private chat for a node
-(`hold`), which then reaches that node alone: on `telegram-bot` after its gate and before its
-switchboard and every command, the owner's controls included, taps never held. Its answers resolve
-with their messages' ids, a photo answer with `{ message, photo }` (D237: no longer the picture's id
-alone). An emoji the chat does not allow comes back as Telegram's `REACTION_INVALID`, a failed send
-the outbox reports and never retries. `irc` has no reactions, and the outbox refuses one with why.
-Both fetch a message's photo on demand (D151), for a plugin an edge binds to their node's interface
-(`actions.photo`, answering a `MediaResult`, D153: its `media`, the largest size, at most 10 MiB;
-`null` for none; else why not): `telegram-user` fetches the message by its id (GramJS's
-`getMessages`, `downloadMedia` with the largest size's type, D243), waiting up to 30 s for its
-connection when asked while it connects; `telegram-bot`, which the Bot API lets fetch no message by
-its id, only the photos of the messages it heard or sent, the latest 1000 kept by their `file_id` in
-its store.
+contact's name (never a number or coordinates), a die and its emoji, a game, a story, a link's
+preview (`preview`, D250: its URL, and for `telegram-user` its title and whether it has a picture;
+the Bot API tells one only through `link_preview_options`, never its picture); described, never
+downloaded, its caption the text (`''` without one), so `telegram-bot` passes on a sticker or a
+photo without a caption too. Both say where a forward came from (`forward`, D230): its kind (`user`,
+`hidden_user`, `chat`, `channel`), the original's time and its sender's id; `telegram-bot` gives the
+Bot API's `forward_origin` whole (the sender's username, name, whether it is a bot, a channel post's
+id and signature), `telegram-user` MTProto's forward header, which names the sender by id alone (a
+hidden user's name, a channel post's id and signature too). `irc` has no forwards. A bot's message
+with inline buttons gives their labels, row by row (`buttons`, `telegram-user`, D145; `[]` when it
+has none), and an edit gives them as they now are. Both Telegram connectors send photos through the
+outbox (`deliverPhoto`, D150), with a caption, plain, Markdown or Telegram HTML (D164), in reply to
+a message: `telegram-bot` with the Bot API's `sendPhoto`, answering the photo's `file_id`;
+`telegram-user` with GramJS's `sendFile`, answering `<id>:<access hash>:<file reference>`; each
+sends one again by the id it gave. `irc` sends none, and the outbox refuses them with why. Both
+react to a message through the outbox (`react`, D231; to a message a node read, through its chat-in
+handle, D232), with one emoji or none to clear the account's reaction: `telegram-bot` with the Bot
+API's `setMessageReaction`, which lets a bot use only Telegram's standard reaction emoji (a chat may
+allow fewer); `telegram-user` with MTProto's `messages.sendReaction`, in a chat it monitors. Both
+send a node's text reply to a message it read (its chat-in handle's `reply`, D233) as a Telegram
+reply to that message; `irc`'s messages have no id, so the outbox refuses a reply to one with why.
+For a conversation in a private chat (D237): `telegram-bot` sends a reply's buttons as its inline
+keyboard in any chat, each carrying its command, a tap running it where a commands edge serves it
+(`telegram-user`, whose messages carry no buttons, refuses such a reply); it removes the buttons of
+a message a node sent (`editMessageReplyMarkup`, a message with none already no failure); it edits
+such a message's text, or a photo's caption (D239: `editMessageText`, `editMessageCaption`, its
+buttons in `reply_markup` as the core gives them, those the node named or else those it had,
+Markdown as Telegram HTML and plain again if Telegram cannot parse it; in the owner's chat through
+its switchboard's `edit`, a photo's caption with the picture the core knows, or else
+`editMessageCaption` and then the buttons through the switchboard; a message as it already is, or
+that Telegram no longer has, no failure, the latter logged), and replaces a photo message's picture
+with its caption (D240: one `editMessageMedia`, `replacesPhotos`, answering the new picture's id; in
+the owner's chat, the switchboard's `edit` with `photo`, which gives none), which `telegram-user`
+and `irc` cannot, the outbox refusing with why; and both hold a person's next message in a private
+chat for a node (`hold`), which then reaches that node alone: on `telegram-bot` after its gate and
+before its switchboard and every command, the owner's controls included, taps never held. Its
+answers resolve with their messages' ids, a photo answer with `{ message, photo }` (D237: no longer
+the picture's id alone). An emoji the chat does not allow comes back as Telegram's
+`REACTION_INVALID`, a failed send the outbox reports and never retries. `irc` has no reactions, and
+the outbox refuses one with why. Both fetch a message's photo on demand (D151), for a plugin an edge
+binds to their node's interface (`actions.photo`, answering a `MediaResult`, D153: its `media`, the
+largest size, at most 10 MiB; `null` for none; else why not): `telegram-user` fetches the message by
+its id (GramJS's `getMessages`, `downloadMedia` with the largest size's type, D243), or, without a
+photo of its own, its link preview's picture (D250: Telegram's copy, the URL never fetched), waiting
+up to 30 s for its connection when asked while it connects; `telegram-bot`, which the Bot API lets
+fetch no message by its id, only the photos of the messages it heard or sent, the latest 1000 kept
+by their `file_id` in its store.
 
 - `anthropic`: the Claude API (the Anthropic SDK), whose jobs the plugins bound to it submit, with
   structured output by a zod schema, and images the model sees before the prompt's text (each a
@@ -171,5 +173,6 @@ For a module's tests (docs/bot-os.md D241, docs/bot-os-api.md §4.10), `test/tel
 it) is a Telegram chat simulator: the plugins under test run on the dev kit's core beside a real
 `telegram-bot` node, whose Bot API alone is simulated, a grammY transformer answering each call from
 a model of the bot's private chats and refusing what Telegram refuses; people type, tap any button
-they can see and forward, the test moves the clock, restarts the instance (the stores on disk kept,
-the memory lost), fails or delays a call, and reads the messages, their buttons and every call.
+they can see and forward (a text with a link preview too, D250), the test moves the clock, restarts
+the instance (the stores on disk kept, the memory lost), fails or delays a call, and reads the
+messages, their buttons and every call.

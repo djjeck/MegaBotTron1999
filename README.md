@@ -310,8 +310,9 @@ export const greeter = definePlugin({
   longer the picture's id alone (a caller reads `.photo`).
 - **A message's photo** (D151): both Telegram connectors fetch the photo of a message on demand, for
   a plugin an edge binds to their node's interface (`actions.photo`): its bytes, of the largest
-  size, at most 10 MiB; never with every message. A bot can fetch only the photos of the messages it
-  heard or sent (the Bot API fetches no message by its id).
+  size, at most 10 MiB; never with every message; without a photo of its own, a `telegram-user`
+  message's link preview's picture (D250), Telegram's copy, never the URL itself. A bot can fetch
+  only the photos of the messages it heard or sent (the Bot API fetches no message by its id).
 - **Media** (D153): one core type for bytes and their type (`Media`:
   `{ data, mime, width?, height? }`, its kind read from the type), with its schema, the checks that
   the bytes are what they say, and one answer for an action that answers media (`MediaResult`:

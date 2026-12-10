@@ -452,6 +452,26 @@ describe('the Telegram chat simulator (D241)', () => {
     await sim.stop();
   });
 
+  it('carries a link preview by its URL, as the Bot API tells it (D250)', async () => {
+    const { sim, alice, seen } = await run();
+    const url = 'https://example.net/rose.png';
+    const sent = await alice.send('look', { preview: url });
+    expect(sent).toMatchObject({ text: 'look', preview: url });
+    expect(seen.heard.at(-1)?.media).toEqual({ kind: 'preview', url });
+    await alice.forward({
+      text: '​The lantern glows',
+      from: { user: '@QuestBot', bot: true },
+      preview: url,
+    });
+    expect(seen.heard.at(-1)).toMatchObject({ media: { kind: 'preview', url } });
+    // Forwarded back as it is, its preview with it.
+    await alice.forward(sent);
+    expect(seen.heard.at(-1)?.media).toEqual({ kind: 'preview', url });
+    await alice.send('plain');
+    expect(seen.heard.at(-1)?.media).toBeUndefined();
+    await sim.stop();
+  });
+
   it('serves the owner’s chat through the switchboard, its buttons its own', async () => {
     const { sim } = await run();
     await sim.owner.send('/shop');

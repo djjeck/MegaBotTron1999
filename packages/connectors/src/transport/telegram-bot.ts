@@ -195,7 +195,9 @@ const opt = <K extends string>(key: K, v: string | undefined): Partial<Record<K,
 
 /**
  * What a message carries besides its text (D161), from the Bot API's fields: none for a text
- * alone (a link's preview is the link's).
+ * alone. A link's preview (D250) only where the Bot API tells it, a text's `link_preview_options`
+ * with its `url` (it gives them when the sender changed them), never its picture: the Bot API
+ * gives none, so `photo` is left unsaid and `photo()` answers null.
  */
 export function mediaOf(m: Message): InboundMedia | undefined {
   if (m.sticker !== undefined) return { kind: 'sticker', ...opt('emoji', joined(m.sticker.emoji)) };
@@ -224,6 +226,9 @@ export function mediaOf(m: Message): InboundMedia | undefined {
   if (m.story !== undefined) return { kind: 'story' };
   if (m.paid_media !== undefined || m.invoice !== undefined || m.giveaway !== undefined)
     return { kind: 'other' };
+  const preview = m.link_preview_options;
+  if (preview !== undefined && preview.is_disabled !== true)
+    return { kind: 'preview', ...opt('url', joined(preview.url)) };
   return undefined;
 }
 

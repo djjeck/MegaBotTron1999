@@ -32,7 +32,8 @@
  * is fetched at the next connection. To revisit when GramJS keeps update state (`catchUp`).
  *
  * **A message's photo** (D151): fetched on demand, by the message's id in its chat, its photo's
- * largest size downloaded (`photo`); never with the message.
+ * largest size downloaded (`photo`); never with the message. Without a photo of its own, its link
+ * preview's picture (D250), Telegram's copy: never the URL itself.
  *
  * **The raw log** (D147): the last 8 hours of what it heard, fetched, sent and found missing, raw,
  * in its store (`raw-log.ts`), for debugging.
@@ -375,6 +376,29 @@ function largestPhotoSize(photo: unknown): { size: RawPhotoSize; bytes: number }
   return best;
 }
 
+/**
+ * The photo a message's `photo` downloads (D151, D250), from its media: its own (a
+ * `MessageMediaPhoto`'s), else its link preview's (a `MessageMediaWebPage` whose `WebPage` has a
+ * `Photo`, `preview`); none for any other. A preview's is downloaded as the `Photo` itself:
+ * GramJS's `downloadMedia`, given the message, would take the preview's document first (a GIF's,
+ * a video's) where it has one.
+ */
+function photoOf(media: unknown): { photo: unknown; preview: boolean } | undefined {
+  const m = media as { photo?: unknown; webpage?: { photo?: unknown } } | null | undefined;
+  switch (classOf(m)) {
+    case 'MessageMediaPhoto':
+      return { photo: m?.photo, preview: false };
+    case 'MessageMediaWebPage': {
+      const page = m?.webpage;
+      return classOf(page) === 'WebPage' && classOf(page?.photo) === 'Photo'
+        ? { photo: page?.photo, preview: true }
+        : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
 /** How long a failed start waits before the next. */
 export const RETRY_MS = 60_000;
 /** How long a photo asked before the connection is up waits for it (D243). */
@@ -469,8 +493,35 @@ function documentMedia(attributes: readonly unknown[] | undefined): InboundMedia
 }
 
 /**
+ * A link's preview (D250), from a `MessageMediaWebPage`'s `webpage`: its URL, its title and
+ * whether it carries a picture (a `Photo`); a pending one (`WebPagePending`, Telegram still
+ * building it) with no picture yet. None for an empty one (no preview) or any other.
+ */
+function previewMedia(webpage: unknown): InboundMedia | undefined {
+  const page = webpage as Record<string, unknown> | undefined;
+  const url = textOf(page?.['url']);
+  const at = url === undefined ? {} : { url };
+  switch (classOf(page)) {
+    case 'WebPage': {
+      const title = textOf(page?.['title']);
+      return {
+        kind: 'preview',
+        ...at,
+        ...(title === undefined ? {} : { title }),
+        photo: classOf(page?.['photo']) === 'Photo',
+      };
+    }
+    case 'WebPagePending':
+      return { kind: 'preview', ...at, photo: false, pending: true };
+    default:
+      return undefined;
+  }
+}
+
+/**
  * What a message carries besides its text (D161), from GramJS's `Message.media`, read
- * defensively: none for a text alone or a link's preview (the link is in the text).
+ * defensively: none for a text alone; a link's preview as `preview` (D250), a message with media of
+ * its own reporting that media.
  */
 export function mediaOf(m: Pick<RawMessage, 'media' | 'document'>): InboundMedia | undefined {
   const media = m.media as Record<string, unknown> | null | undefined;
@@ -478,8 +529,9 @@ export function mediaOf(m: Pick<RawMessage, 'media' | 'document'>): InboundMedia
     case undefined:
       return m.document === undefined ? undefined : documentMedia(m.document.attributes);
     case 'MessageMediaEmpty':
-    case 'MessageMediaWebPage':
       return undefined;
+    case 'MessageMediaWebPage':
+      return previewMedia(media?.['webpage']);
     case 'MessageMediaPhoto':
       return { kind: 'photo' };
     case 'MessageMediaDocument': {
@@ -821,8 +873,10 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
    * The photo of message `message` in `chat` (bot-os.md D151): the message fetched by its id in
    * that chat (GramJS's `getMessages` with `ids`), its photo's largest size downloaded
    * (`downloadMedia` with that size's type as `thumb`, D243), refused before the download when
-   * Telegram states more than `PHOTO_MAX_BYTES`. Null for a message without a photo (a picture
-   * sent as a file is a document, and a link's preview is the link's: neither is a photo); rejects
+   * Telegram states more than `PHOTO_MAX_BYTES`. A message without a photo of its own whose link
+   * preview carries one answers the preview's (D250), Telegram's copy downloaded the same way:
+   * the connector never fetches the URL. Null for a message without either (a picture sent as a
+   * file is a document; a preview still pending has none yet, and is fetched anew each time); rejects
    * for a chat it does not monitor, a message not found, a flood wait (with Telegram's wait) and a
    * failed download. Asked while it connects, it waits for the connection, up to
    * `CONNECT_WAIT_MS` (D243). Its type is read from the bytes (a Telegram photo is a JPEG).
@@ -844,17 +898,17 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
         (m as { className?: string }).className === 'MessageEmpty'
       )
         throw new Error(`no message ${message} in ${chat}`);
-      const media = m.media as { className?: string; photo?: unknown } | null | undefined;
-      // A photo sent as such: not a link's preview, nor a picture sent as a file (a document).
-      const largest =
-        media?.className === 'MessageMediaPhoto' ? largestPhotoSize(media.photo) : undefined;
-      if (largest === undefined) return null;
+      // A photo sent as such (not a picture sent as a file, a document), else its link preview's
+      // (D250): Telegram's copy, the `Photo` itself, never the URL fetched.
+      const picture = photoOf(m.media);
+      const largest = picture === undefined ? undefined : largestPhotoSize(picture.photo);
+      if (picture === undefined || largest === undefined) return null;
       const large = photoTooLarge(largest.bytes);
       if (large !== undefined) throw new Error(large);
       // By its type: GramJS takes no `PhotoSizeProgressive` object, and would download nothing.
       const { type } = largest.size;
       const got = await client.downloadMedia(
-        m as never,
+        (picture.preview ? picture.photo : m) as never,
         type === undefined ? {} : { thumb: type as never }
       );
       if (!(got instanceof Uint8Array) || got.byteLength === 0)

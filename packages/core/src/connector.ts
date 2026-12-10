@@ -61,12 +61,15 @@ export type InboundMediaKind =
   | 'dice'
   | 'game'
   | 'story'
+  | 'preview'
   | 'other';
 
 /**
  * What a message carries besides its text (bot-os.md D161), described, never downloaded: a sticker
  * and its emoji, a photo, a GIF (`animation`), a video note (`round`), a voice note, a poll and its
- * question… A file of any of them is in `document` as well, with its name.
+ * question, a link's preview (`preview`, D250)… A file of any of them is in `document` as well,
+ * with its name. A message with media of its own (a photo, a link in its caption) reports that
+ * media, never a preview.
  */
 export interface InboundMedia {
   kind: InboundMediaKind;
@@ -74,11 +77,24 @@ export interface InboundMedia {
   emoji?: string;
   /**
    * What names it: a poll's question, an audio's performer and title, a venue's, a game's, a
-   * contact's name (never a number or a place's coordinates).
+   * contact's name (never a number or a place's coordinates), a link preview's page title.
    */
   title?: string;
   /** A poll's answers. */
   options?: readonly string[];
+  /** A link preview's page URL, as Telegram resolved it (D250). */
+  url?: string;
+  /**
+   * Whether a link preview carries a picture (D250), which the connector's `photo` fetches: its
+   * largest size, Telegram's copy, never the URL's. Absent where the network does not say (the Bot
+   * API).
+   */
+  photo?: boolean;
+  /**
+   * A link preview Telegram had not built yet when the message came (D250), so no picture yet:
+   * `photo` asked later fetches the message again and answers what Telegram has then.
+   */
+  pending?: boolean;
 }
 
 /**

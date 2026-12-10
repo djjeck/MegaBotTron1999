@@ -1847,10 +1847,14 @@ interface InboundMedia {
     | 'dice'
     | 'game'
     | 'story'
+    | 'preview' // a link's preview (D250); a message with media of its own reports that media
     | 'other';
   emoji?: string; // a sticker's, a die's
-  title?: string; // a poll's question, an audio's performer and title, a venue's, a game's, a contact's name
+  title?: string; // a poll's question, an audio's performer and title, a venue's, a game's, a contact's name, a preview's page title
   options?: readonly string[]; // a poll's answers
+  url?: string; // a preview's page URL, as Telegram resolved it (D250)
+  photo?: boolean; // whether a preview carries a picture, which `photo` fetches; absent where the network does not say (the Bot API)
+  pending?: boolean; // a preview Telegram had not built yet (`photo: false`): `photo` asked later answers what it has then
 }
 
 interface InboundForward {
@@ -2117,10 +2121,13 @@ the connector's node: the caller, the chat, the message and the bytes' count, ne
 `telegram-user` fetches the message by its id in its chat and downloads its photo's largest size (by
 its type, D243); asked while it connects, it waits for the connection up to 30 s
 (`CONNECT_WAIT_MS`), then refuses with "not connected yet … try again later"; a photo is one sent as
-such (a `MessageMediaPhoto`): a picture sent as a file is a document, a link's preview the link's,
-and both answer `null`. `telegram-bot` cannot fetch a message by its id (the Bot API has no such
-call), and never hears another bot: it keeps the `file_id` of the largest size of the photos of the
-messages it hears and sends, the latest 1000, in its store (`photos`), and downloads one with
+such (a `MessageMediaPhoto`), else the picture of the message's link preview (bot-os.md D250: a
+`WebPage`'s `photo`, Telegram's copy, downloaded as the `Photo` itself, by its largest size's type;
+the connector never fetches the URL); a picture sent as a file is a document and answers `null`, as
+do a preview without a picture and one still pending (fetched anew each time, so asked later it
+answers what Telegram has then). `telegram-bot` cannot fetch a message by its id (the Bot API has no
+such call), and never hears another bot: it keeps the `file_id` of the largest size of the photos of
+the messages it hears and sends, the latest 1000, in its store (`photos`), and downloads one with
 `getFile` when asked; a message it heard without a photo since it started answers `null`, and any
 other is refused, saying so. `irc` offers no `photo`.
 
@@ -2924,16 +2931,18 @@ public API (`packages/core/src/devkit.ts`):
   (`photo`, bot-os.md D151), a message not given one answering `null`, and `fakeConnectorPlugin`
   then offers the action `photo` on its interface, as a Telegram connector's does (§4.5): a plugin
   bound to `fakeConnectorPlugin('telegram-user', fake)` with members `actions.photo` asks it as it
-  would live. It reacts (`react`, bot-os.md D231; none with `noReactions`, as `irc`), each reaction
-  kept in `sent` with its emoji as `text` (`''` to clear) and the message as `reactedTo`, and
-  refused by `onSend` as a send is. For a conversation (bot-os.md D237), it carries a reply's
-  buttons (`replyButtons`, kept with `tappable: true`), removes a message's buttons (`clearButtons`,
-  kept with `text` `''` and the message as `clearedOn`), edits a message (`editMessage`, bot-os.md
-  D239, kept with its new text as `text`, the message as `editedOn` and the `ConnectorEdit` as
-  `edit`; a new picture, D240, answering its id as a photo sent does, `replacesPhotos` but with
-  `noPhotos`), and holds a person's next message (`hold`) in any chat that does not start with `#`
-  or `-`, a private one as a test names it (a message held only when `hear` says `private: true`).
-  The plugins read it through their handles and send through their outboxes, as they do live.
+  would live; a message heard with a link preview (`media: { kind: 'preview', url, photo: true }`,
+  bot-os.md D250) and given its picture is a `telegram-user` message whose preview has one. It
+  reacts (`react`, bot-os.md D231; none with `noReactions`, as `irc`), each reaction kept in `sent`
+  with its emoji as `text` (`''` to clear) and the message as `reactedTo`, and refused by `onSend`
+  as a send is. For a conversation (bot-os.md D237), it carries a reply's buttons (`replyButtons`,
+  kept with `tappable: true`), removes a message's buttons (`clearButtons`, kept with `text` `''`
+  and the message as `clearedOn`), edits a message (`editMessage`, bot-os.md D239, kept with its new
+  text as `text`, the message as `editedOn` and the `ConnectorEdit` as `edit`; a new picture, D240,
+  answering its id as a photo sent does, `replacesPhotos` but with `noPhotos`), and holds a person's
+  next message (`hold`) in any chat that does not start with `#` or `-`, a private one as a test
+  names it (a message held only when `hear` says `private: true`). The plugins read it through their
+  handles and send through their outboxes, as they do live.
 - **`fakeMedia(mime?, { size?, width?, height? })`** and **`assertMedia(value, limits?)`** (§4.18,
   bot-os.md D153): a `Media` made up for a test (a PNG by default), its first bytes those of its
   type where `sniffMime` reads it, padded to `size` (64 bytes by default): bytes that pass
@@ -2980,17 +2989,19 @@ public API (`packages/core/src/devkit.ts`):
   each chat-in input no edge binds (`graph(defaults, ids)` changes it; `ids`, the run's made-up user
   ids, `sim.people`). **People:** `sim.owner` (the bot's `owner`, whose chat is the switchboard's)
   and `sim.person(name, { started? })` (`alice` by default), each driven as a person:
-  `send(text, { replyTo? })` types a text or a command (marked as Telegram marks it),
+  `send(text, { replyTo?, preview? })` types a text or a command (marked as Telegram marks it), with
+  a link preview of URL `preview` (D250) as the Bot API tells one (`link_preview_options`: its URL,
+  never its picture, so the bot hears `media: { kind: 'preview', url }`),
   `tap(label | { label?, data?, message? })` taps any button they can see, an old message's too (its
-  result says whether the bot answered the tap), `forward({ text, from })` forwards a message from a
-  user or bot (`{ user: '@QuestBot', bot: true }`), a hidden user or a channel, or one of their chat
-  as it is, and `block()`/`unblock()`. Each action moves the clock `paceMs` first (2 s by default,
-  past a command's throttle of one per person every 2 s), and resolves once the bot has done with it
-  (`settle()`: the updates fed, the calls they made, the timers due). **The world:** `advance(ms)`
-  runs the clock, each timer at its time (24-hour windows, durable timers, delays); `restart()`
-  stops the core and starts a new one on the same stores (a kit on a `dataDir`, removed by
-  `stop()`), at the same time: holds, the messages each node sent (D237, D239) and other memory are
-  lost, Telegram's chats kept, a call still delayed answered first;
+  result says whether the bot answered the tap), `forward({ text, from, preview? })` forwards a
+  message from a user or bot (`{ user: '@QuestBot', bot: true }`), a hidden user or a channel, or
+  one of their chat as it is, and `block()`/`unblock()`. Each action moves the clock `paceMs` first
+  (2 s by default, past a command's throttle of one per person every 2 s), and resolves once the bot
+  has done with it (`settle()`: the updates fed, the calls they made, the timers due). **The
+  world:** `advance(ms)` runs the clock, each timer at its time (24-hour windows, durable timers,
+  delays); `restart()` stops the core and starts a new one on the same stores (a kit on a `dataDir`,
+  removed by `stop()`), at the same time: holds, the messages each node sent (D237, D239) and other
+  memory are lost, Telegram's chats kept, a call still delayed answered first;
   `fail(method, failure | Error | description, { times?, when? })` makes the next calls of a method
   fail (Telegram's refusal, a 429 with `retryAfter`, or a network's error) and
   `delay(method, ms, …)` answers them later on the clock. **Inspection:** a person's
@@ -4130,7 +4141,7 @@ its bytes is for later.
   sends of a command its config's `commandIntervalS` (D73), its watchdog's threshold `unansweredAt`
   and `unansweredAtBy` (§4.6, D93); GramJS's flood waits become `FloodWait`. Its interface's action
   `photo` (§4.5, D151) fetches a message by its id in a chat it monitors and downloads its photo's
-  largest size.
+  largest size, or its link preview's picture (D250).
 - **`ServiceConnector`** (`packages/connectors/src/plugins/service.ts`): for a connector plugin that
   holds an account's secrets and offers what it makes from them through its declared interface, but
   has no chat: it reads and sends nothing. Its manifest says `chat: false` (§2.1, bot-os.md D148),

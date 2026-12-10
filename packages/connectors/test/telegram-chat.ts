@@ -78,6 +78,11 @@ export interface SimMessage {
   photo?: string;
   /** A photo message's caption, as shown. */
   caption?: string;
+  /**
+   * A person's text's link preview (D250), by its URL, as the Bot API tells it
+   * (`link_preview_options`): never its picture, which the Bot API does not give.
+   */
+  preview?: string;
   /** Its text or caption as written in Telegram HTML, when it has formatting. */
   html?: string;
   /** Its buttons, in rows: none, `[]`. */
@@ -200,6 +205,8 @@ interface Kept {
   marks?: { type: string; offset: number; length: number }[];
   photo?: string;
   caption?: string;
+  /** A person's text's link preview, its URL (D250). */
+  preview?: string;
   buttons: SimButton[][];
   replyTo?: number;
   forward?: { from: ForwardFrom; origin: Record<string, unknown> };
@@ -386,6 +393,7 @@ class Telegram {
         ? {}
         : { photo: [{ file_id: `${m.photo}-thumb` }, { file_id: m.photo }] }),
       ...(m.caption === undefined ? {} : { caption: m.caption }),
+      ...(m.preview === undefined ? {} : { link_preview_options: { url: m.preview } }),
       ...(markup.length === 0 ? {} : { reply_markup: { inline_keyboard: markup } }),
       ...(replied === undefined || replied.deleted !== undefined
         ? {}
@@ -758,6 +766,7 @@ function seen(t: Telegram, m: Kept): SimMessage {
     ...(m.text === undefined ? {} : { text: m.text }),
     ...(m.photo === undefined ? {} : { photo: m.photo }),
     ...(m.caption === undefined ? {} : { caption: m.caption }),
+    ...(m.preview === undefined ? {} : { preview: m.preview }),
     ...(m.html === undefined ? {} : { html: m.html }),
     buttons: m.buttons.map((row) => row.map((b) => ({ ...b }))),
     ...(m.replyTo === undefined ? {} : { replyTo: String(m.replyTo) }),
@@ -823,10 +832,11 @@ export class ChatPerson {
 
   /**
    * Types `text` in their private chat with the bot (a command marked as Telegram marks it), in
-   * reply to message `replyTo` if given; the message, once the bot has done with it. The chat is
-   * open from then on (`started`).
+   * reply to message `replyTo` if given, with a link preview of URL `preview` if given (D250, as
+   * the Bot API tells it: `link_preview_options`, no picture); the message, once the bot has done
+   * with it. The chat is open from then on (`started`).
    */
-  async send(text: string, o: { replyTo?: string } = {}): Promise<SimMessage> {
+  async send(text: string, o: { replyTo?: string; preview?: string } = {}): Promise<SimMessage> {
     await this.sim.pace();
     this.p.started = true;
     const marks = commandMarks(text);
@@ -835,6 +845,7 @@ export class ChatPerson {
       entities: [],
       ...(marks.length === 0 ? {} : { marks }),
       ...(o.replyTo === undefined ? {} : { replyTo: Number(o.replyTo) }),
+      ...(o.preview === undefined ? {} : { preview: o.preview }),
     });
     await this.sim.feed(this.t.update({ message: this.t.message(m) }));
     return seen(this.t, m);
@@ -842,11 +853,12 @@ export class ChatPerson {
 
   /**
    * Forwards a message to the bot: a message of a chat as a test names where it came from (a
-   * game bot by its username, a hidden user, a channel), its text; or a message they can see, as
-   * it is (a bot's, forwarded back from the bot itself).
+   * game bot by its username, a hidden user, a channel), its text and its link preview's URL
+   * (`preview`, D250); or a message they can see, as it is (a bot's, forwarded back from the bot
+   * itself).
    */
   async forward(
-    what: { text: string; from: ForwardFrom; time?: number } | SimMessage
+    what: { text: string; from: ForwardFrom; time?: number; preview?: string } | SimMessage
   ): Promise<SimMessage> {
     await this.sim.pace();
     this.p.started = true;
@@ -860,7 +872,13 @@ export class ChatPerson {
     let n = 0;
     const origin = originOf(from, date, () => ++n);
     const text = own ? (what.text ?? what.caption ?? '') : what.text;
-    const m = this.keep({ text, entities: [], forward: { from, origin } });
+    const preview = what.preview;
+    const m = this.keep({
+      text,
+      entities: [],
+      forward: { from, origin },
+      ...(preview === undefined ? {} : { preview }),
+    });
     await this.sim.feed(this.t.update({ message: this.t.message(m) }));
     return seen(this.t, m);
   }
