@@ -532,6 +532,14 @@ export interface ConnectorPhotoOptions {
   format?: TextFormat;
   /** The network's id of a message in that chat it answers. */
   replyTo?: string;
+  /**
+   * A photo reply's buttons, through a chat-in handle (bot-os.md D251), each a command a tap runs,
+   * as a text reply's (`ConnectorSendOptions.buttons`, `tappable`, D237): only with `tappable`,
+   * through a connector that says `replyButtons`.
+   */
+  buttons?: Buttons;
+  /** The buttons are a reply's (D237, D251): sent in any chat, each carrying its command. */
+  tappable?: boolean;
 }
 
 /**

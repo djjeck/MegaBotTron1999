@@ -549,6 +549,7 @@ export {
   type PluginSettingsHandle,
   type RecordOptions,
   type ReplyOptions,
+  type ReplyPhoto,
 } from './plugin.ts';
 export {
   ANY_CHAT,

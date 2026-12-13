@@ -297,7 +297,8 @@ export const greeter = definePlugin({
   chat-in handle (`ctx.connector(port).reply(m, 'Got it.')`), in that message's chat and in reply to
   it, with the same reach as a reaction, where its chat-in edge allows replies (`replies`, a box in
   the edge's panel, ticked by default); both Telegram connectors send it as a reply, and `irc`,
-  whose messages have no id, never has one to answer.
+  whose messages have no id, never has one to answer. A reply may be a photo too
+  (`reply(m, { photo, caption })`, D251), with the same reach and a photo send's checks.
 - **Conversations in a private chat** (D237): through its chat-in handle a node holds a person's
   next message in a private chat (`hold({ chat, person, forMs })`, at most an hour, in memory),
   which then reaches it alone, before every other reader and every command (taps are not held);

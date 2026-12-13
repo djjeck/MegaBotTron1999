@@ -878,7 +878,8 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
    * Sends a photo with `sendPhoto` and waits for Telegram's answer (bot-os.md D150): the message's
    * id, and the photo's `file_id` (its largest size), to send it again by. A Markdown or HTML
    * caption goes as Telegram HTML, and plain if Telegram cannot parse it, as a text does; in reply to
-   * `replyTo`, sent all the same if that message is gone.
+   * `replyTo`, sent all the same if that message is gone; a reply's buttons (`tappable`, D251)
+   * under it, in any chat.
    */
   async deliverPhoto(
     chat: string,
@@ -886,7 +887,13 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
     options: ConnectorPhotoOptions = {}
   ): Promise<{ id?: string; photo?: string }> {
     const to = this.to(chat);
-    const reply = replyOf(options.replyTo);
+    // A photo reply's buttons (D251), each carrying its command, as a text reply's (D237).
+    const reply = {
+      ...replyOf(options.replyTo),
+      ...(options.tappable === true && (options.buttons?.length ?? 0) > 0
+        ? { reply_markup: keyboard(options.buttons) }
+        : {}),
+    };
     const send = async (
       caption: string | undefined,
       format: TextFormat | undefined

@@ -3,6 +3,7 @@ import {
   type ChatInHandle,
   type ConnectorStatus,
   Core,
+  fakeMedia,
   type Inbound,
   type Plugin,
   VirtualClock,
@@ -221,6 +222,13 @@ describe('the irc plugin in the core', () => {
     // An IRC message has no id: a reply to one names no message, and is refused (D233).
     await expect(
       (got as ChatInHandle).reply({ chat: '#lobby', id: undefined }, 'noted')
+    ).resolves.toMatchObject({
+      outcome: 'refused',
+      reason: 'a reply names the message it answers',
+    });
+    // And so is a photo reply (D251), which IRC could not send anyway: it has no photos.
+    await expect(
+      (got as ChatInHandle).reply({ chat: '#lobby', id: undefined }, { photo: fakeMedia() })
     ).resolves.toMatchObject({
       outcome: 'refused',
       reason: 'a reply names the message it answers',

@@ -36,7 +36,8 @@ interface Seen {
  * a picker; a pick sends the item's picture as a new message, with Buy and Cancel; Buy redraws its
  * caption, Cancel deletes it; Search holds the person's next message and replies with the matches,
  * the buttons of the reply before removed; `later` answers late (D208), from a durable timer;
- * `render` shows a picture "working" and replaces it when done (D240); `count` reads its store.
+ * `render` shows a picture "working" and replaces it when done (D240); `count` reads its store;
+ * a `/look` it reads, a command it does not own, it answers with a picture in reply (D251).
  */
 function shopOf(seen: Seen) {
   return definePlugin({
@@ -57,6 +58,15 @@ function shopOf(seen: Seen) {
             if (m.forward !== undefined) {
               const who = m.forward.senderUsername ?? m.forward.senderName ?? 'someone';
               await chat.reply(m, `Forwarded from ${who}`);
+              return;
+            }
+            // A command of a game it does not own, read as text: a picture in reply (D251).
+            if (m.text === '/look') {
+              await chat.reply(
+                m,
+                { photo: fakeMedia('image/jpeg'), caption: '<b>The square</b>' },
+                { format: 'html', buttons: [[{ label: 'Rose', action: '/shop pick rose' }]] }
+              );
               return;
             }
             if (m.held !== true) return;
@@ -374,6 +384,24 @@ describe('the Telegram chat simulator (D241)', () => {
     // A tap on a result runs the pick.
     await alice.tap('tulip');
     expect(alice.last()).toMatchObject({ caption: 'A tulip' });
+    await sim.stop();
+  });
+
+  it('replies with a photo to a command it read in a private chat, under that command (D251)', async () => {
+    const { sim, alice } = await run();
+    const typed = await alice.send('/look');
+    const reply = alice.last();
+    expect(reply).toMatchObject({
+      from: 'bot',
+      caption: 'The square',
+      html: '<b>The square</b>',
+      replyTo: typed.id,
+      buttons: [[{ label: 'Rose', data: '/shop pick rose' }]],
+    });
+    expect(reply?.photo).toBeDefined();
+    // Its button runs its command, as a text reply's does (D237).
+    await alice.tap('Rose');
+    expect(alice.last()).toMatchObject({ caption: 'A rose' });
     await sim.stop();
   });
 

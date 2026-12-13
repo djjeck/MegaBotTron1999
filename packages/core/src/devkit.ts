@@ -222,6 +222,8 @@ export class FakeConnector extends ConnectorBase implements Connector {
           photo,
           ...(options.format === undefined ? {} : { format: options.format }),
           ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
+          ...(options.buttons === undefined ? {} : { buttons: options.buttons }),
+          ...(options.tappable === true ? { tappable: true } : {}),
           id,
         });
         return Promise.resolve({ id: `m${n}`, photo: id });

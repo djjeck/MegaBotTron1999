@@ -24,6 +24,7 @@ import { type DriftReporter } from './drift.ts';
 import { type LogCursor, type LogEntry, type LogTail } from './event-log.ts';
 import { type Login } from './login.ts';
 import { type ManifestInput } from './manifest.ts';
+import { type Media } from './media.ts';
 import { type Level, type NoticeOptions, type NoticesHandle } from './notices.ts';
 import { type OutboxHandle, type QueuedSend, type TextFormat } from './outbox.ts';
 import { type PeopleReader } from './people.ts';
@@ -45,6 +46,16 @@ export interface Logger {
   info(line: string): void;
   warn(line: string): void;
   error(line: string): void;
+}
+
+/**
+ * A photo a reply through a chat-in handle sends (bot-os.md D251): the picture, as a `Media`
+ * (§4.18), and the words under it, at most `CAPTION_MAX` characters, written as the reply's
+ * `format` says.
+ */
+export interface ReplyPhoto {
+  photo: Media;
+  caption?: string | undefined;
 }
 
 /** What a reply through a chat-in handle carries beside its text (bot-os.md D233, D237). */
@@ -100,11 +111,15 @@ export interface ChatInHandle extends ConnectorHandle {
    * with no chat-out edge naming it; any other goes only where its chat-out edges send. Through an
    * edge that says `replies: false`, refused. A text, formatted as `options.format` says, with
    * `options.buttons` (D237) where the connector carries a reply's buttons (`telegram-bot`; refused
-   * through any other); a photo needs a chat-out edge. Its result carries the message's `id`.
+   * through any other). Or a photo (D251), `{ photo, caption? }`, its caption formatted as
+   * `options.format` says, queued as `enqueue(chat, { photo, caption, replyTo: id })` is, with a
+   * text reply's reach, buttons, pace, dry run and log: a photo `photoRefusal` refuses, and a
+   * connector that sends none (IRC), settle it `refused`, with why. Its result carries the
+   * message's `id`.
    */
   reply(
     message: { chat: string; id?: string | undefined },
-    text: string,
+    reply: string | ReplyPhoto,
     options?: ReplyOptions
   ): QueuedSend;
   /**

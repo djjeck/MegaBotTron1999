@@ -101,25 +101,25 @@ react to a message through the outbox (`react`, D231; to a message a node read, 
 handle, D232), with one emoji or none to clear the account's reaction: `telegram-bot` with the Bot
 API's `setMessageReaction`, which lets a bot use only Telegram's standard reaction emoji (a chat may
 allow fewer); `telegram-user` with MTProto's `messages.sendReaction`, in a chat it monitors. Both
-send a node's text reply to a message it read (its chat-in handle's `reply`, D233) as a Telegram
-reply to that message; `irc`'s messages have no id, so the outbox refuses a reply to one with why.
-For a conversation in a private chat (D237): `telegram-bot` sends a reply's buttons as its inline
-keyboard in any chat, each carrying its command, a tap running it where a commands edge serves it
-(`telegram-user`, whose messages carry no buttons, refuses such a reply); it removes the buttons of
-a message a node sent (`editMessageReplyMarkup`, a message with none already no failure); it edits
-such a message's text, or a photo's caption (D239: `editMessageText`, `editMessageCaption`, its
-buttons in `reply_markup` as the core gives them, those the node named or else those it had,
-Markdown as Telegram HTML and plain again if Telegram cannot parse it; in the owner's chat through
-its switchboard's `edit`, a photo's caption with the picture the core knows, or else
-`editMessageCaption` and then the buttons through the switchboard; a message as it already is, or
-that Telegram no longer has, no failure, the latter logged), and replaces a photo message's picture
-with its caption (D240: one `editMessageMedia`, `replacesPhotos`, answering the new picture's id; in
-the owner's chat, the switchboard's `edit` with `photo`, which gives none), which `telegram-user`
-and `irc` cannot, the outbox refusing with why; and both hold a person's next message in a private
-chat for a node (`hold`), which then reaches that node alone: on `telegram-bot` after its gate and
-before its switchboard and every command, the owner's controls included, taps never held. Its
-answers resolve with their messages' ids, a photo answer with `{ message, photo }` (D237: no longer
-the picture's id alone). An emoji the chat does not allow comes back as Telegram's
+send a node's text or photo reply to a message it read (its chat-in handle's `reply`, D233, D251) as
+a Telegram reply to that message; `irc`'s messages have no id, so the outbox refuses a reply to one
+with why. For a conversation in a private chat (D237): `telegram-bot` sends a reply's buttons as its
+inline keyboard in any chat, a photo reply's too (D251), each carrying its command, a tap running it
+where a commands edge serves it (`telegram-user`, whose messages carry no buttons, refuses such a
+reply); it removes the buttons of a message a node sent (`editMessageReplyMarkup`, a message with
+none already no failure); it edits such a message's text, or a photo's caption (D239:
+`editMessageText`, `editMessageCaption`, its buttons in `reply_markup` as the core gives them, those
+the node named or else those it had, Markdown as Telegram HTML and plain again if Telegram cannot
+parse it; in the owner's chat through its switchboard's `edit`, a photo's caption with the picture
+the core knows, or else `editMessageCaption` and then the buttons through the switchboard; a message
+as it already is, or that Telegram no longer has, no failure, the latter logged), and replaces a
+photo message's picture with its caption (D240: one `editMessageMedia`, `replacesPhotos`, answering
+the new picture's id; in the owner's chat, the switchboard's `edit` with `photo`, which gives none),
+which `telegram-user` and `irc` cannot, the outbox refusing with why; and both hold a person's next
+message in a private chat for a node (`hold`), which then reaches that node alone: on `telegram-bot`
+after its gate and before its switchboard and every command, the owner's controls included, taps
+never held. Its answers resolve with their messages' ids, a photo answer with `{ message, photo }`
+(D237: no longer the picture's id alone). An emoji the chat does not allow comes back as Telegram's
 `REACTION_INVALID`, a failed send the outbox reports and never retries. `irc` has no reactions, and
 the outbox refuses one with why. Both fetch a message's photo on demand (D151), for a plugin an edge
 binds to their node's interface (`actions.photo`, answering a `MediaResult`, D153: its `media`, the

@@ -166,6 +166,9 @@ at start; a state its schema refuses fails the node, with why (§4.2, §5).
 
 **4.1 Every send goes through the outbox, by a chat-out edge.** The shell holds what a plugin sends:
 its node's state, the edge's reach and dry run, the pace ([P10](bot-os.md), [D64](bot-os.md), §4.6).
+To answer a message it read, a plugin replies through its chat-in handle, with a text or a photo:
+that message is its reach, in a group or a private chat, with no chat-out edge, through the same
+checks ([D233](bot-os.md), [D251](bot-os.md), §4.5).
 
 **4.2 Ask for the owner's attention with a notice, not a message of your own.** `ctx.notice` raises
 one that a node that tells the owner groups, paces and sends by its level ([D91](bot-os.md), §4.16).

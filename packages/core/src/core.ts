@@ -2704,12 +2704,12 @@ export class Core {
             ),
           // A reply on this account, its reach the message if the node read it through an edge
           // that allows replies (D233), with its format and buttons (D237); refused, and logged
-          // so, through one that does not.
-          reply: (m, text, options = {}) =>
+          // so, through one that does not; a text or a photo (D251).
+          reply: (m, reply, options = {}) =>
             this.outbox(c.account).replyTo(
               id,
               m.chat,
-              text,
+              reply,
               m.id ?? '',
               m.id !== undefined && answerable.has(c.account, m.chat, m.id),
               {

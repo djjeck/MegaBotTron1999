@@ -702,17 +702,18 @@ chat (`minIntervalS`, `{ "/inventory": 300 }`, by first word; a command not name
 (bot-os.md D150; an edge that names no command lets photos through as any text). **A reaction**
 (bot-os.md D231) runs no command: any edge to its chat lets it through, whatever its `commands`; and
 a reaction to a message the node read, through its chat-in handle, needs no chat-out edge at all
-(bot-os.md D232, §4.6); nor does a reply to one, with buttons too, where its chat-in edge allows
-replies (bot-os.md D233, D237). A chat-out output may **declare the commands it sends** (`commands`,
-by first word) and their spacing (`minIntervalS`), as a script node's do (bot-os.md D74): the check
-refuses an edge from it that allows another command, or any text
-(`node look: output port chat sends only /look: its edge allows /buy too`); a new edge drawn from it
-starts with them; and its queued sends are spaced by its declared intervals, its edge's own winning
-for a command it names. A connector has both, as one node (one account, one session); the editor
-draws it as two cards (§4.12). **A service connector** (bot-os.md D148), whose account has no chat
-(an API's, as `anthropic`'s), says so in its manifest (`chat: false`) and has neither: no chat-in
-output, no chat-out input, its `interface` (and its `events`, if any) its only outputs, drawn as one
-card. An edge to or from a `chat` it does not have is a problem of the check, which says why
+(bot-os.md D232, §4.6); nor does a reply to one, a text or a photo, with buttons too, where its
+chat-in edge allows replies (bot-os.md D233, D237, D251). A chat-out output may **declare the
+commands it sends** (`commands`, by first word) and their spacing (`minIntervalS`), as a script
+node's do (bot-os.md D74): the check refuses an edge from it that allows another command, or any
+text (`node look: output port chat sends only /look: its edge allows /buy too`); a new edge drawn
+from it starts with them; and its queued sends are spaced by its declared intervals, its edge's own
+winning for a command it names. A connector has both, as one node (one account, one session); the
+editor draws it as two cards (§4.12). **A service connector** (bot-os.md D148), whose account has no
+chat (an API's, as `anthropic`'s), says so in its manifest (`chat: false`) and has neither: no
+chat-in output, no chat-out input, its `interface` (and its `events`, if any) its only outputs,
+drawn as one card. An edge to or from a `chat` it does not have is a problem of the check, which
+says why
 (`node llm: no input port chat: llm is a service connector, with no chat to read or send through (D148)`);
 a saved graph with one is refused as any (§2.3), and the instance runs. A connector's chat-out input
 takes any number of senders; a sender's chat-out output, one edge, required unless `optional` (the
@@ -748,9 +749,9 @@ the account's own messages; without `senders`, anyone. An edge written before ha
 it reads from anyone as it did: nothing converts. The edge field is `senders`, not `from`, since an
 edge's `from` is its output end. _Any chat from anyone_ is allowed, and the editor flags it as
 broad. Sending stays explicit: a chat-out edge lists its chats. A chat-in edge also says whether its
-node may **reply**, with text, to a message it delivers (`replies`, bot-os.md D233, §4.6): absent,
-it may (the editor's box _It may reply to the messages it reads here_, ticked by default);
-`replies: false`, it may not. It belongs to a chat-in edge alone
+node may **reply**, with a text or a photo, to a message it delivers (`replies`, bot-os.md D233,
+D251, §4.6): absent, it may (the editor's box _It may reply to the messages it reads here_, ticked
+by default); `replies: false`, it may not. It belongs to a chat-in edge alone
 (`only a chat-in edge carries replies`).
 
 **A commands edge** (bot-os.md D109) runs from a connector's `commands` output to a plugin's
@@ -1907,7 +1908,12 @@ interface ConnectorHandle {
 interface ChatInHandle extends ConnectorHandle {
   react(message: { chat: string; id?: string }, emoji: string | null): QueuedSend;
   // where its edge allows replies; its result's `id`, the message's (D237)
-  reply(message: { chat: string; id?: string }, text: string, options?: ReplyOptions): QueuedSend;
+  // a text, or a photo (D251): { photo: Media; caption?: string }, `ReplyPhoto`
+  reply(
+    message: { chat: string; id?: string },
+    reply: string | ReplyPhoto,
+    options?: ReplyOptions
+  ): QueuedSend;
   hold(options: { chat: string; person: string; forMs: number }): MessageHold; // thrown if refused
   clearButtons(target: { chat: string; message: string }): QueuedSend; // a message it sent
   editMessage(edit: MessageEditTarget): QueuedSend; // a message it sent (D239, D240)
@@ -1929,6 +1935,11 @@ interface MessageEditTarget {
 interface ReplyOptions {
   format?: TextFormat; // 'markdown' | 'html' (D164)
   buttons?: Buttons; // each a command a tap runs where a commands edge serves it (D237)
+}
+
+interface ReplyPhoto {
+  photo: Media; // checked as a photo sent (photoRefusal, D251)
+  caption?: string; // at most CAPTION_MAX, written as ReplyOptions.format says
 }
 
 interface MessageHold {
@@ -2061,15 +2072,16 @@ an edge naming no chat from an output declared `owner` sends (`owner-notice`'s, 
 The connector itself also implements `send(chat, text)`, and, for a network whose sends answer later
 (Telegram), `deliver(chat, text)`, which resolves with the message's id; and, for one that sends
 photos (both Telegram connectors, bot-os.md D150),
-`deliverPhoto(chat, photo, { caption?, format?, replyTo? })`, which resolves with the message's id
-and the photo's (`photo`), to send it again by; only the outbox calls them: no plugin holds a way to
-send that skips it. A connector without `deliverPhoto` (`irc`) cannot send photos, and the outbox
-refuses them with why (§4.6). One whose network has reactions (both Telegram connectors, bot-os.md
-D231) implements `react(chat, message, emoji)`: one emoji on message `message` (its network id), or
-`null` to clear the account's reaction there, resolving once the network has it and rejecting with
-its words if it refuses (a `FloodWait` when it asks to wait); one without it (`irc`) cannot react,
-and the outbox refuses a reaction with why. For a conversation in a private chat (bot-os.md D237):
-`replyButtons`, set by a connector that sends a reply's buttons in any chat
+`deliverPhoto(chat, photo, { caption?, format?, replyTo?, buttons?, tappable? })`, which resolves
+with the message's id and the photo's (`photo`), to send it again by (`buttons` with `tappable`, a
+photo reply's, bot-os.md D251, as `deliver`'s are a text reply's, D237); only the outbox calls them:
+no plugin holds a way to send that skips it. A connector without `deliverPhoto` (`irc`) cannot send
+photos, and the outbox refuses them with why (§4.6). One whose network has reactions (both Telegram
+connectors, bot-os.md D231) implements `react(chat, message, emoji)`: one emoji on message `message`
+(its network id), or `null` to clear the account's reaction there, resolving once the network has it
+and rejecting with its words if it refuses (a `FloodWait` when it asks to wait); one without it
+(`irc`) cannot react, and the outbox refuses a reaction with why. For a conversation in a private
+chat (bot-os.md D237): `replyButtons`, set by a connector that sends a reply's buttons in any chat
 (`ConnectorSendOptions.tappable`, `telegram-bot`); `clearButtons(chat, message)`, which removes a
 message's buttons (`telegram-bot`); `editMessage(chat, message, edit)` (bot-os.md D239), which
 replaces a message's text, or a photo's caption (`edit.photo`, with its picture's id where the core
@@ -2282,12 +2294,12 @@ whose account must be its node's (`ctx.account`; a test's fake connector, given 
 own, sits on a node that names it, as the dev kit's default graph does); `ConnectorBase` keeps the
 listeners and the status for the implementations. `ctx.connector(port)` gives a handle only on a
 connector a chat-in input of the plugin is bound to (a `ChatInHandle`: it reacts to a message the
-node read, D232, replies to one where its edge allows replies, D233, with buttons, D237, holds a
-person's next message in a private chat and removes the buttons of a message the core sent for the
-node, D237, and sends nothing else), and the handle hears only the chats that edge `reads` (compared
-without case; any, for `"*"`) and the `senders` it names (anyone without; each an id or a username,
-`sentBy`; `me`, the account's own, `own` or its own id or name), as
-`hears(filter, message, { name, id })` matches them. A connector's node has a chat-in output,
+node read, D232, replies to one where its edge allows replies, D233, with a text or a photo, D251,
+with buttons, D237, holds a person's next message in a private chat and removes the buttons of a
+message the core sent for the node, D237, and sends nothing else), and the handle hears only the
+chats that edge `reads` (compared without case; any, for `"*"`) and the `senders` it names (anyone
+without; each an id or a username, `sentBy`; `me`, the account's own, `own` or its own id or name),
+as `hears(filter, message, { name, id })` matches them. A connector's node has a chat-in output,
 `chat`, which the readers' edges leave, and a chat-out input, `chat`, which the senders' edges reach
 (§2.1, bot-os.md D60); a service connector (`chat: false`, D148) has neither. The wiring reaches the
 full connector with `core.connector(id)`. The shell's connectors are in §5.
@@ -2444,6 +2456,28 @@ coalesced (it answers its sender's message, D208); a reply to a message read rea
 whatever `commands` a chat-out edge to that chat names. With no message id it is refused
 (`a reply names the message it answers`): so on IRC, whose messages carry none (D167), every reply
 is.
+
+**A photo reply** (bot-os.md D251): `reply(m, { photo, caption? }, options?)` (`ReplyPhoto`: `photo`
+a `Media`, §4.18; `caption` as a photo send's, at most `CAPTION_MAX`, written as `options.format`
+says) queues the photo to `m.chat` in reply to `m.id`, as
+`enqueue(m.chat, { photo, caption, replyTo: m.id })` does, and answers its `QueuedSend` (`id`, the
+message's; `photo`, the picture's). Its reach is a text reply's: by the message, through an edge
+that allows replies, in a group or a private chat, with no chat-out edge, whatever `commands` or
+`photos` a chat-out edge to that chat names. The photo is checked as any photo send is
+(`photoRefusal`: a caption too long, bytes no JPEG, PNG, GIF or WebP or not the type they say): it
+settles `refused` with why, logged as a `core.send` `refused`, before anything is sent; never
+thrown. A connector that sends no photos refuses it (`<account> cannot send photos`). Everything
+else is a text reply's, its `buttons` included (D237): on `telegram-bot` its inline keyboard, the
+core keeping them for `clearButtons` and `editMessage`; refused where the connector carries no
+reply's buttons.
+
+```ts
+// A game's command read in any chat: its picture, in reply to it, with no chat-out edge.
+ctx.connector('chat').onMessage(async (m) => {
+  if (m.text === '/look' && !m.playback)
+    await ctx.connector('chat').reply(m, { photo: await picture(), caption: 'The square' });
+});
+```
 
 ```ts
 // A forward recognised in a player's private chat: answered there, with no chat-out edge naming it.
@@ -2924,14 +2958,15 @@ public API (`packages/core/src/devkit.ts`):
   it administers (`admins`), its own name and id (`self`, `selfId`, bot-os.md D167), and, with
   `people`, a people directory in memory, as a Telegram connector keeps one (D167). It sends photos
   (`deliverPhoto`, bot-os.md D150; none with `noPhotos`, as `irc`), kept in `sent` too (`FakeSent`):
-  `text` the caption (`''` without one), `photo` as sent, `format`, `replyTo`, and `id`, the photo's
-  id it answers (`photo-<n>` for bytes, the id it was sent by otherwise); the message's id is
-  `m<n>`. Given the photos of its messages (`photos`: `{ chat, message, photo }`, `photo` a `Media`
-  or a string, the why of a refusal; more with `givePhoto(chat, message, photo)`), it fetches them
-  (`photo`, bot-os.md D151), a message not given one answering `null`, and `fakeConnectorPlugin`
-  then offers the action `photo` on its interface, as a Telegram connector's does (§4.5): a plugin
-  bound to `fakeConnectorPlugin('telegram-user', fake)` with members `actions.photo` asks it as it
-  would live; a message heard with a link preview (`media: { kind: 'preview', url, photo: true }`,
+  `text` the caption (`''` without one), `photo` as sent, `format`, `replyTo`, a photo reply's
+  `buttons` and `tappable` (bot-os.md D251), and `id`, the photo's id it answers (`photo-<n>` for
+  bytes, the id it was sent by otherwise); the message's id is `m<n>`. Given the photos of its
+  messages (`photos`: `{ chat, message, photo }`, `photo` a `Media` or a string, the why of a
+  refusal; more with `givePhoto(chat, message, photo)`), it fetches them (`photo`, bot-os.md D151),
+  a message not given one answering `null`, and `fakeConnectorPlugin` then offers the action `photo`
+  on its interface, as a Telegram connector's does (§4.5): a plugin bound to
+  `fakeConnectorPlugin('telegram-user', fake)` with members `actions.photo` asks it as it would
+  live; a message heard with a link preview (`media: { kind: 'preview', url, photo: true }`,
   bot-os.md D250) and given its picture is a `telegram-user` message whose preview has one. It
   reacts (`react`, bot-os.md D231; none with `noReactions`, as `irc`), each reaction kept in `sent`
   with its emoji as `text` (`''` to clear) and the message as `reactedTo`, and refused by `onSend`

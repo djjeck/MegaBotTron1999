@@ -53,7 +53,8 @@
  * chat-in handle (`reactTo`, D232) reaches the chat of a message the node read, too, with no edge
  * naming it: the core vouches that it read it. So does a text reply through it (`replyTo`, D233),
  * in reply to that message, when the edge that delivered it allows replies, with its buttons sent
- * as the connector's own in any chat where it carries them (D237).
+ * as the connector's own in any chat where it carries them (D237); and a photo reply (D251), with
+ * a photo's checks and a text reply's reach and buttons.
  *
  * **A clearing of a message's buttons** (bot-os.md D237, `ButtonsClear`) goes as a reaction does,
  * through a node's chat-in handle (`clearButtons`), its reach its provenance alone: a message the
@@ -869,7 +870,12 @@ export class Outbox {
     picture: string | undefined
   ): SentMessage {
     if (typeof message !== 'string')
-      return { photo: true, ...(picture === undefined ? {} : { picture }), buttons: [] };
+      return {
+        photo: true,
+        ...(picture === undefined ? {} : { picture }),
+        // A photo reply's buttons (D251), which the connector carried.
+        buttons: reply ? (options.buttons ?? []) : [],
+      };
     const carried = reply || chat === this.o.connector()?.owner?.();
     return { photo: false, buttons: carried ? (options.buttons ?? []) : [] };
   }
@@ -1141,6 +1147,10 @@ export class Outbox {
       ...((photo.replyTo ?? options.replyTo) === undefined
         ? {}
         : { replyTo: photo.replyTo ?? options.replyTo }),
+      // A photo reply's buttons through a chat-in handle (D251), as a text reply's (D237).
+      ...(tappable && options.buttons !== undefined
+        ? { buttons: options.buttons, tappable: true }
+        : {}),
     };
     return (connector.deliverPhoto as NonNullable<Connector['deliverPhoto']>).call(
       connector,
@@ -1308,11 +1318,14 @@ export class Outbox {
    * answer, it is refused. Its buttons (`options.buttons`, D237) go as the connector's own, which
    * run their commands where a commands edge serves them, in any chat, where the connector can
    * carry them (`replyButtons`); refused through any other. Its result carries the message's id.
+   * A photo reply (D251), `{ photo, caption? }`, goes so too, as the `PhotoSend` it is with
+   * `replyTo`: the same reach, buttons, checks (a photo's: `photoRefusal`, a connector that can
+   * send one) and log, never coalesced.
    */
   replyTo(
     plugin: string,
     chat: string,
-    text: string,
+    reply: string | { photo: CommandPhoto; caption?: string | undefined },
     message: string,
     read: boolean,
     options: QueueOptions = {}
@@ -1320,7 +1333,13 @@ export class Outbox {
     return this.queue(
       plugin,
       chat,
-      text,
+      typeof reply === 'string'
+        ? reply
+        : {
+            photo: reply.photo,
+            ...(reply.caption === undefined ? {} : { caption: reply.caption }),
+            replyTo: message,
+          },
       {
         ...(message.trim() === '' && options.refuse === undefined
           ? { refuse: 'a reply names the message it answers' }
@@ -1652,8 +1671,9 @@ export class Outbox {
     if (lead === undefined) return;
     const live = [...new Set(going.filter((g) => !g.dryRun).map((g) => g.m.plugin))];
     // A reply through a chat-in handle carries its format (D164) and its buttons to any chat (D237):
-    // `read` is given there.
-    const reply = typeof message === 'string' && lead.m.read !== undefined;
+    // `read` is given there; a photo reply's buttons so too (D251).
+    const reply =
+      (typeof message === 'string' || photoOf(message) !== undefined) && lead.m.read !== undefined;
     const { result, answer } = this.attempt(
       w.chat,
       message,
@@ -1780,10 +1800,10 @@ export class Outbox {
           reaction !== undefined ||
           (photo === undefined ? r.commands.includes(word) : r.photos === true))
     );
-    // A reaction to a message its node read, or a text reply to it (D232, D233), in a chat no edge
-    // of it lets it through to: a dry run when every edge of the node to this account is one, live
-    // otherwise (with none too). `read` is given only through a chat-in handle, never for a photo.
-    const byRead = read === true && photo === undefined && through?.length === 0;
+    // A reaction to a message its node read, or a reply to it, a text or a photo (D232, D233, D251),
+    // in a chat no edge of it lets it through to: a dry run when every edge of the node to this
+    // account is one, live otherwise (with none too). `read` is given only through a chat-in handle.
+    const byRead = read === true && through?.length === 0;
     const dryRun = byRead
       ? (reaches as readonly Reach[]).length > 0 &&
         (reaches as readonly Reach[]).every((r) => r.dryRun === true)
@@ -1821,10 +1841,11 @@ export class Outbox {
           : this.incapable(connector, (photo ?? reaction) as PhotoSend | ReactionSend);
       if (cannot !== undefined) return refuse(cannot);
     }
-    // A reply's buttons through a chat-in handle (D237): only a connector that carries them.
+    // A reply's buttons through a chat-in handle (D237), a text's or a photo's (D251): only a
+    // connector that carries them.
     const connector = this.o.connector();
     if (
-      typeof message === 'string' &&
+      reaction === undefined &&
       read !== undefined &&
       (options.buttons?.length ?? 0) > 0 &&
       connector !== undefined &&
