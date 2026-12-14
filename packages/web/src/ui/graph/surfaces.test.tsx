@@ -474,4 +474,54 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
     fireEvent.click(screen.getByLabelText('every private chat'));
     expect(change).toHaveBeenLastCalledWith({ privateChats: undefined });
   });
+
+  it('sets a commands edge’s throttles: empty the default, 0 none (D252)', () => {
+    fakeCore({ routes: { 'GET /accounts/bot/surfaces?peers=1': [...listed([LOBBY])] } });
+    const change = vi.fn();
+    const edge: GraphEdge = {
+      from: 'bot.commands',
+      to: 'map.commands',
+      type: 'commands',
+      chats: ['#lobby'],
+    };
+    const { rerender } = render(
+      <EdgeDetails
+        edge={edge}
+        problems={[]}
+        connector={{ id: 'bot', plugin: 'bot' }}
+        change={change}
+        remove={vi.fn()}
+      />
+    );
+    const user = screen.getByLabelText('seconds between two answers to one person');
+    const chat = screen.getByLabelText('seconds between two answers in one group');
+    expect((user as HTMLInputElement).value).toBe('');
+    expect((user as HTMLInputElement).placeholder).toBe('2');
+    expect((chat as HTMLInputElement).placeholder).toBe('1');
+    expect(screen.getByRole('group', { name: 'throttles' }).textContent).toContain(
+      '0: no throttle'
+    );
+    fireEvent.change(user, { target: { value: '0' } });
+    expect(change).toHaveBeenLastCalledWith({ userIntervalS: 0 });
+    fireEvent.change(chat, { target: { value: '2.5' } });
+    expect(change).toHaveBeenLastCalledWith({ chatIntervalS: 2.5 });
+    fireEvent.change(chat, { target: { value: '-1' } });
+    expect(change).toHaveBeenLastCalledWith({ chatIntervalS: undefined });
+    rerender(
+      <EdgeDetails
+        edge={{ ...edge, userIntervalS: 0, chatIntervalS: 3 }}
+        problems={[]}
+        connector={{ id: 'bot', plugin: 'bot' }}
+        change={change}
+        remove={vi.fn()}
+      />
+    );
+    expect(
+      (screen.getByLabelText('seconds between two answers to one person') as HTMLInputElement).value
+    ).toBe('0');
+    fireEvent.change(screen.getByLabelText('seconds between two answers in one group'), {
+      target: { value: '' },
+    });
+    expect(change).toHaveBeenLastCalledWith({ chatIntervalS: undefined });
+  });
 });

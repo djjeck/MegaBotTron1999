@@ -31,8 +31,9 @@
  * - A plugin's chat commands are served through a commands edge (bot-os.md D109), from a
  *   connector's commands output to the plugin's commands input, with which commands it `serves`
  *   (none: all), the `chats` it answers in and every private chat (`privateChats`), who may ask
- *   (`senders`, `owner` for the connector's owner; none: anyone) and its `dryRun`. No edge, no chat
- *   command. Either end takes any number of them, two between the same nodes refused.
+ *   (`senders`, `owner` for the connector's owner; none: anyone), the least seconds between two
+ *   answers of a command to one person and in one group (`userIntervalS`, `chatIntervalS`, D252)
+ *   and its `dryRun`. No edge, no chat command. Either end takes any number of them, two between the same nodes refused.
  * - A simulated person's attention (bot-os.md D133) runs from the node that holds it, its
  *   `attention` output, to each node that plays in its sittings, their `attention` input: any number
  *   of edges leave the output, one reaches an input. It carries nothing.
@@ -81,6 +82,10 @@ export const GRAPH_VERSION = 2;
 const SEGMENT = '[a-z][a-z0-9]*(?:-[a-z0-9]+)*';
 const FROM = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})?$`, 'u');
 const TO = new RegExp(`^${SEGMENT}\\.${SEGMENT}$`, 'u');
+
+/** A commands edge's interval (D252): seconds, 0 or more. */
+const INTERVAL = 'expected a number of seconds, 0 or more';
+const seconds = z.number({ error: INTERVAL }).min(0, { error: INTERVAL });
 
 export const graphSchema = z.strictObject({
   version: z.literal(GRAPH_VERSION),
@@ -185,6 +190,16 @@ export const graphSchema = z.strictObject({
         chats: z.array(z.string().min(1)).optional(),
         /** A commands edge's: it answers in every private chat with the account too. */
         privateChats: z.boolean().optional(),
+        /**
+         * A commands edge's (D252): the least seconds between two answers of one command to one
+         * person, in a group or a private chat; absent, D160's 2; 0, no such throttle.
+         */
+        userIntervalS: seconds.optional(),
+        /**
+         * A commands edge's (D252): the least seconds between two answers of one command in one
+         * group; absent, D160's 1; 0, no such throttle.
+         */
+        chatIntervalS: seconds.optional(),
         /**
          * A chat-out's, or a commands edge's: what it sends, or answers, is logged as sent, never
          * sent (D64, D109); absent, live.
@@ -295,6 +310,13 @@ export interface CommandsBinding {
   privateChats: boolean;
   /** Who may ask, by username or id, `owner` for the connector's owner; none: anyone. */
   senders?: string[];
+  /**
+   * The least seconds between two answers of one command to one person (D252); none, the
+   * surface's default (D160); 0, no such throttle.
+   */
+  userIntervalS?: number;
+  /** The least seconds between two answers of one command in one group (D252), as above. */
+  chatIntervalS?: number;
 }
 
 /** A node of a checked graph, with its manifest and what each of its inputs is bound to. */
@@ -749,6 +771,13 @@ export function resolveGraph(
       problems.push(`${name}: only a commands edge carries serves, chats and privateChats`);
       continue;
     }
+    if (
+      (e.userIntervalS !== undefined || e.chatIntervalS !== undefined) &&
+      input.type !== 'commands'
+    ) {
+      problems.push(`${name}: only a commands edge carries userIntervalS and chatIntervalS`);
+      continue;
+    }
     // A commands edge serves only the commands its plugin declares (D109).
     const unknown =
       input.type === 'commands' ? (e.serves ?? []).filter((c) => !input.commands.includes(c)) : [];
@@ -827,6 +856,8 @@ export function resolveGraph(
             chats: [...(e.chats ?? [])],
             privateChats: e.privateChats === true,
             ...(e.senders === undefined ? {} : { senders: [...e.senders] }),
+            ...(e.userIntervalS === undefined ? {} : { userIntervalS: e.userIntervalS }),
+            ...(e.chatIntervalS === undefined ? {} : { chatIntervalS: e.chatIntervalS }),
           }
         : undefined;
     const { dryRun: _dry, ...carried } = (written ?? {}) as Record<string, unknown>;
@@ -854,6 +885,8 @@ export function resolveGraph(
             chats: e.chats ?? [],
             ...(e.privateChats === true ? { privateChats: true } : {}),
             ...(e.senders === undefined ? {} : { senders: e.senders }),
+            ...(e.userIntervalS === undefined ? {} : { userIntervalS: e.userIntervalS }),
+            ...(e.chatIntervalS === undefined ? {} : { chatIntervalS: e.chatIntervalS }),
             ...(e.dryRun === undefined ? {} : { dryRun: e.dryRun }),
           }
         : {}),

@@ -14,8 +14,9 @@
  * which of them it answers (checkboxes, every one by default), the `chats` it answers them in (in
  * the chat picker) and every private chat (`privateChats`), who may ask (`senders`: anyone, or a
  * list with _the owner_), all within whom and where its connector works for (a `telegram-bot`'s
- * gate, bot-os.md D128, which it says), and its dry run, which logs each answer and sends none.
- * Then its removal.
+ * gate, bot-os.md D128, which it says), how often it answers a command to one person and in one
+ * group (`userIntervalS`, `chatIntervalS`, D252: empty, the default; 0, no throttle), and its dry
+ * run, which logs each answer and sends none. Then its removal.
  * The edges are the permissions (P6): a plugin reads, sends and answers only what its edge says.
  */
 import type { GraphEdge, GraphNode, PortView } from '#src/ui/api.ts';
@@ -94,6 +95,62 @@ function Serves(props: {
         edge’s <code>commands</code>, the words a plugin may send.
       </small>
     </fieldset>
+  );
+}
+
+/**
+ * A commands edge's throttles (D252): the least seconds between two answers of one command to one
+ * person, and in one group; empty, the default (D160's); 0, none.
+ */
+function Intervals(props: {
+  user: number | undefined;
+  chat: number | undefined;
+  set: (change: { userIntervalS?: number | undefined; chatIntervalS?: number | undefined }) => void;
+}) {
+  const seconds = (raw: string): number | undefined => {
+    const n = Number(raw);
+    return raw.trim() === '' || !Number.isFinite(n) || n < 0 ? undefined : n;
+  };
+  const row = (
+    key: 'userIntervalS' | 'chatIntervalS',
+    label: string,
+    value: number | undefined,
+    fallback: number
+  ) => (
+    <li>
+      <label>
+        <code>{key}</code>{' '}
+        <input
+          type="number"
+          min={0}
+          aria-label={label}
+          placeholder={String(fallback)}
+          value={value ?? ''}
+          onChange={(e) => {
+            const s = seconds(e.target.value);
+            props.set(key === 'userIntervalS' ? { userIntervalS: s } : { chatIntervalS: s });
+          }}
+        />{' '}
+        s{' '}
+        <span className="muted small">
+          {label}; empty: {fallback} s
+        </span>
+      </label>
+    </li>
+  );
+  return (
+    <div className="field spacing" role="group" aria-label="throttles">
+      <ul className="rows">
+        {row('userIntervalS', 'seconds between two answers to one person', props.user, 2)}
+        {row('chatIntervalS', 'seconds between two answers in one group', props.chat, 1)}
+      </ul>
+      <small className="muted">
+        The least seconds between two answers of each command, to one person (in a group or a
+        private chat) and in one group; a command asked sooner is dropped without a word. 0: no
+        throttle: every command answered, never sent faster than its connector’s outbox allows. The
+        owner’s chat has none. Applied with Apply.
+      </small>
+    </div>
   );
 }
 
@@ -290,6 +347,12 @@ export function EdgeDetails(props: {
             All within whom and where its connector works for (a Telegram bot's groups and people,
             in its panel); the plugin may answer fewer still: its own check applies.
           </p>
+          <h3>How often</h3>
+          <Intervals
+            user={edge.userIntervalS}
+            chat={edge.chatIntervalS}
+            set={(change) => props.change(change)}
+          />
         </section>
       ) : sends ? (
         <section>

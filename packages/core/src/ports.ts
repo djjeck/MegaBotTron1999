@@ -27,8 +27,8 @@
  *   connector that answers them in its chats (a `telegram-bot`, its chat surface). The connector's
  *   output, declared (`{ type: 'commands' }`); the plugin's input, derived from its manifest's
  *   commands, on its left. Bound, it carries which of them it serves (`serves`), the chats it answers
- *   in (`chats`, `privateChats`), who may ask (`senders`) and whether it is a dry run (`dryRun`). No
- *   edge, no chat command.
+ *   in (`chats`, `privateChats`), who may ask (`senders`), how often (`userIntervalS`,
+ *   `chatIntervalS`, D252) and whether it is a dry run (`dryRun`). No edge, no chat command.
  * - `attention` (bot-os.md D133): a simulated person's attention, from the node that holds it (its
  *   output, on its right) to each node that plays when that person sits down (its input, on its
  *   left): many players to one person, one person to a player. Bound, it carries nothing: the core

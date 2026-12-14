@@ -535,7 +535,8 @@ name fail the load. **No edge, no chat command** (bot-os.md D109): a plugin with
 serves it. `core.commands()` lists the running plugins' commands, in load order, every one of them,
 for the admin side; `core.served(node)` those the commands edges from a connector's node serve, each
 with where (`where`: the edge's `chats` and `privateChats`, `inScope`), its `allow` the edge's
-`senders` then the plugin's own, and its answers held by the edge, then the core's own. The surface
+`senders` then the plugin's own, the edge's throttles where it sets them (`userIntervalS`,
+`chatIntervalS`, bot-os.md D252), and its answers held by the edge, then the core's own. The surface
 registers each in the menus of the chats it is served in (a command with `menuIn: 'private'`, those
 of private chats alone), and answers it there alone, with the chat asked in (`Request.chat`)
 (`packages/core/src/commands.ts`). The answer is the surface's (D29), within the edge: the handler
@@ -762,11 +763,16 @@ one its plugin does not declare); `chats`, the chats it answers in, named as the
 them (`Surface.id`, picked in the chat picker), and `privateChats`, every private chat with the
 account too (an edge with neither answers nowhere: the check warns of it); `senders`, who may ask,
 by `@username` (without case) or id, `owner` for the connector's owner (none: anyone), before the
-plugin's own `allow`; and `dryRun`, which logs each answer as sent and sends nothing (a new edge
-drawn in the editor starts one, P10). A connector serves commands by declaring the output
-(`{ type: 'commands', help? }`, only a connector may) and offering a chat surface (§4.5). One edge
-per connector and plugin; a plugin served by two bots has two. These fields belong to it alone
-(`only a commands edge carries serves, chats and privateChats`), as `senders` belongs to it and to a
+plugin's own `allow`; `userIntervalS` and `chatIntervalS` (bot-os.md D252), its throttles: the least
+seconds between two answers of one command to one person (in a group or a private chat), and in one
+group, each a number of 0 or more (absent, D160's 2 and 1; 0, no throttle of that kind; the owner's
+chat has none; a command asked sooner is dropped without a word; the check refuses any other value,
+`expected a number of seconds, 0 or more`), each edge's its own commands'; and `dryRun`, which logs
+each answer as sent and sends nothing (a new edge drawn in the editor starts one, P10). A connector
+serves commands by declaring the output (`{ type: 'commands', help? }`, only a connector may) and
+offering a chat surface (§4.5). One edge per connector and plugin; a plugin served by two bots has
+two. These fields belong to it alone (`only a commands edge carries serves, chats and privateChats`,
+`only a commands edge carries userIntervalS and chatIntervalS`), as `senders` belongs to it and to a
 chat-in. Its `serves` is not a chat-out's `commands`, the first words a plugin may send.
 
 **An attention edge** (bot-os.md D133) runs from a node that holds a simulated person's attention
@@ -1120,6 +1126,8 @@ control API), and a restart applies it (P8). It is the graph of §2.1, each node
       "serves": ["map"],
       "chats": ["-1001000000001"],
       "senders": ["owner", "@alice"],
+      "userIntervalS": 0,
+      "chatIntervalS": 5,
       "dryRun": true
     }
   ]
@@ -1127,7 +1135,8 @@ control API), and a restart applies it (P8). It is the graph of §2.1, each node
 ```
 
 (The `bot` and `quest-stats` nodes, a `telegram-bot` and a plugin of a `/map` command, are left out
-of `nodes` here.)
+of `nodes` here. Its commands edge answers `/map` to one person as often as they ask, and once every
+5 s in the group, bot-os.md D252; without the two fields, D160's 2 s and 1 s.)
 
 Here `quest-player` plays in `alice`'s sittings as a dry run, logged and not sent, until the owner
 switches its edge to send for real, each command when `quest-ready`, the readiness state on the
@@ -3031,8 +3040,8 @@ public API (`packages/core/src/devkit.ts`):
   result says whether the bot answered the tap), `forward({ text, from, preview? })` forwards a
   message from a user or bot (`{ user: '@QuestBot', bot: true }`), a hidden user or a channel, or
   one of their chat as it is, and `block()`/`unblock()`. Each action moves the clock `paceMs` first
-  (2 s by default, past a command's throttle of one per person every 2 s), and resolves once the bot
-  has done with it (`settle()`: the updates fed, the calls they made, the timers due). **The
+  (2 s by default, past a command's default throttle of one per person every 2 s), and resolves once
+  the bot has done with it (`settle()`: the updates fed, the calls they made, the timers due). **The
   world:** `advance(ms)` runs the clock, each timer at its time (24-hour windows, durable timers,
   delays); `restart()` stops the core and starts a new one on the same stores (a kit on a `dataDir`,
   removed by `stop()`), at the same time: holds, the messages each node sent (D237, D239) and other
@@ -3311,8 +3320,9 @@ line (bot-os.md D61): each node a line, `<id> (<plugin>)`, then its instance whe
 of its settings, the value as compact JSON with its keys sorted; then each edge a line, with its
 type and what it carries, a chat-out edge's `dry-run` among it, so that the history's diffs show a
 state changed, and its commands' spacing (`spaced /inventory 300s`, D73), a commands edge's
-`serves`, its chats (`in …`), `in private chats` and its senders (`from …`) (D109); nodes sorted by
-id, edges by their text, so the same graph prints the same:
+`serves`, its chats (`in …`), `in private chats` and its senders (`from …`) (D109) and its throttles
+(`per person 0s`, `per group 3s`, D252); nodes sorted by id, edges by their text, so the same graph
+prints the same:
 
 ```text
 nodes:
@@ -3400,45 +3410,46 @@ carries: a chat-in edge its `reads` alone, a chat-out edge its `sends` and `comm
 command's spacing for its queued sends (`minIntervalS`, empty for the connector's default, D73); a
 commands edge (bot-os.md D109) the plugin's commands it answers as checkboxes (`serves`, every one
 while all are ticked), its `chats` in the chat picker, a box for every private chat, who may ask
-(`senders`: anyone, or a list with _the owner_) and its dry run; a plugin's panel lists, under its
-commands, which connector serves each, in which chats by name and to whom, or that no edge does, and
-its card's `commands` port says it in its title; a connector's panel, which plugins' commands it
-serves. A commands edge drawn starts a dry run in its connector's owner's chat; dragged, a
-connector's commands output binds a plugin's commands input and no other port (`bindProblem`). A
-running connector's panel lists its queue. **A node's widget** (bot-os.md D112, §2, Widgets): a node
-whose plugin declares a widget shows it as its card's readout while it runs (`readout.ts`,
-`widget-text.ts`, bot-os.md D181), from `GET /status`'s `widget`; the rest is a view's (D170, D178),
-linked from the node's panel (**Open its view**) for each view that shows it. **What the Admin page
-showed of a node is on it** (bot-os.md D111): a connector's panel says as whom it runs, and its
-connection's state and step (`GET /accounts`), and its cards its connection's state; its account is
-nothing to type, shown read-only under **Advanced** at the panel's foot without the network its
-plugin implies (bot-os.md D119), with **Use its node's id** for a node whose graph names another; a
-node's panel, what it costs (its `cost`, its share of the whole, the top three marked), and while it
-runs its status (its `status`, not offered again among the reads), its settings in force, each set
-at once (`POST /settings`), and its reads and actions, called from forms made from their input
-schemas (`GET /plugins/<id>/state/<name>?<field>=<value>`, `POST /plugins/<id>/actions/<name>`),
-each answer or refusal under it. The map's bar heads with the instance's switches: on or off
-(`POST /off`, asking first, and `POST /on`) and **Kill all** (`POST /kill`, asking first); the
-bottom bar says the instance's release, how long it has run and its memory (`GET /instance`).
-**States and dry runs** (bot-os.md D64, §2.1): a node is drawn greyed while disabled in the draft
-(its panel's **Enabled** switch), in red tones with a warning icon and its reason while stopped,
-greyed with the node it needs while inactive (from `GET /status`); a stopped node's panel says why,
-when and by what, with **Clear stop**. A node added starts disabled, wired both ways (bot-os.md
-D135, D182): each port that picks its edge (an input; a chat-out output), required or optional,
-unbound, that exactly one port of another node serves, is wired when the node added is at one end
-(its own ports, and the others' that it alone serves; with none or several, left for the owner), and
-a chat-out or a commands edge drawn, or so wired, starts a dry run: its rhombus hollow and its part
-from the rhombus to the connector greyed and dashed, its panel's **Dry-run / Send for real** switch
-setting `dryRun`. All of these are changes of the draft, listed in the review (a stop cleared as
-"Stops cleared") and made by Apply. A connector is drawn as two cards (`cards.ts`, bot-os.md D60),
-one node in the graph all the same (a service connector, with no chat, D148, as one card, as any
-other node): its **in** card (`telegram-user · in`) at the left, with its chat-in output and its
-other ports, and its **out** card (`telegram-user · out`) at the right, past what sends to it, with
-its chat-out input, where the senders' edges end. Each card is placed on its own; selecting either
-selects the node and opens its panel (the other card shows itself selected too); removing it removes
-both, after a confirmation that names them. The split lives in the editor's view alone: the graph
-file holds one node. Each edge has a rhombus at its midpoint in its port type's colour
-(`PortEdge.tsx`, React Flow's `EdgeLabelRenderer`), a button named after the edge
+(`senders`: anyone, or a list with _the owner_), how often (`userIntervalS`, `chatIntervalS`, each
+empty for its default, 2 s and 1 s, and 0 for no throttle, D252) and its dry run; a plugin's panel
+lists, under its commands, which connector serves each, in which chats by name and to whom, or that
+no edge does, and its card's `commands` port says it in its title; a connector's panel, which
+plugins' commands it serves. A commands edge drawn starts a dry run in its connector's owner's chat;
+dragged, a connector's commands output binds a plugin's commands input and no other port
+(`bindProblem`). A running connector's panel lists its queue. **A node's widget** (bot-os.md D112,
+§2, Widgets): a node whose plugin declares a widget shows it as its card's readout while it runs
+(`readout.ts`, `widget-text.ts`, bot-os.md D181), from `GET /status`'s `widget`; the rest is a
+view's (D170, D178), linked from the node's panel (**Open its view**) for each view that shows it.
+**What the Admin page showed of a node is on it** (bot-os.md D111): a connector's panel says as whom
+it runs, and its connection's state and step (`GET /accounts`), and its cards its connection's
+state; its account is nothing to type, shown read-only under **Advanced** at the panel's foot
+without the network its plugin implies (bot-os.md D119), with **Use its node's id** for a node whose
+graph names another; a node's panel, what it costs (its `cost`, its share of the whole, the top
+three marked), and while it runs its status (its `status`, not offered again among the reads), its
+settings in force, each set at once (`POST /settings`), and its reads and actions, called from forms
+made from their input schemas (`GET /plugins/<id>/state/<name>?<field>=<value>`,
+`POST /plugins/<id>/actions/<name>`), each answer or refusal under it. The map's bar heads with the
+instance's switches: on or off (`POST /off`, asking first, and `POST /on`) and **Kill all**
+(`POST /kill`, asking first); the bottom bar says the instance's release, how long it has run and
+its memory (`GET /instance`). **States and dry runs** (bot-os.md D64, §2.1): a node is drawn greyed
+while disabled in the draft (its panel's **Enabled** switch), in red tones with a warning icon and
+its reason while stopped, greyed with the node it needs while inactive (from `GET /status`); a
+stopped node's panel says why, when and by what, with **Clear stop**. A node added starts disabled,
+wired both ways (bot-os.md D135, D182): each port that picks its edge (an input; a chat-out output),
+required or optional, unbound, that exactly one port of another node serves, is wired when the node
+added is at one end (its own ports, and the others' that it alone serves; with none or several, left
+for the owner), and a chat-out or a commands edge drawn, or so wired, starts a dry run: its rhombus
+hollow and its part from the rhombus to the connector greyed and dashed, its panel's **Dry-run /
+Send for real** switch setting `dryRun`. All of these are changes of the draft, listed in the review
+(a stop cleared as "Stops cleared") and made by Apply. A connector is drawn as two cards
+(`cards.ts`, bot-os.md D60), one node in the graph all the same (a service connector, with no chat,
+D148, as one card, as any other node): its **in** card (`telegram-user · in`) at the left, with its
+chat-in output and its other ports, and its **out** card (`telegram-user · out`) at the right, past
+what sends to it, with its chat-out input, where the senders' edges end. Each card is placed on its
+own; selecting either selects the node and opens its panel (the other card shows itself selected
+too); removing it removes both, after a confirmation that names them. The split lives in the
+editor's view alone: the graph file holds one node. Each edge has a rhombus at its midpoint in its
+port type's colour (`PortEdge.tsx`, React Flow's `EdgeLabelRenderer`), a button named after the edge
 (`edge irc.chat → dice.channel`) that selects it and opens its panel, by a click or the keyboard.
 Its review shows the diff and two actions: Apply, `PUT /graph/file`, then
 `POST /plugins/<id>/clear-stop` for each stop cleared, then `POST /restart` (none if the core
@@ -4127,7 +4138,9 @@ its bytes is for later.
   cost Telegram's refusal of a whole menu (over a menu entry's limits, or past its 100th command,
   `MENU_MAX`) left out of that menu and logged with its node and why, the rest set (D244), the menus
   kept registered, a refused one retried and one set again when the bot joins its chat; in any
-  group, one answer per user every 2 s and one a second (D160), each group its own throttles, and an
+  group, one answer of a command per user every 2 s and one a second (D160), and in another person's
+  private chat one per user every 2 s, or as often as its commands edge says (`userIntervalS`,
+  `chatIntervalS`, 0 for none, D252), each group its own throttles, the owner's chat none, and an
   answer deleted when its handler asks (`deleteInGroupAfterMs`). It answers later too (D208,
   `ChatSurface.answer`): a command by the reply address a plugin kept, where it would answer that
   command now (a chat private by its positive id, a group by its id or the `@username` it has seen

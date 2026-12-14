@@ -238,10 +238,12 @@ export const greeter = definePlugin({
   owner's control API are all made from these declarations. A chat answers a plugin's command only
   where a **commands edge** from a connector serves it (D109): drawn from the `telegram-bot`'s
   `commands` output to the plugin's `commands` input, it says which commands, in which chats (the
-  group, the owner's chat, every private chat) and to whom, and starts a dry run that logs each
-  answer; no edge, no chat command. An instance saved before got these edges at its first start, so
-  each command is answered where it was. A command's handler is told what was asked, in which chat
-  and by whom (`Request.asker`, D234), typed or tapped, live or in a dry run.
+  group, the owner's chat, every private chat), to whom and how often (`userIntervalS`,
+  `chatIntervalS`: by default once every 2 s to one person and once a second in one group, 0 for no
+  throttle, D252), and starts a dry run that logs each answer; no edge, no chat command. An instance
+  saved before got these edges at its first start, so each command is answered where it was. A
+  command's handler is told what was asked, in which chat and by whom (`Request.asker`, D234), typed
+  or tapped, live or in a dry run.
 - **The context** gives it a clock, its own store, durable timers, the bus, the event log read back
   (its own namespaces and those it consumes), handles on the connectors its edges bind, an outbox,
   drift reporting, its settings, a way to raise a notice for the owner (`ctx.notice`), and its own

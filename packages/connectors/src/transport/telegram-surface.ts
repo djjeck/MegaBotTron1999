@@ -127,6 +127,7 @@ export class TelegramSurface implements ChatSurface {
       handlers: surface.handlers,
       served: surface.served,
       allow: surface.allow,
+      intervals: surface.intervals,
       aliases: surface.aliases,
       owner: surface.owner,
       authorId: owner,

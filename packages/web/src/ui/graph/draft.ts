@@ -352,6 +352,8 @@ export type EdgeChange = {
       | 'serves'
       | 'chats'
       | 'privateChats'
+      | 'userIntervalS'
+      | 'chatIntervalS'
   ]?: GraphEdge[K] | undefined;
 };
 

@@ -42,8 +42,13 @@ const AUTHOR_MENU = [
  * stub bot: `/map` answers with a photo, a Markdown caption under it, and reports its file id, `/ping` with a line, `/bold` with a
  * line in Markdown, `/brief` with a line to delete from the group in a minute; `/pong` is an alias of `/ping`,
  * and so is `/pongə`, which Telegram does not mark as a command (D162); `/nothing` is of no command. `run()` runs what was scheduled.
+ * `intervals`, the throttles each edge sets (D252); none, D160's.
  */
-function chats(handlers?: Handlers, allow?: PublicCommandsOptions['allow']) {
+function chats(
+  handlers?: Handlers,
+  allow?: PublicCommandsOptions['allow'],
+  intervals?: PublicCommandsOptions['intervals']
+) {
   const stub = stubBot();
   const switchboard = new Switchboard({
     api: stub.bot.api,
@@ -84,6 +89,7 @@ function chats(handlers?: Handlers, allow?: PublicCommandsOptions['allow']) {
     served,
     aliases: { pong: 'ping', pongə: 'ping', nothing: 'none', nothingə: 'none' },
     ...(allow && { allow }),
+    ...(intervals && { intervals }),
     authorId: AUTHOR,
     now: () => now,
     schedule: (ms, fn) => void scheduled.push({ ms, fn }),
@@ -335,6 +341,53 @@ describe('installPublicCommands', () => {
       [8, 'pong'],
     ]);
     expect(JSON.stringify(c.sent()[0]?.payload['reply_parameters'])).toMatch(/"message_id":\d+/u);
+  });
+
+  it('throttles nothing of a command whose edge sets its intervals to 0 (D252)', async () => {
+    const c = chats(undefined, undefined, { map: { perUserMs: 0, perChatMs: 0 } });
+    await c.feed(GROUP, 1, '/map');
+    await c.feed(GROUP, 1, '/map');
+    await c.feed(GROUP, 2, '/map');
+    await c.feed(PLAYER, PLAYER, '/map');
+    await c.feed(PLAYER, PLAYER, '/map');
+    // Another command keeps D160's.
+    await c.feed(GROUP, 1, '/ping');
+    await c.feed(GROUP, 2, '/ping');
+    await c.feed(PLAYER, PLAYER, '/ping');
+    await c.feed(PLAYER, PLAYER, '/ping');
+    expect(c.sent().map((s) => [s.method, s.payload['chat_id']])).toEqual([
+      ['sendPhoto', GROUP],
+      ['sendPhoto', GROUP],
+      ['sendPhoto', GROUP],
+      ['sendPhoto', PLAYER],
+      ['sendPhoto', PLAYER],
+      ['sendMessage', GROUP],
+      ['sendMessage', PLAYER],
+    ]);
+  });
+
+  it('throttles a command at its edge’s intervals, per person and per group (D252)', async () => {
+    const c = chats(undefined, undefined, { ping: { perUserMs: 5_000, perChatMs: 3_000 } });
+    await c.feed(GROUP, 1, '/ping');
+    await c.feed(GROUP, 2, '/ping');
+    await c.feed(PLAYER, PLAYER, '/ping');
+    await c.feed(PLAYER, PLAYER, '/ping');
+    // Another group, its own.
+    await c.feed(OTHER, 1, '/ping');
+    c.later(3_000);
+    await c.feed(GROUP, 1, '/ping');
+    await c.feed(GROUP, 2, '/ping');
+    await c.feed(PLAYER, PLAYER, '/ping');
+    c.later(2_000);
+    await c.feed(PLAYER, PLAYER, '/ping');
+    await c.feed(GROUP, 1, '/ping');
+    c.later(1_000);
+    await c.feed(GROUP, 1, '/ping');
+    expect(c.to()).toEqual([GROUP, PLAYER, OTHER, GROUP, PLAYER, GROUP]);
+    // The author's chat, none.
+    await c.feed(AUTHOR, AUTHOR, '/ping');
+    await c.feed(AUTHOR, AUTHOR, '/ping');
+    expect(c.to().slice(6)).toEqual([AUTHOR, AUTHOR]);
   });
 
   it('answers an alias Telegram does not mark as a command, typed as one (D162)', async () => {
@@ -1293,6 +1346,21 @@ describe('the commands served by edges (D109)', () => {
     expect(at('plugins', { id: AUTHOR, type: 'private' })).toBe(true);
     expect(at('plugins', { id: PLAYER, type: 'private' })).toBe(false);
     expect(surfaceOf([command('plugins')]).authorMenu).toEqual([]);
+  });
+
+  it('throttles each at the intervals its edge sets, in ms, D160’s for one it leaves out (D252)', () => {
+    const where = { chats: [String(GROUP)], privateChats: true };
+    const s = surfaceOf([
+      { ...command('map', where), userIntervalS: 0, chatIntervalS: 0 },
+      { ...command('ping', where), userIntervalS: 0.5 },
+      { ...command('pong', where), chatIntervalS: 4 },
+      command('dm', where),
+    ]);
+    expect(s.intervals).toEqual({
+      map: { perUserMs: 0, perChatMs: 0 },
+      ping: { perUserMs: 500, perChatMs: PER_CHAT_MS },
+      pong: { perUserMs: PER_USER_MS, perChatMs: 4_000 },
+    });
   });
 
   it('lists one with menuIn private in private chats’ menus alone, answered everywhere (D242)', () => {

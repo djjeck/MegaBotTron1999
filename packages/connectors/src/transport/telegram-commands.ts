@@ -38,10 +38,12 @@
  * Telegram id or username, in every chat; anyone else is ignored without a word, and not counted by
  * the throttles. The author is the instance's owner (`Asker.owner`).
  *
- * Throttles keep a chat from filling with answers, each command its own: in a group, one answer
- * per user every 2 s and one a second, each group its own (D160); in another user's private chat,
- * one per user every 2 s; the author's chat has none. The rest are ignored without a word. The throttles keep the senders' ids
- * in memory only, never on disk or in a log line.
+ * Throttles keep a chat from filling with answers, each command its own, at the intervals its
+ * commands edge sets (`userIntervalS`, `chatIntervalS`, D252), by default D160's: in a group, one
+ * answer per user every 2 s and one a second, each group its own; in another user's private chat,
+ * one per user every 2 s; an interval of 0, no such throttle; the author's chat has none. The rest
+ * are ignored without a word. The throttles keep the senders' ids in memory only, never on disk or
+ * in a log line.
  *
  * A handler may ask for its answer to be deleted from a group after a while
  * (`deleteInGroupAfterMs`); a private chat, the author's included, keeps it. The timer is in memory
@@ -93,8 +95,15 @@ import {
 } from 'grammy-switchboard';
 import { AUTHOR_TOPIC, type ChatMenu } from './telegram-switchboard.ts';
 
+/** The throttles' defaults (D160), for a command whose edge sets no interval (D252). */
 export const PER_USER_MS = 2_000;
 export const PER_CHAT_MS = 1_000;
+
+/** A command's throttles (D252): the least ms between two answers to one person, in one group. */
+export interface Intervals {
+  perUserMs: number;
+  perChatMs: number;
+}
 
 /**
  * Schedules `remove` of the answer `key` (its chat and message) as `options` ask, in place of any
@@ -127,6 +136,8 @@ export interface Surface {
   /** Where each is answered: the chats its edge names; the core's, the author's chat alone. */
   served: Served;
   allow: Readonly<Record<string, (asker: Asker) => boolean>>;
+  /** Each command's throttles, as its edge sets them (D252); one it leaves out, the defaults. */
+  intervals: Readonly<Record<string, Intervals>>;
   /** Each alias, with the command it stands for. */
   aliases: Readonly<Record<string, string>>;
   /** The aliases Telegram does not mark as commands, in lower case (D162). */
@@ -198,9 +209,15 @@ export function surfaceOf(
   const allow: Record<string, (asker: Asker) => boolean> = {};
   const aliases: Record<string, string> = {};
   const served: Record<string, (chat: ChatRef) => boolean> = {};
+  const intervals: Record<string, Intervals> = {};
   for (const c of commands) {
     handlers[c.name] = (answer, request) => c.run(answer, request);
     if (c.allow !== undefined) allow[c.name] = c.allow;
+    if (c.userIntervalS !== undefined || c.chatIntervalS !== undefined)
+      intervals[c.name] = {
+        perUserMs: c.userIntervalS === undefined ? PER_USER_MS : c.userIntervalS * 1000,
+        perChatMs: c.chatIntervalS === undefined ? PER_CHAT_MS : c.chatIntervalS * 1000,
+      };
     for (const alias of c.aliases) aliases[alias] = c.name;
     const where = c.where;
     served[c.name] =
@@ -254,6 +271,7 @@ export function surfaceOf(
     handlers,
     served,
     allow,
+    intervals,
     aliases,
     unmarked: new Set(
       Object.keys(aliases)
@@ -322,6 +340,11 @@ export interface PublicCommandsOptions {
    * the author's chat and every private chat, as before the edges.
    */
   served?: Served;
+  /**
+   * Each command's throttles, as its edge sets them (D252); a command it does not name, D160's
+   * (`PER_USER_MS`, `PER_CHAT_MS`).
+   */
+  intervals?: Readonly<Record<string, Intervals>>;
   /** The author's private chat: no throttle there. */
   authorId: number;
   now: () => number;
@@ -436,17 +459,21 @@ export function installPublicCommands(
       ...(message === undefined ? {} : { message: String(message) }),
     }).catch((err: unknown) => warn(`${command}: answer failed: ${String(err)}`));
   };
+  // Each command's intervals, its edge's (D252) or D160's.
+  const intervalsOf = (command: string): Intervals =>
+    o.intervals?.[command] ?? { perUserMs: PER_USER_MS, perChatMs: PER_CHAT_MS };
   // Each group's throttles its own, by group and command, made as they are first needed.
   const inGroups = new Map<string, Throttle>();
   const inGroup = (chat: number, command: string): Throttle => {
     const key = `${chat} ${command}`;
-    const t = inGroups.get(key) ?? new Throttle();
+    const { perUserMs, perChatMs } = intervalsOf(command);
+    const t = inGroups.get(key) ?? new Throttle(perUserMs, perChatMs);
     inGroups.set(key, t);
     return t;
   };
   const inPrivate = new Map<string, Throttle>();
   for (const command of Object.keys(o.handlers))
-    inPrivate.set(command, new Throttle(PER_USER_MS, 0));
+    inPrivate.set(command, new Throttle(intervalsOf(command).perUserMs, 0));
   // Every name of every command: its own, and its aliases.
   const names: Record<string, string> = {};
   for (const command of Object.keys(o.handlers)) names[command] = command;

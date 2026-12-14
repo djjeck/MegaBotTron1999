@@ -312,6 +312,13 @@ export interface ChatCommand extends CommandHandler {
    * own, the owner's controls, answered in the owner's chat alone.
    */
   where?: CommandScope;
+  /**
+   * The least seconds between two answers of it to one person, in a group or a private chat, as
+   * its edge says (D252); none: the surface's default (D160); 0, no such throttle.
+   */
+  userIntervalS?: number;
+  /** The least seconds between two answers of it in one group (D252), as above. */
+  chatIntervalS?: number;
 }
 
 /** Whether `chat`, by its names (an id, a `@username`) and kind, is in `scope` (D109). */

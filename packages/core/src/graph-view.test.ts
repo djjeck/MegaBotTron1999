@@ -90,12 +90,14 @@ describe('the graph printed', () => {
             chats: ['#a'],
             privateChats: true,
             senders: ['owner'],
+            userIntervalS: 0,
+            chatIntervalS: 3,
             dryRun: true,
           },
         ],
       }).split('\n')[2]
     ).toBe(
-      '  irc.commands → game.commands (commands): from owner; serves map; in #a; in private chats; dry-run'
+      '  irc.commands → game.commands (commands): from owner; serves map; in #a; in private chats; per person 0s; per group 3s; dry-run'
     );
     expect(
       graphText({ version: 2, nodes: [{ id: 'a', plugin: 'a', instance: 'a' }], edges: [] })

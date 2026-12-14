@@ -1133,7 +1133,8 @@ export class Core {
   /**
    * The chat commands the chat surface of connector `node` answers (bot-os.md D109): each command
    * of a plugin up that a commands edge from `node` serves, with where it is answered (`where`, the
-   * edge's chats), who may ask (the edge's `senders`, before the plugin's own `allow`) and its
+   * edge's chats), who may ask (the edge's `senders`, before the plugin's own `allow`), how often
+   * (the edge's `userIntervalS` and `chatIntervalS`, where it sets them, D252) and its
    * answers held as a send is (each recorded, `core.send` with the origin `command /<name>`, and on
    * a dry-run edge logged and never sent); then the core's own, the owner's controls, answered in
    * the owner's chat alone, as before (D56: that chat is in the graph, the connector's `owner`).
@@ -1177,6 +1178,8 @@ export class Core {
     return {
       ...c,
       where: { chats: [...edge.chats], privateChats: edge.privateChats },
+      ...(edge.userIntervalS === undefined ? {} : { userIntervalS: edge.userIntervalS }),
+      ...(edge.chatIntervalS === undefined ? {} : { chatIntervalS: edge.chatIntervalS }),
       ...(senders === undefined && allow === undefined
         ? {}
         : { allow: (a: Asker) => may(a) && (allow === undefined || allow(a)) }),

@@ -72,6 +72,8 @@ const carried = (e: GraphEdge): string =>
     e.serves === undefined ? '' : `serves ${e.serves.join(' ')}`,
     e.chats !== undefined && e.chats.length > 0 ? `in ${e.chats.join(' ')}` : '',
     e.privateChats === true ? 'in private chats' : '',
+    e.userIntervalS === undefined ? '' : `per person ${e.userIntervalS}s`,
+    e.chatIntervalS === undefined ? '' : `per group ${e.chatIntervalS}s`,
     e.dryRun === true ? 'dry-run' : '',
   ]
     .filter((x) => x !== '')

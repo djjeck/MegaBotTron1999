@@ -10,7 +10,9 @@ other plugins a handle:
   (one with `menuIn: 'private'` in private chats' menus alone, never a group's, though answered
   there: docs/bot-os.md D242; an entry that would cost Telegram's refusal of the whole menu, over a
   menu entry's limits or past its 100th command, left out of it and logged with its node and why,
-  the rest set: docs/bot-os.md D244), and an alias Telegram does not mark as a command
+  the rest set: docs/bot-os.md D244), each throttled as its edge says (`userIntervalS`,
+  `chatIntervalS`, docs/bot-os.md D252: by default once every 2 s to one person and once a second in
+  one group, 0 for none; the owner's chat never), and an alias Telegram does not mark as a command
   (`/benvenutə`, any letter but Latin ones) read from the plain text all the same (docs/bot-os.md
   D162; in a group, only with its privacy mode off or as an admin); an answer, a text or a photo,
   may carry buttons, and a tap on one redraws the message tapped by what it is (docs/bot-os.md

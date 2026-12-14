@@ -447,6 +447,69 @@ describe('the telegram-bot plugin', () => {
     ]);
   });
 
+  it('throttles each plugin’s commands at its own edge’s intervals (D252)', async () => {
+    const stub = stubBot();
+    stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);
+    stub.bot.start = () => new Promise<void>(() => {});
+    stub.bot.stop = () => Promise.resolve();
+    const ponger = definePlugin({
+      manifest: {
+        id: 'ponger',
+        kinds: ['stats'],
+        description: 'answers too',
+        interface: { commands: { pong: { help: 'pong' } } },
+      },
+      create: () => ({ commands: { pong: { run: (a) => a.text('ping') } } }),
+    });
+    const core = new Core({
+      clock: new VirtualClock(),
+      documents: { 'telegram-bot': { login: { token: '1:abcdef' } } },
+      config: { 'telegram-bot': { owner: AUTHOR } },
+      // `/ping` unthrottled; `/pong`, on an edge that sets nothing, D160's.
+      graph: (d) => {
+        const g = served({ userIntervalS: 0, chatIntervalS: 0 })(d);
+        return {
+          ...g,
+          edges: [
+            ...g.edges,
+            {
+              from: 'telegram-bot.commands',
+              to: 'ponger.commands',
+              type: 'commands',
+              chats: [String(GROUP)],
+              privateChats: true,
+            },
+          ],
+        };
+      },
+    });
+    core.register(telegramBotPlugin({ bot: () => stub.bot }), pinger(), ponger);
+    await core.start();
+    await new Promise((r) => setTimeout(r, 20));
+    for (const [chat, from, name] of [
+      [GROUP, 7, 'bob'],
+      [GROUP, 8, 'alice'],
+      [55, 55, 'carol'],
+    ] as const)
+      for (const text of ['/ping', '/ping', '/pong', '/pong'])
+        await stub.bot.handleUpdate(stub.command(chat, from, text, name));
+    await new Promise((r) => setTimeout(r, 20));
+    await core.stop();
+    const sent = stub.calls
+      .filter((c) => c.method === 'sendMessage')
+      .map((c) => `${String(c.payload['chat_id'])} ${String(c.payload['text'])}`);
+    expect(sent).toEqual([
+      `${GROUP} pong`,
+      `${GROUP} pong`,
+      `${GROUP} ping`,
+      `${GROUP} pong`,
+      `${GROUP} pong`,
+      '55 pong',
+      '55 pong',
+      '55 ping',
+    ]);
+  });
+
   it('tells a plugin’s handler who asked, typed or tapped, live or in a dry run (D234)', async () => {
     const run = async (edge: Partial<GraphEdge>) => {
       const asked: [string, string, unknown][] = [];

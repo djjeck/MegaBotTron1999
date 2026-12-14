@@ -196,6 +196,50 @@ describe('the commands ports (D109)', () => {
         manifests(bot(), mapper, chat)
       )
     ).toThrow('only a commands edge carries serves, chats and privateChats');
+    for (const field of ['userIntervalS', 'chatIntervalS'])
+      expect(() =>
+        resolveGraph(
+          {
+            version: 2,
+            nodes: [...nodes, { id: 'reader', plugin: 'reader' }],
+            edges: [{ from: 'bot.chat', to: 'reader.chat', reads: '*', [field]: 0 }],
+          },
+          manifests(bot(), mapper, chat)
+        )
+      ).toThrow(
+        'edge bot.chat → reader.chat: only a commands edge carries userIntervalS and chatIntervalS'
+      );
+  });
+
+  it('keeps its intervals, seconds of 0 or more, and refuses any other (D252)', () => {
+    const check = (more: Record<string, unknown>): unknown => {
+      try {
+        return resolveGraph(
+          {
+            version: 2,
+            nodes,
+            edges: [{ from: 'bot.commands', to: 'mapper.commands', chats: [GROUP], ...more }],
+          } as GraphInput,
+          manifests(bot(), mapper)
+        ).graph.edges;
+      } catch (e) {
+        return (e as { problems: string[] }).problems;
+      }
+    };
+    expect(check({ userIntervalS: 0, chatIntervalS: 2.5 })).toEqual([
+      {
+        from: 'bot.commands',
+        to: 'mapper.commands',
+        type: 'commands',
+        chats: [GROUP],
+        userIntervalS: 0,
+        chatIntervalS: 2.5,
+      },
+    ]);
+    expect(check({ userIntervalS: -1, chatIntervalS: '1' })).toEqual([
+      'graph: edges.0.userIntervalS: expected a number of seconds, 0 or more',
+      'graph: edges.0.chatIntervalS: expected a number of seconds, 0 or more',
+    ]);
   });
 });
 
@@ -271,11 +315,34 @@ describe('what the core serves a chat surface (D109)', () => {
         .filter((r) => r.type === 'core.send')
         .map((r) => `${String(r['origin'])} ${String(r['chat'])} ${String(r['outcome'])}`)
     ).toEqual([`command /map ${GROUP} sent`, `command /map ${GROUP} sent`]);
+    // An edge that sets no interval sets none: the surface's default (D252).
+    expect(map).not.toHaveProperty('userIntervalS');
+    expect(map).not.toHaveProperty('chatIntervalS');
     // A photo logged by its name and its caption's length, never its bytes (D150).
     expect(records.filter((r) => r.type === 'core.send').at(-1)).toMatchObject({
       text: '[photo image/png, 16 bytes]',
       caption: 9,
     });
+    await core.stop();
+  });
+
+  it('serves each command with the intervals its edge sets (D252)', async () => {
+    const { served, core } = await start([
+      {
+        from: 'bot.commands',
+        to: 'mapper.commands',
+        serves: ['map'],
+        chats: [GROUP],
+        userIntervalS: 0,
+        chatIntervalS: 3,
+      },
+    ]);
+    expect(served.find((c) => c.name === 'map')).toMatchObject({
+      userIntervalS: 0,
+      chatIntervalS: 3,
+    });
+    // The core's own, the owner's controls, none.
+    expect(served.filter((c) => c.plugin === 'core' && 'userIntervalS' in c)).toEqual([]);
     await core.stop();
   });
 
