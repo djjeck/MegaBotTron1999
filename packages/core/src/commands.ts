@@ -5,7 +5,10 @@
  * graph serves from its connector (bot-os.md D109: no edge, no chat command): the core gives it
  * them (`core.served(node)`), each with where it is answered (`where`, the edge's chats) and the
  * edge's senders and dry run held by the core, and the surface registers each in the menus of the
- * chats it is served in and answers it there, in reply to whoever asked.
+ * chats it is served in and answers it there, in reply to whoever asked. A name, a command's or an
+ * alias, is one command on a surface, not in the instance (bot-os.md D253): two plugins may declare
+ * `/start`, and the graph's check refuses one connector serving both, so a surface keys what it is
+ * served by name alone.
  *
  * The answer goes to the asker in the chat asked (D29), within the edge: the core records each
  * (`core.send`, its origin `command /name`) and, on a dry-run edge, logs it and sends nothing.
@@ -250,7 +253,10 @@ export interface Request {
 export interface ReplyAddress {
   /** The connector's node whose commands edge served it. */
   connector: string;
-  /** The command, by its name (never an alias it was typed as). */
+  /**
+   * The command, by its name (never an alias it was typed as): one on its connector's surface
+   * (D253), whichever plugin of the instance declares another of that name.
+   */
   command: string;
   /** The chat it was asked in, as its connector names it. */
   chat: string;

@@ -447,6 +447,97 @@ describe('the telegram-bot plugin', () => {
     ]);
   });
 
+  it('answers on each bot its own plugin’s command of a shared name, menus included (D253)', async () => {
+    const stubs = { '1:abcdef': stubBot(), '2:ghijkl': stubBot() };
+    for (const stub of Object.values(stubs)) {
+      stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);
+      stub.bot.start = () => new Promise<void>(() => {});
+      stub.bot.stop = () => Promise.resolve();
+    }
+    /** A game whose commands, each with its aliases, answer their game's name and their own. */
+    const game = (id: string, commands: Record<string, string[]>) =>
+      definePlugin({
+        manifest: {
+          id,
+          kinds: ['stats'],
+          description: id,
+          interface: {
+            commands: Object.fromEntries(
+              Object.entries(commands).map(([name, aliases]) => [
+                name,
+                { help: `${id} ${name}`, menu: `${id} ${name}`, aliases },
+              ])
+            ),
+          },
+        },
+        create: () => ({
+          commands: Object.fromEntries(
+            Object.keys(commands).map((name) => [name, { run: (a) => a.text(`${id} ${name}`) }])
+          ),
+        }),
+      });
+    const edge = (from: string, to: string): GraphEdge => ({
+      from: `${from}.commands`,
+      to: `${to}.commands`,
+      type: 'commands',
+      chats: [String(GROUP)],
+      privateChats: true,
+      // Unthrottled: `/go` is `/start`, which a throttle would drop.
+      userIntervalS: 0,
+      chatIntervalS: 0,
+    });
+    const core = new Core({
+      clock: new VirtualClock(),
+      documents: {
+        'telegram-bot': { login: { token: '1:abcdef' } },
+        'quest-bot': { login: { token: '2:ghijkl' } },
+      },
+      config: { 'telegram-bot': { owner: AUTHOR } },
+      graph: (d) => ({
+        ...d,
+        nodes: [...d.nodes, { id: 'quest-bot', plugin: 'telegram-bot', config: { owner: AUTHOR } }],
+        edges: [...d.edges, edge('telegram-bot', 'lobby'), edge('quest-bot', 'quest')],
+      }),
+    });
+    core.register(
+      telegramBotPlugin({ bot: (token) => stubs[token as keyof typeof stubs].bot }),
+      game('lobby', { start: ['go'] }),
+      game('quest', { start: ['go'], stats: [] })
+    );
+    await core.start();
+    await new Promise((r) => setTimeout(r, 20));
+    for (const stub of Object.values(stubs))
+      for (const text of ['/start', '/go']) {
+        await stub.bot.handleUpdate(stub.command(GROUP, 7, text, 'bob'));
+      }
+    await new Promise((r) => setTimeout(r, 20));
+    await core.stop();
+    const [lobbyBot, questBot] = Object.values(stubs);
+    const sent = (stub: typeof lobbyBot) =>
+      stub?.calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.payload['text']));
+    const menus = (stub: typeof lobbyBot) =>
+      stub?.calls
+        .filter((c) => c.method === 'setMyCommands')
+        .map(
+          (c) =>
+            `${JSON.stringify(c.payload['scope'])} ${(c.payload['commands'] as { command: string; description: string }[]).map((x) => `${x.command}=${x.description}`).join(',')}`
+        );
+    expect(sent(lobbyBot)).toEqual(['lobby start', 'lobby start']);
+    expect(sent(questBot)).toEqual(['quest start', 'quest start']);
+    expect(menus(lobbyBot)).toEqual(
+      expect.arrayContaining([
+        `{"type":"chat","chat_id":${GROUP}} start=lobby start`,
+        '{"type":"all_private_chats"} start=lobby start',
+      ])
+    );
+    expect(menus(questBot)).toEqual(
+      expect.arrayContaining([
+        `{"type":"chat","chat_id":${GROUP}} start=quest start,stats=quest stats`,
+        '{"type":"all_private_chats"} start=quest start,stats=quest stats',
+      ])
+    );
+  });
+
   it('throttles each plugin’s commands at its own edge’s intervals (D252)', async () => {
     const stub = stubBot();
     stub.bot.api.getMe = () => Promise.resolve(BOT_INFO);

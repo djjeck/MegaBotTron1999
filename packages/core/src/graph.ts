@@ -946,6 +946,7 @@ export function resolveGraph(
       );
     }
   for (const n of nodes.values()) problems.push(...oneChatProblems(n));
+  problems.push(...servedTwiceProblems(edges, nodes));
   problems.push(...viewProblems(parsed.data.nodes, nodes));
   warnings.push(...kindWarnings(nodes, edges));
   if (problems.length > 0) throw new GraphError(problems, warnings);
@@ -1080,6 +1081,38 @@ function offers(node: ResolvedNode, member: string): boolean {
 
 /** A view node's path (D170): its own, else its id. */
 export const viewPath = (n: { id: string; path?: string | undefined }): string => n.path ?? n.id;
+
+/**
+ * Two commands edges from one connector that would serve one name (bot-os.md D253): a command, or
+ * an alias, of each edge's plugin that it serves (its `serves`, or every command when it names
+ * none). A surface could not tell them apart; two connectors serving one name each are fine.
+ */
+function servedTwiceProblems(
+  edges: readonly GraphEdge[],
+  nodes: ReadonlyMap<string, ResolvedNode>
+): string[] {
+  const out: string[] = [];
+  /** By connector, then by name: the node whose command or alias it is. */
+  const taken = new Map<string, Map<string, string>>();
+  for (const e of edges) {
+    if (e.type !== 'commands') continue;
+    const connector = e.from.split('.')[0] ?? '';
+    const plugin = e.to.split('.')[0] ?? '';
+    const declared = nodes.get(plugin)?.manifest.interface.commands ?? {};
+    const names = taken.get(connector) ?? new Map<string, string>();
+    taken.set(connector, names);
+    for (const [name, c] of Object.entries(declared)) {
+      if (e.serves !== undefined && !e.serves.includes(name)) continue;
+      for (const n of [name, ...c.aliases]) {
+        const other = names.get(n);
+        if (other === undefined) names.set(n, plugin);
+        else if (other !== plugin)
+          out.push(`node ${connector}: serves /${n} for ${other} and for ${plugin}`);
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * What a node's ports of one chat refuse (bot-os.md D97): the edge of a chat-out output declared

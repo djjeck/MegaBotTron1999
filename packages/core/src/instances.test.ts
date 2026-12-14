@@ -178,7 +178,7 @@ describe('plugin instances', () => {
     expect(bound.contexts[0]?.useOptional('helper')).toBeUndefined();
   });
 
-  it('refuse two instances whose commands share a name, naming them', async () => {
+  it('load two instances whose commands share a name: no surface serves both (D253)', async () => {
     const asker = definePlugin({
       manifest: {
         id: 'asker',
@@ -199,9 +199,14 @@ describe('plugin instances', () => {
       },
     });
     core.register(asker);
-    await expect(core.start()).rejects.toThrow(
-      "plugin two: the command ask of its ask is one's ask already"
-    );
+    await core.start();
+    expect(
+      core
+        .commands()
+        .filter((c) => c.name === 'ask')
+        .map((c) => c.plugin)
+    ).toEqual(['one', 'two']);
+    await core.stop();
   });
 
   it('bind an interface by contract: each instance to its own plugin that declares the members', async () => {

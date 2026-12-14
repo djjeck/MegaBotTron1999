@@ -103,6 +103,47 @@ const nodes = [
   { id: 'mapper', plugin: 'mapper' },
 ];
 
+/**
+ * A plugin whose commands, and aliases, are named as `commands` says, each answering its name and
+ * the connector of its reply address (D208).
+ */
+const commander = (id: string, commands: Record<string, string[]>) =>
+  definePlugin({
+    manifest: {
+      id,
+      kinds: ['stats'],
+      description: id,
+      interface: {
+        commands: Object.fromEntries(
+          Object.entries(commands).map(([name, aliases]) => [
+            name,
+            { help: `${id}'s ${name}`, menu: `${id} ${name}`, aliases },
+          ])
+        ),
+      },
+    },
+    create: () => ({
+      commands: Object.fromEntries(
+        Object.keys(commands).map((name) => [
+          name,
+          {
+            run: (a: Answer, r: Request) =>
+              a.text(`${id} ${name} ${r.reply?.connector ?? 'nowhere'}`),
+          },
+        ])
+      ),
+    }),
+  });
+
+/** Two games of one verb (D253): each a `/start`, its alias `/go`; the quest's `/help` an alias. */
+const lobby = commander('lobby', { start: ['go'], help: [] });
+const quest = commander('quest', { start: ['go'], stats: ['help'] });
+const games = [
+  { id: 'other', plugin: 'other' },
+  { id: 'lobby', plugin: 'lobby' },
+  { id: 'quest', plugin: 'quest' },
+];
+
 describe('the commands ports (D109)', () => {
   it('derives a plugin’s commands input, and a connector’s output of its network', () => {
     const m = parseManifest(mapper.manifest);
@@ -240,6 +281,39 @@ describe('the commands ports (D109)', () => {
       'graph: edges.0.userIntervalS: expected a number of seconds, 0 or more',
       'graph: edges.0.chatIntervalS: expected a number of seconds, 0 or more',
     ]);
+  });
+
+  it('refuses one connector serving one name for two plugins; two connectors may (D253)', () => {
+    const check = (edges: GraphInput['edges']): unknown => {
+      try {
+        return resolveGraph(
+          { version: 2, nodes: [...nodes, ...games], edges },
+          manifests(bot(), mapper, bot('other'), lobby, quest)
+        ).graph.edges.length;
+      } catch (e) {
+        return (e as { problems: string[] }).problems;
+      }
+    };
+    const edge = (from: string, to: string, serves?: string[]) => ({
+      from: `${from}.commands`,
+      to: `${to}.commands`,
+      chats: [GROUP],
+      ...(serves === undefined ? {} : { serves }),
+    });
+    // Every command of both: their /start, their alias /go, and the lobby's /help that is an alias
+    // of the quest's /stats.
+    expect(check([edge('bot', 'lobby'), edge('bot', 'quest')])).toEqual([
+      'node bot: serves /start for lobby and for quest',
+      'node bot: serves /go for lobby and for quest',
+      'node bot: serves /help for lobby and for quest',
+    ]);
+    // Only what an edge serves counts: an alias with its command.
+    expect(check([edge('bot', 'lobby'), edge('bot', 'quest', ['stats'])])).toEqual([
+      'node bot: serves /help for lobby and for quest',
+    ]);
+    expect(check([edge('bot', 'lobby', ['start']), edge('bot', 'quest', ['stats'])])).toBe(2);
+    // Two bots, each serving its own /start: each surface tells them apart.
+    expect(check([edge('bot', 'lobby'), edge('other', 'quest')])).toBe(2);
   });
 });
 
@@ -495,6 +569,48 @@ describe('what the core serves a chat surface (D109)', () => {
       ['[message tapped deleted]', 'dry-run', 'dry-run'],
     ]);
     await dry.core.stop();
+  });
+
+  it('serves each connector its own plugin’s command of a shared name, its reply address its own (D253)', async () => {
+    const surfaces: Record<string, ChatCommand[][]> = { bot: [], other: [] };
+    const core = new Core({
+      clock: new VirtualClock(),
+      graph: {
+        version: 2,
+        nodes: [...nodes, ...games],
+        edges: [
+          { from: 'bot.commands', to: 'lobby.commands', chats: [GROUP], userIntervalS: 0 },
+          { from: 'other.commands', to: 'quest.commands', chats: [GROUP], chatIntervalS: 5 },
+        ],
+      },
+    });
+    core.register(
+      bot('bot', surfaces['bot']),
+      bot('other', surfaces['other']),
+      mapper,
+      lobby,
+      quest
+    );
+    await core.start();
+    const startOf = (node: string): ChatCommand =>
+      surfaces[node]?.[0]?.find((c) => c.name === 'start') as ChatCommand;
+    expect(startOf('bot')).toMatchObject({ plugin: 'lobby', aliases: ['go'], userIntervalS: 0 });
+    expect(startOf('bot')).not.toHaveProperty('chatIntervalS');
+    expect(startOf('other')).toMatchObject({ plugin: 'quest', aliases: ['go'], chatIntervalS: 5 });
+    const told: string[] = [];
+    const answer: Answer = {
+      text: (t) => (told.push(t), Promise.resolve(undefined)),
+      photo: () => Promise.resolve({}),
+    };
+    for (const node of ['bot', 'other'])
+      await startOf(node).run(answer, { args: '', chat: GROUP, message: '9' });
+    expect(told).toEqual(['lobby start bot', 'quest start other']);
+    // Each surface is served each name once.
+    for (const node of ['bot', 'other']) {
+      const names = (surfaces[node]?.[0] ?? []).flatMap((c) => [c.name, ...c.aliases]);
+      expect(new Set(names).size).toBe(names.length);
+    }
+    await core.stop();
   });
 
   it('serves nothing of a node down', async () => {

@@ -529,16 +529,20 @@ a menu entry's limits, Telegram's, or fails the load, naming the plugin, the com
 menu) and its `menu` of 1 to 256 characters (`MENU_DESCRIPTION_MAX`, counted in UTF-16 code units),
 never cut. The instance offers a handler for each (`commands`: `run(answer, request)`, the request
 saying what was asked, where and by whom, and `allow(asker)` for a command answered only to some; a
-command declared and not offered fails the plugin at `create`), and two commands or aliases of one
-name fail the load. **No edge, no chat command** (bot-os.md D109): a plugin with commands has a
-`commands` input (§2.1), and a chat answers a command only where a commands edge from its connector
-serves it. `core.commands()` lists the running plugins' commands, in load order, every one of them,
-for the admin side; `core.served(node)` those the commands edges from a connector's node serve, each
-with where (`where`: the edge's `chats` and `privateChats`, `inScope`), its `allow` the edge's
-`senders` then the plugin's own, the edge's throttles where it sets them (`userIntervalS`,
-`chatIntervalS`, bot-os.md D252), and its answers held by the edge, then the core's own. The surface
-registers each in the menus of the chats it is served in (a command with `menuIn: 'private'`, those
-of private chats alone), and answers it there alone, with the chat asked in (`Request.chat`)
+command declared and not offered fails the plugin at `create`). A name, a command's or an alias, is
+unique on a connector's surface, not in the instance (bot-os.md D253): two plugins may each declare
+`/start` (a game served by one bot, another by another, each answering its own), and the graph's
+check refuses two commands edges from one connector that would serve one name (§2.1); a plugin's own
+commands and aliases, each of one name, or of a name of the core's own (below), fail the load. **No
+edge, no chat command** (bot-os.md D109): a plugin with commands has a `commands` input (§2.1), and
+a chat answers a command only where a commands edge from its connector serves it. `core.commands()`
+lists the running plugins' commands, in load order, every one of them, for the admin side;
+`core.served(node)` those the commands edges from a connector's node serve, each with where
+(`where`: the edge's `chats` and `privateChats`, `inScope`), its `allow` the edge's `senders` then
+the plugin's own, the edge's throttles where it sets them (`userIntervalS`, `chatIntervalS`,
+bot-os.md D252), and its answers held by the edge, then the core's own. The surface registers each
+in the menus of the chats it is served in (a command with `menuIn: 'private'`, those of private
+chats alone), and answers it there alone, with the chat asked in (`Request.chat`)
 (`packages/core/src/commands.ts`). The answer is the surface's (D29), within the edge: the handler
 says what to answer (`Answer`: a text, plain, Markdown (`'markdown'`) or Telegram HTML (`'html'`,
 §4.6, bot-os.md D164), `text(text, format?, options?)`, with buttons that each run a command again
@@ -771,7 +775,12 @@ chat has none; a command asked sooner is dropped without a word; the check refus
 each answer as sent and sends nothing (a new edge drawn in the editor starts one, P10). A connector
 serves commands by declaring the output (`{ type: 'commands', help? }`, only a connector may) and
 offering a chat surface (§4.5). One edge per connector and plugin; a plugin served by two bots has
-two. These fields belong to it alone (`only a commands edge carries serves, chats and privateChats`,
+two. **A name once per connector** (bot-os.md D253): the check refuses two commands edges from one
+connector that would serve one name, a command or an alias, counting what each serves (its `serves`,
+or every command), naming the connector, the name and both nodes
+(`node lobby-bot: serves /start for lobby-commands and for quest-relay`); a `serves` that leaves the
+command out of one passes, and so do two bots serving one name each. These fields belong to it alone
+(`only a commands edge carries serves, chats and privateChats`,
 `only a commands edge carries userIntervalS and chatIntervalS`), as `senders` belongs to it and to a
 chat-in. Its `serves` is not a chat-out's `commands`, the first words a plugin may send.
 
@@ -996,12 +1005,15 @@ instance named by two nodes or kept by another plugin
 have or refuses, an edge between ports of two types or to a port that is not there, an interface
 member not declared, a single input (or a chat-out output) bound twice, a connector account held
 twice, a required input or chat-out output unbound
-(`node actor: input port channel (chat-in of irc) is not bound`), a cycle of required edges.
+(`node actor: input port channel (chat-in of irc) is not bound`), a cycle of required edges, two
+commands edges from one connector that serve one name
+(`node lobby-bot: serves /start for lobby-commands and for quest-relay`, bot-os.md D253).
 
 Each instance has its own id (`ctx.id`), configuration, store, settings, state, timers and drift;
 its log lines, its records and the owner's controls name the instance (`PluginControl.plugin` names
 its plugin). Two instances of one plugin publish its event types, each heard only by the instances
-its edges bind; two whose commands share a name fail the load.
+its edges bind; their commands share their names, each served by its own edges (two from one
+connector refused, bot-os.md D253).
 
 **Node states** (bot-os.md D64). A node is in one of four states, which replaced the modes
 (`read-only`, `dry-run`, `live`) of before:

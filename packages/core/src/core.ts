@@ -1083,7 +1083,8 @@ export class Core {
 
   /**
    * The chat commands of the plugins up (running, or stopped since they started), in load order,
-   * whatever edge serves them (§2 `interface.commands`, P11): the admin side's, every plugin's. A
+   * whatever edge serves them (§2 `interface.commands`, P11): the admin side's, every plugin's,
+   * each named by its plugin and its name (two plugins may declare one name, D253). A
    * command whose plugin shuts down, or fails, since is answered by nobody: its handler does
    * nothing. The core's own cards end with `home`, the surface's way back to the owner's main card
    * (`CoreOptions.home` by default). A chat surface is served `served(node)`, those its edges serve.
@@ -1138,7 +1139,8 @@ export class Core {
    * answers held as a send is (each recorded, `core.send` with the origin `command /<name>`, and on
    * a dry-run edge logged and never sent); then the core's own, the owner's controls, answered in
    * the owner's chat alone, as before (D56: that chat is in the graph, the connector's `owner`).
-   * No edge, no chat command.
+   * No edge, no chat command. Each name, a command's or an alias, once (D253): the graph's check
+   * refuses two edges from `node` that serve one, and the core's own names are reserved at load.
    */
   served(node: string, home: CommandButton | undefined = this.o.home): ChatCommand[] {
     const all = this.commands(home);
@@ -3256,17 +3258,22 @@ export class Core {
   }
 }
 
-/** Two commands, or a command and an alias, of one name: the chat surface could not tell them apart. */
+/**
+ * A plugin's command, or alias, of a name the core's own commands take (the core serves them on
+ * every surface), or of a name its other commands and aliases take already. Two plugins' commands
+ * of one name load: the graph's check refuses one connector serving both (bot-os.md D253).
+ */
 function commandProblems(entries: readonly { id: string; manifest: Manifest }[]): string[] {
-  const owner = new Map<string, string>(CORE_COMMANDS.map((n) => [n, `the core's ${n}`]));
   const problems: string[] = [];
-  for (const { id, manifest: m } of entries)
+  for (const { id, manifest: m } of entries) {
+    const owner = new Map<string, string>(CORE_COMMANDS.map((n) => [n, `the core's ${n}`]));
     for (const [name, c] of Object.entries(m.interface.commands ?? {}))
       for (const n of [name, ...c.aliases]) {
         const other = owner.get(n);
-        if (other === undefined) owner.set(n, `${id}'s ${name}`);
+        if (other === undefined) owner.set(n, `its ${name}`);
         else problems.push(`plugin ${id}: the command ${n} of its ${name} is ${other} already`);
       }
+  }
   return problems;
 }
 

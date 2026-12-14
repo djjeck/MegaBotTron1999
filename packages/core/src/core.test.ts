@@ -543,26 +543,47 @@ describe('Core', () => {
     expect(c.commands().flatMap((x) => menuEntryRefusal(x.name, x.help) ?? [])).toEqual([]);
   });
 
-  it('fails the load for a command name taken twice', async () => {
-    const commander = (id: string, name: string, aliases: string[] = []) =>
+  it('loads two plugins’ commands of one name; fails one of the core’s, or its own twice (D253)', async () => {
+    const commander = (id: string, commands: Record<string, string[]>) =>
       definePlugin({
         manifest: {
           id,
           kinds: ['stats'],
           description: 'answers',
-          interface: { commands: { [name]: { help: 'h', aliases } } },
+          interface: {
+            commands: Object.fromEntries(
+              Object.entries(commands).map(([n, aliases]) => [n, { help: 'h', aliases }])
+            ),
+          },
         },
-        create: () => ({ commands: { [name]: { run: () => Promise.resolve() } } }),
+        create: () => ({
+          commands: Object.fromEntries(
+            Object.keys(commands).map((n) => [n, { run: () => Promise.resolve() }])
+          ),
+        }),
       });
+    // A command and an alias of one name, in two plugins: each surface tells them apart.
     const { core: c } = core();
-    c.register(commander('a', 'map', ['stats']), commander('b', 'stats'));
-    await expect(c.start()).rejects.toThrow(
-      "plugin b: the command stats of its stats is a's map already"
+    c.register(commander('a', { map: ['stats'] }), commander('b', { stats: [], map: [] }));
+    await c.start();
+    expect(c.commands().map((x) => `${x.plugin} ${x.name}`)).toEqual(
+      expect.arrayContaining(['a map', 'b stats', 'b map'])
     );
+    await c.stop();
+    // The core's own names, which it serves on every surface, stay reserved.
     const { core: d } = core();
-    d.register(commander('a', 'kill'));
+    d.register(commander('a', { kill: [] }), commander('b', { stats: ['on'] }));
     await expect(d.start()).rejects.toThrow(
-      "plugin a: the command kill of its kill is the core's kill already"
+      [
+        "plugin a: the command kill of its kill is the core's kill already",
+        "plugin b: the command on of its stats is the core's on already",
+      ].join('\n')
+    );
+    // One plugin's names, its own and its aliases, each once.
+    const { core: e } = core();
+    e.register(commander('a', { map: ['stats'], stats: [] }));
+    await expect(e.start()).rejects.toThrow(
+      'plugin a: the command stats of its stats is its map already'
     );
   });
 

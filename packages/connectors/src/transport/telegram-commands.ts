@@ -11,6 +11,11 @@
  * one). The switchboard delivers a command as `/ping` or `/ping@ExampleBot`, never one addressed
  * to another bot, and grammY's command filter does the same in the other chats.
  *
+ * A surface is one bot's, its node's: the core serves it each name, a command's or an alias, once
+ * (bot-os.md D253: the graph's check refuses two commands edges from one connector that serve one
+ * name), so its handlers, aliases, throttles, menus and late answers key a command by its name
+ * alone. Another plugin's command of that name, served by another bot, is that bot's surface's.
+ *
  * A command may have aliases (its manifest's `aliases`), answered as the command is, with its throttles, in the
  * same chats. They are not in any menu, since the switchboard's commands are its menus and Telegram
  * refuses a whole menu over a name longer than 32 characters; so the switchboard passes them on too,
