@@ -192,6 +192,8 @@ describe('the irc plugin in the core', () => {
       'account',
       // A message's buttons removed (D237), which the outbox refuses for IRC, which has none.
       'clearButtons',
+      // A message deleted from a private chat (D254), which the outbox refuses for IRC.
+      'deleteMessage',
       // A message's text edited (D239), which the outbox refuses for IRC, which cannot edit.
       'editMessage',
       // A hold on a person's next message (D237), which IRC refuses: its messages have no ids.

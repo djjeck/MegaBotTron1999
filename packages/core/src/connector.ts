@@ -630,6 +630,20 @@ export interface Connector extends ConnectorHandle {
    */
   clearButtons?(chat: string, message: string): Promise<void>;
   /**
+   * Deletes message `message` (its network id) in `chat`, a private chat (bot-os.md D254), and
+   * waits for the network's answer: a message the network can no longer delete (gone already, or
+   * too old to) is no failure, which it logs. Only the outbox calls it, through its checks, for a
+   * message the core sent for the node that asks, in a chat `isPrivate` says is one; a connector
+   * without it cannot delete, and the outbox refuses with why. Rejects as `deliver` does.
+   */
+  deleteMessage?(chat: string, message: string): Promise<void>;
+  /**
+   * Whether `chat`, by any of its names, is a private chat, a person's with the account (on
+   * Telegram, a chat whose id is positive): a deletion (D254) goes only where it says so, and the
+   * outbox refuses one in any chat through a connector without it.
+   */
+  isPrivate?(chat: string): boolean;
+  /**
    * Replaces the text of message `message` (its network id) in `chat`, or a photo message's caption
    * (`edit.photo`), and its buttons by `edit.buttons` (bot-os.md D239), and waits for the network's
    * answer: a message as it already is ("not modified") is no failure, nor one the network no

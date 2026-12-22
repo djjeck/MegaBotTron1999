@@ -25,9 +25,10 @@ const PICK = [
   [{ label: 'Search', action: '/shop search' }],
 ];
 
-/** What the shop's timers and edits resolved with, for the tests to read. */
+/** What the shop's timers, edits and deletions resolved with, for the tests to read. */
 interface Seen {
   edits: QueuedResult[];
+  deletions: QueuedResult[];
   heard: Inbound[];
 }
 
@@ -37,7 +38,9 @@ interface Seen {
  * caption, Cancel deletes it; Search holds the person's next message and replies with the matches,
  * the buttons of the reply before removed; `later` answers late (D208), from a durable timer;
  * `render` shows a picture "working" and replaces it when done (D240); `count` reads its store;
- * a `/look` it reads, a command it does not own, it answers with a picture in reply (D251).
+ * a `/look` it reads, a command it does not own, it answers with a picture in reply (D251);
+ * `wrap` opens a side prompt, which Buy, tapped on another message, deletes (D254), and `tidy`
+ * deletes the message it names, with no tap.
  */
 function shopOf(seen: Seen) {
   return definePlugin({
@@ -51,6 +54,10 @@ function shopOf(seen: Seen) {
     create: (ctx) => {
       const chat = ctx.connector('chat');
       let results: string | undefined;
+      // The side prompt open in each chat (D254).
+      const prompts = new Map<string, string>();
+      const deleted = async (where: string, message: string): Promise<void> =>
+        void seen.deletions.push(await chat.deleteMessage({ chat: where, message }));
       return {
         ready: () => {
           chat.onMessage(async (m) => {
@@ -110,9 +117,24 @@ function shopOf(seen: Seen) {
                       [{ label: 'Cancel', action: '/shop cancel' }],
                     ],
                   });
-                case 'buy':
+                case 'buy': {
+                  // The side prompt is no longer active: deleted (D254).
+                  const prompt = prompts.get(r.chat ?? '');
+                  prompts.delete(r.chat ?? '');
+                  if (prompt !== undefined) await deleted(r.chat ?? '', prompt);
                   ctx.store.write('bought', (ctx.store.read<number>('bought') ?? 0) + 1);
                   return a.text(`Bought a <b>${arg}</b>`, 'html');
+                }
+                case 'wrap': {
+                  const id = await a.text('Gift wrap it?', undefined, {
+                    buttons: [[{ label: 'Wrap', action: '/shop buy wrapped' }]],
+                  });
+                  if (id !== undefined) prompts.set(r.chat ?? '', id);
+                  return id;
+                }
+                case 'tidy':
+                  await deleted(r.chat ?? '', arg);
+                  return undefined;
                 case 'count':
                   return a.text(`Bought ${ctx.store.read<number>('bought') ?? 0}`);
                 case 'cancel':
@@ -160,7 +182,7 @@ function shopOf(seen: Seen) {
 
 /** A run of the shop, and what it saw. */
 async function run(o: { paceMs?: number } = {}) {
-  const seen: Seen = { edits: [], heard: [] };
+  const seen: Seen = { edits: [], deletions: [], heard: [] };
   const sim = await TelegramChat.start({ plugins: [shopOf(seen)], people: ['alice', 'bob'], ...o });
   return { sim, seen, alice: sim.person('alice') };
 }
@@ -500,6 +522,66 @@ describe('the Telegram chat simulator (D241)', () => {
     await sim.stop();
   });
 
+  it('deletes a message the shop sent in a private chat, with no tap on it (D254)', async () => {
+    const { sim, alice, seen } = await run();
+    await alice.send('/shop wrap');
+    const prompt = alice.last();
+    expect(prompt).toMatchObject({ from: 'bot', text: 'Gift wrap it?' });
+    await alice.send('/shop pick rose');
+    // Buy, tapped on the rose, deletes the prompt, which is no longer active.
+    await alice.tap('Buy');
+    expect(alice.messages().some((m) => m.id === prompt?.id)).toBe(false);
+    expect(
+      alice.messages({ deleted: true }).find((m) => m.id === prompt?.id)?.deleted
+    ).toBeDefined();
+    expect(alice.last()).toMatchObject({ caption: 'Bought a rose' });
+    expect(seen.deletions.at(-1)).toEqual({
+      outcome: 'sent',
+      text: `[message ${prompt?.id} deleted]`,
+    });
+    expect(sim.callsOf('deleteMessage').at(-1)?.payload).toEqual({
+      chat_id: Number(alice.id),
+      message_id: Number(prompt?.id),
+    });
+    // Gone already: Telegram cannot find it, which is logged and no failure.
+    await alice.send(`/shop tidy ${prompt?.id}`);
+    expect(seen.deletions.at(-1)).toMatchObject({ outcome: 'sent' });
+    expect(sim.callsOf('deleteMessage').at(-1)?.error).toBe(
+      'Bad Request: message to delete not found'
+    );
+    expect(
+      sim.lines.some((l) => l.includes(`message ${prompt?.id} in ${alice.id} not deleted`))
+    ).toBe(true);
+    // A message the shop did not send, alice's own: refused, Telegram not asked.
+    const calls = sim.callsOf('deleteMessage').length;
+    const own = await alice.send('hello');
+    await alice.send(`/shop tidy ${own.id}`);
+    expect(seen.deletions.at(-1)).toEqual({
+      outcome: 'refused',
+      text: `[message ${own.id} deleted]`,
+      reason: `shop did not send message ${own.id} to ${alice.id} in the last 24 h`,
+    });
+    expect(sim.callsOf('deleteMessage')).toHaveLength(calls);
+    expect(alice.messages().some((m) => m.id === own.id)).toBe(true);
+    await sim.stop();
+  });
+
+  it('deletes a message the shop sent in the owner’s chat, through the switchboard (D254)', async () => {
+    const { sim, seen } = await run();
+    await sim.owner.send('/shop wrap');
+    const prompt = sim.owner.last();
+    expect(prompt).toMatchObject({ from: 'bot', text: 'Gift wrap it?' });
+    await sim.owner.send('/shop pick rose');
+    await sim.owner.tap('Buy');
+    expect(sim.owner.messages().some((m) => m.id === prompt?.id)).toBe(false);
+    expect(seen.deletions.at(-1)).toMatchObject({ outcome: 'sent' });
+    expect(sim.callsOf('deleteMessage').at(-1)?.payload).toEqual({
+      chat_id: Number(sim.owner.id),
+      message_id: Number(prompt?.id),
+    });
+    await sim.stop();
+  });
+
   it('serves the owner’s chat through the switchboard, its buttons its own', async () => {
     const { sim } = await run();
     await sim.owner.send('/shop');
@@ -596,7 +678,7 @@ describe('the Telegram chat simulator (D241)', () => {
 });
 
 describe('the dev kit’s example (bot-os-api.md §4.10)', () => {
-  const shop = () => shopOf({ edits: [], heard: [] });
+  const shop = () => shopOf({ edits: [], deletions: [], heard: [] });
   it('sells a rose', async () => {
     const sim = await TelegramChat.start({ plugins: [shop()] });
     const alice = sim.person('alice');

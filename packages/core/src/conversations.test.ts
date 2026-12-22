@@ -3,7 +3,7 @@
  * through its chat-in handle, which then reaches it alone, `held: true`; it replies with buttons to
  * a message it read; and it removes the buttons of a message the core sent for it, its answers and
  * its replies resolving with their messages' ids, or edits its text or caption (D239), or a
- * photo's picture (D240).
+ * photo's picture (D240), or deletes it from a private chat (D254).
  */
 import { describe, expect, it } from 'vitest';
 import { type Answer, type ChatCommand, type Request } from './commands.ts';
@@ -470,6 +470,124 @@ describe('a message’s buttons removed (D237)', () => {
     await expect(chat.clearButtons({ chat: ALICE, message: 'a7' })).resolves.toMatchObject({
       outcome: 'refused',
       reason: `${ACCOUNT} cannot clear a message's buttons: its messages carry none`,
+    });
+    await kit.stop();
+  });
+});
+
+describe('a message deleted from a private chat (D254)', () => {
+  /** An answer the surface sends as message `message`. */
+  const answered = (message: string): Answer => ({
+    text: () => Promise.resolve(message),
+    photo: () => Promise.resolve({ message }),
+  });
+  /** The messages the connector deleted. */
+  const deleted = (bot: FakeConnector) => bot.sent.filter((s) => s.deletedOn !== undefined);
+
+  it('deletes a reply, an answer and a send of the node by their ids, logged without their text', async () => {
+    const { kit, bot, chat, buy, shop, records } = await run({ sends: true });
+    bot.hear(said(ALICE, '42', 'rose'));
+    await chat.reply({ chat: ALICE, id: '42' }, 'A side prompt');
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    await shop.outbox('out').enqueue(ALICE, 'An offer');
+    for (const message of ['t1', 'a7', 't2'])
+      await expect(chat.deleteMessage({ chat: ALICE, message })).resolves.toEqual({
+        outcome: 'sent',
+        text: `[message ${message} deleted]`,
+      });
+    expect(deleted(bot)).toEqual([
+      { chat: ALICE, text: '', deletedOn: 't1' },
+      { chat: ALICE, text: '', deletedOn: 'a7' },
+      { chat: ALICE, text: '', deletedOn: 't2' },
+    ]);
+    // Logged by its label and the message, never the text it showed.
+    const logged = records.filter(
+      (r) => r.type === 'core.send' && String(r['text']).endsWith(' deleted]')
+    );
+    expect(logged).toHaveLength(3);
+    expect(logged[0]).toMatchObject({
+      plugin: 'shop',
+      chat: ALICE,
+      text: '[message t1 deleted]',
+      message: 't1',
+      outcome: 'sent',
+      mode: 'live',
+    });
+    expect(JSON.stringify(logged)).not.toContain('A side prompt');
+    await kit.stop();
+  });
+
+  it('refuses one outside a private chat, one the node did not send, and one sent over a day ago', async () => {
+    const { kit, bot, chat, buy, shop } = await run({ sends: true });
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    await buy.run(answered('g1'), { args: '', chat: '#lobby' });
+    await shop.outbox('out').enqueue('#lobby', 'An offer');
+    const refused = (chatId: string, message: string, reason: string) =>
+      expect(chat.deleteMessage({ chat: chatId, message })).resolves.toEqual({
+        outcome: 'refused',
+        text: `[message ${message} deleted]`,
+        reason,
+      });
+    // The node sent them, but in a group.
+    await refused('#lobby', 'g1', '#lobby is not a private chat');
+    await refused('#lobby', 't1', '#lobby is not a private chat');
+    // A person's message, another chat's, none named.
+    bot.hear(said(ALICE, '42', 'rose'));
+    const notSent = (chatId: string, message: string) =>
+      `shop did not send message ${message} to ${chatId} in the last 24 h`;
+    await refused(ALICE, '42', notSent(ALICE, '42'));
+    await refused(BOB, 'a7', notSent(BOB, 'a7'));
+    await refused(ALICE, '', 'a deletion names the message it deletes');
+    // An outbox's send of a deletion has no such reach.
+    await expect(
+      shop.outbox('out').enqueue(ALICE, { delete: 'message', message: 'a7' })
+    ).resolves.toMatchObject({ outcome: 'refused', reason: notSent(ALICE, 'a7') });
+    kit.runUntil(T0 + READ_REACH_MS + 1);
+    await refused(ALICE, 'a7', notSent(ALICE, 'a7'));
+    expect(deleted(bot)).toEqual([]);
+    await kit.stop();
+  });
+
+  it('goes as a dry run when every chat-out edge of the node to the account is one', async () => {
+    const { kit, bot, chat, buy, records } = await run({ dry: true });
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    await expect(chat.deleteMessage({ chat: ALICE, message: 'a7' })).resolves.toMatchObject({
+      outcome: 'dry-run',
+    });
+    expect(deleted(bot)).toEqual([]);
+    expect(records.filter((r) => r.type === 'core.send').at(-1)).toMatchObject({
+      text: '[message a7 deleted]',
+      message: 'a7',
+      outcome: 'dry-run',
+      mode: 'dry-run',
+    });
+    await kit.stop();
+  });
+
+  it('is refused on a connector that cannot delete, and fails as the network refuses', async () => {
+    const { kit, bot, chat, buy } = await run();
+    await buy.run(answered('a7'), { args: '', chat: ALICE });
+    const deleteMessage = bot.deleteMessage.bind(bot);
+    Object.defineProperty(bot, 'deleteMessage', { value: undefined, configurable: true });
+    await expect(chat.deleteMessage({ chat: ALICE, message: 'a7' })).resolves.toMatchObject({
+      outcome: 'refused',
+      reason: `${ACCOUNT} cannot delete a message`,
+    });
+    // One that cannot tell a private chat deletes in none.
+    Object.defineProperty(bot, 'deleteMessage', { value: deleteMessage, configurable: true });
+    Object.defineProperty(bot, 'isPrivate', { value: undefined, configurable: true });
+    await expect(chat.deleteMessage({ chat: ALICE, message: 'a7' })).resolves.toMatchObject({
+      outcome: 'refused',
+      reason: `${ALICE} is not a private chat`,
+    });
+    Object.defineProperty(bot, 'isPrivate', { value: () => true, configurable: true });
+    Object.defineProperty(bot, 'deleteMessage', {
+      value: () => Promise.reject(new Error('Forbidden: bot was blocked by the user')),
+      configurable: true,
+    });
+    await expect(chat.deleteMessage({ chat: ALICE, message: 'a7' })).resolves.toMatchObject({
+      outcome: 'failed',
+      reason: 'Forbidden: bot was blocked by the user',
     });
     await kit.stop();
   });

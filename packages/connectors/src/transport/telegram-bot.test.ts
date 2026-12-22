@@ -867,6 +867,75 @@ describe('TelegramBotConnector', () => {
     });
   });
 
+  describe('a deletion of a message a node sent in a private chat (D254)', () => {
+    /** Telegram refuses the next `deleteMessage` with `description`, `retry_after` for a 429. */
+    const refusing = (
+      stub: ReturnType<typeof stubBot>,
+      error_code: number,
+      description: string,
+      retry_after?: number
+    ) =>
+      (stub.bot.api.deleteMessage = (() =>
+        Promise.reject(
+          new GrammyError(
+            'x',
+            {
+              ok: false,
+              error_code,
+              description,
+              ...(retry_after === undefined ? {} : { parameters: { retry_after } }),
+            },
+            'deleteMessage',
+            {}
+          )
+        )) as unknown as typeof stub.bot.api.deleteMessage);
+
+    it('deletes it with deleteMessage, a message Telegram can no longer delete logged, no failure', async () => {
+      const { c, stub, logs } = connector();
+      await c.deleteMessage('5', '41');
+      expect(stub.calls.at(-1)).toEqual({
+        method: 'deleteMessage',
+        payload: { chat_id: 5, message_id: 41 },
+      });
+      await expect(c.deleteMessage('5', 'x')).rejects.toThrow('x is not a message id');
+      refusing(stub, 400, 'Bad Request: message to delete not found');
+      await expect(c.deleteMessage('5', '41')).resolves.toBeUndefined();
+      expect(logs.at(-1)).toMatch(/^message 41 in 5 not deleted: .*message to delete not found/u);
+      refusing(stub, 400, "Bad Request: message can't be deleted");
+      await expect(c.deleteMessage('5', '41')).resolves.toBeUndefined();
+      expect(logs.at(-1)).toMatch(/^message 41 in 5 not deleted: .*message can't be deleted/u);
+      refusing(stub, 429, 'Too Many Requests', 90);
+      await expect(c.deleteMessage('5', '41')).rejects.toBeInstanceOf(FloodWait);
+      refusing(stub, 403, 'Forbidden: bot was blocked by the user');
+      await expect(c.deleteMessage('5', '41')).rejects.toThrow('bot was blocked by the user');
+    });
+
+    it('deletes in the owner’s chat through its surface', async () => {
+      const deleted: string[] = [];
+      const { c, stub } = connector({
+        ownerChat: {
+          chat: '7',
+          send: () => Promise.resolve({}),
+          edit: () => Promise.resolve(),
+          delete: (message) => (deleted.push(message), Promise.resolve()),
+        },
+      });
+      const calls = stub.calls.length;
+      await c.deleteMessage('7', '41');
+      expect(deleted).toEqual(['41']);
+      expect(stub.calls).toHaveLength(calls);
+    });
+
+    it('says a chat is private by its id, a person’s, by any of its names', async () => {
+      const { c, stub } = connector();
+      await stub.bot.handleUpdate(stub.command(5, 5, '/start', 'ada'));
+      expect(c.isPrivate('5')).toBe(true);
+      expect(c.isPrivate('@ada')).toBe(true);
+      expect(c.isPrivate('-100123')).toBe(false);
+      expect(c.isPrivate('@lobby')).toBe(false);
+    });
+  });
+
   describe('an edit of a message a node sent (D239)', () => {
     const undo = [[{ label: 'Undo', action: '/buy undo' }]];
     const markup = { inline_keyboard: [[{ text: 'Undo', callback_data: '/buy undo' }]] };
@@ -969,6 +1038,7 @@ describe('TelegramBotConnector', () => {
           chat: '7',
           send: () => Promise.resolve({}),
           edit: (message, e) => (edited.push([message, e]), Promise.resolve()),
+          delete: () => Promise.resolve(),
         },
       });
       const calls = stub.calls.length;

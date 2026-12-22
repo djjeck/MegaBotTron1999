@@ -316,6 +316,7 @@ export function telegramBotPlugin(
                 send: (text, buttons, format, replyTo) =>
                   surface.send(text, buttons, format, replyTo),
                 edit: (message, edit) => surface.edit(message, edit),
+                delete: (message) => surface.delete(message),
               },
             }),
       });

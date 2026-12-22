@@ -489,6 +489,8 @@ export {
   editRefusal,
   FloodWait,
   type Limits,
+  type MessageDelete,
+  messageDeleteLabel,
   type MessageEdit,
   messageEditLabel,
   Outbox,

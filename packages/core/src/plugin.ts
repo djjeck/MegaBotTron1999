@@ -88,8 +88,8 @@ export interface MessageHold {
 /**
  * A plugin's handle on the connector of one of its chat-in edges (§4.5): what it reads, a reaction
  * or a reply to a message it read (bot-os.md D232, D233), a hold on a person's next message, and
- * the removal of a message's buttons it sent (D237), or an edit of its text (D239) or its picture
- * (D240).
+ * the removal of a message's buttons it sent (D237), an edit of its text (D239) or its picture
+ * (D240), or its deletion from a private chat (D254).
  */
 export interface ChatInHandle extends ConnectorHandle {
   /**
@@ -140,6 +140,15 @@ export interface ChatInHandle extends ConnectorHandle {
    * pace, dry run and log); any other is refused.
    */
   clearButtons(target: { chat: string; message: string }): QueuedSend;
+  /**
+   * Deletes `message` in `chat` (D254), a message the core sent for this node on this handle's
+   * account in the last `READ_REACH_MS`, as `clearButtons` reaches (any other refused), in a chat
+   * the connector says is private (any other refused), queued through that account's outbox as a
+   * clearing is (the same checks, pace, dry run and log, its text never logged). In any handler:
+   * no tap is needed. A connector that cannot delete refuses it; a message the network can no
+   * longer delete (gone already, or too old) is no failure, which the connector logs.
+   */
+  deleteMessage(target: { chat: string; message: string }): QueuedSend;
   /**
    * Replaces the text of `message` in `chat`, or its caption if it is a photo, by `text`, written as
    * `format` says (D164), and its buttons by `buttons` where given (none removes them; left out,
@@ -238,9 +247,9 @@ export interface PluginContext {
    * A handle on the connector its chat-in input `port` is bound to (§2.1, §4.5): it reads the
    * chats the edge reads and tells the status; it sends nothing but a reaction or a reply to a
    * message the node read (`react`, `reply`, bot-os.md D232, D233), holds a person's next message,
-   * removes a message's buttons the node sent and edits its text (`hold`, `clearButtons`, D237;
-   * `editMessage`, D239). `port` may also name the connector instance the edge binds. Refused if no
-   * edge binds one.
+   * removes a message's buttons the node sent, edits its text and deletes it from a private chat
+   * (`hold`, `clearButtons`, D237; `editMessage`, D239; `deleteMessage`, D254). `port` may also
+   * name the connector instance the edge binds. Refused if no edge binds one.
    */
   connector(port: string): ChatInHandle;
   /**

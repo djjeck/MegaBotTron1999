@@ -37,7 +37,8 @@
  * a message's buttons are removed with `editMessageReplyMarkup`. A message a node sent is edited
  * (D239) with `editMessageText`, or `editMessageCaption` for a photo, its buttons given again, and in
  * the owner's chat through the surface's switchboard (`edit`); a photo's picture with its caption
- * in one `editMessageMedia` (D240).
+ * in one `editMessageMedia` (D240). One sent in a private chat is deleted (D254) with
+ * `deleteMessage`, and in the owner's chat through the switchboard (`delete`).
  */
 import { autoRetry } from '@grammyjs/auto-retry';
 import {
@@ -72,7 +73,14 @@ import {
   type UserFromGetMe,
 } from 'grammy/types';
 import { SeenLedger } from './seen-ledger.ts';
-import { captionOf, keyboard, media, plainOf, telegramHtml } from './telegram-commands.ts';
+import {
+  captionOf,
+  keyboard,
+  media,
+  plainOf,
+  telegramHtml,
+  undeletable,
+} from './telegram-commands.ts';
 import { commandOf, type Denied, type DenyCount, type Gate } from './telegram-gate.ts';
 
 // A 429 is waited out as Telegram asks, a few times; network errors and 5xx fail the call, so the
@@ -417,6 +425,11 @@ export interface BotConnectorOptions {
      * new picture's id unknown (the switchboard gives none). Rejects as the surface does.
      */
     edit(message: string, edit: ConnectorEdit): Promise<void>;
+    /**
+     * Deletes message `message` of the owner's chat (bot-os.md D254) through the same surface's
+     * switchboard. Rejects as the surface does.
+     */
+    delete(message: string): Promise<void>;
   };
   /** Where and for whom it works (D128); none: everywhere, for anyone. */
   gate?: Gate;
@@ -963,6 +976,40 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
   }
 
   /**
+   * Deletes message `message` in `chat`, a private chat (bot-os.md D254), by the Bot API's
+   * `deleteMessage`, and in the owner's chat through its surface's switchboard (`ownerChat.delete`),
+   * as a tap's `remove` does (D238). A message Telegram can no longer delete (gone already, "message
+   * to delete not found"; past its 48 hours, "message can't be deleted") is no failure, which is
+   * logged; a 429 becomes `FloodWait`.
+   */
+  async deleteMessage(chat: string, message: string): Promise<void> {
+    const id = Number(message);
+    if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id))
+      throw new Error(`${message} is not a message id`);
+    const to = this.to(chat);
+    try {
+      const owner = this.o.ownerChat;
+      if (owner !== undefined && String(to) === owner.chat) await owner.delete(message);
+      else await this.bot.api.deleteMessage(to, id);
+    } catch (e) {
+      if (undeletable(e)) {
+        this.o.log(`message ${message} in ${chat} not deleted: ${String(e)}`);
+        return;
+      }
+      const ms = floodMs(e);
+      throw ms === undefined ? e : new FloodWait(ms);
+    }
+  }
+
+  /**
+   * Whether `chat`, by any of its names, is a private chat (D237, D254): its id is a person's,
+   * positive, as Telegram gives a private chat's.
+   */
+  isPrivate(chat: string): boolean {
+    return /^[1-9]\d*$/u.test(this.names.get(chat.toLowerCase())?.[0] ?? chat);
+  }
+
+  /**
    * Edits message `message` in `chat` (bot-os.md D239): a text message's text by `editMessageText`,
    * a photo message's caption by `editMessageCaption`, its buttons as the edit gives them in
    * `reply_markup` (each carrying its command, as a reply's), Markdown as Telegram HTML and HTML as
@@ -1053,7 +1100,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
    */
   hold(h: HoldRequest): () => void {
     const id = this.names.get(h.chat.toLowerCase())?.[0] ?? h.chat;
-    return this.holdIn({ ...h, chat: id }, /^[1-9]\d*$/u.test(id));
+    return this.holdIn({ ...h, chat: id }, this.isPrivate(id));
   }
 
   /**

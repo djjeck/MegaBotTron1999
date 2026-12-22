@@ -551,15 +551,14 @@ gives one (bot-os.md D237); a photo, as a `Media` (§4.18) or by the network's i
 with a caption under it if given, plain, Markdown or HTML as a text is, and the same options as a
 text (bot-os.md D236), `photo(photo, caption?, format?, options?)`, as
 `answer.photo(photo, caption, 'html')`, resolving with the network's ids of the message and of the
-photo where it gives them (`SentPhoto`, `{ message?, photo? }`, bot-os.md D237; before 0.1.114, the
-photo's id alone, a string: a caller that kept it as the picture's id reads `.photo`): a caption
-over `CAPTION_MAX`, Telegram's 1024 characters (an HTML caption's, those of the text it shows), and
-bytes no JPEG, PNG, GIF or WebP or not the type they say (`photoRefusal`, bot-os.md D153), are
-refused, thrown and logged `refused`, before anything is sent, bot-os.md D150), and the surface
-sends it in reply to the asker (`Asker`: the network's id and username, and whether it is the
-owner), in the chat asked; each answer is recorded as a send (`core.send`, its `origin`
-`command /<name>`, `sent` or `failed`), and a dry-run edge logs it (`dry-run`) and sends nothing.
-**Who asked** (bot-os.md D234): the `Request` carries the `Asker` its `allow` was given (`asker`:
+photo where it gives them (`SentPhoto`, `{ message?, photo? }`, bot-os.md D237): a caption over
+`CAPTION_MAX`, Telegram's 1024 characters (an HTML caption's, those of the text it shows), and bytes
+no JPEG, PNG, GIF or WebP or not the type they say (`photoRefusal`, bot-os.md D153), are refused,
+thrown and logged `refused`, before anything is sent, bot-os.md D150), and the surface sends it in
+reply to the asker (`Asker`: the network's id and username, and whether it is the owner), in the
+chat asked; each answer is recorded as a send (`core.send`, its `origin` `command /<name>`, `sent`
+or `failed`), and a dry-run edge logs it (`dry-run`) and sends nothing. **Who asked** (bot-os.md
+D234): the `Request` carries the `Asker` its `allow` was given (`asker`:
 `{ id, username?, owner? }`), set by the surface for every command it serves, the plugins' and the
 core's own, typed or tapped (a button runs its command again, its handler told who tapped), on a
 live edge and a dry run alike (a dry run holds the answer, not the request); so a handler answers
@@ -666,8 +665,9 @@ opposite, and by a surface that cannot delete a message. A message Telegram can 
 (`<command>: the message tapped was not deleted: …`) and the answer resolves. The core logs it as
 `[message tapped deleted]` (`REMOVE_LABEL`), never its text, and a photo's is not checked
 (`photoRefusal`), since none goes; a dry run records it and deletes nothing. Deleting a message that
-was not tapped is not an answer: a node retires an earlier message's buttons with `clearButtons`
-(D237).
+was not tapped is not an answer: a node deletes an earlier message of its own in a private chat
+through its chat-in handle (`deleteMessage`, bot-os.md D254, §4.5), or retires its buttons
+(`clearButtons`, D237).
 
 ```ts
 // A side message with a way out: its "never mind" deletes it.
@@ -1925,7 +1925,8 @@ interface ConnectorHandle {
 
 // ctx.connector(port): a reaction or a reply to a message the node read there, on this account
 // (bot-os.md D232, D233, §4.6); a hold on a person's next message, a message's buttons removed
-// (bot-os.md D237), and its text or caption edited (bot-os.md D239), or a photo's picture (D240)
+// (bot-os.md D237), its text or caption edited (bot-os.md D239), or a photo's picture (D240), and
+// the message deleted from a private chat (bot-os.md D254)
 interface ChatInHandle extends ConnectorHandle {
   react(message: { chat: string; id?: string }, emoji: string | null): QueuedSend;
   // where its edge allows replies; its result's `id`, the message's (D237)
@@ -1938,6 +1939,7 @@ interface ChatInHandle extends ConnectorHandle {
   hold(options: { chat: string; person: string; forMs: number }): MessageHold; // thrown if refused
   clearButtons(target: { chat: string; message: string }): QueuedSend; // a message it sent
   editMessage(edit: MessageEditTarget): QueuedSend; // a message it sent (D239, D240)
+  deleteMessage(target: { chat: string; message: string }): QueuedSend; // one it sent, privately (D254)
   // runs `read` as the reading of a message it delivered earlier, held by the node (D248): what
   // the node publishes meanwhile is heard from that chat (D93) and may answer a command sent there
   // (D98), as during the message's delivery; its own messages and history none
@@ -2111,13 +2113,17 @@ node named, else those it last put on the message), resolving for a message as i
 the network no longer has, which it logs (`telegram-bot`), and, with `edit.newPhoto` (bot-os.md
 D240), replaces a photo message's picture and caption in one edit, resolving with the new picture's
 id where the network gives one (`ConnectorEdited`, `{ photo? }`), where the connector says it can
-(`replacesPhotos`, `telegram-bot`: `editMessageMedia`); and `hold(h)`, which keeps a `HoldRequest`
-(`node`, `chat`, `person`, `take(m)`, `replaced?()`) in its `Holds` and returns the way to release
-it, refusing a chat it does not judge private (both Telegram connectors, a person's chat by its
-positive id; `ConnectorBase.holdIn`): `ConnectorBase.received` lets a hold take a live message of a
-private chat from its person first, delivered to no listener else, and says so, so that
-`telegram-bot` runs no command on it (its middleware stops before the switchboard and the commands,
-after the gate). Only the core calls them, through the chat-in handle's checks.
+(`replacesPhotos`, `telegram-bot`: `editMessageMedia`); `deleteMessage(chat, message)` (bot-os.md
+D254), which deletes a message in a private chat, resolving for one the network can no longer delete
+(gone already, or too old), which it logs, and `isPrivate(chat)`, whether a chat, by any of its
+names, is private, where alone the outbox lets a deletion go (`telegram-bot`: `deleteMessage`, and
+its switchboard's `delete` in the owner's chat; a person's chat by its positive id); and `hold(h)`,
+which keeps a `HoldRequest` (`node`, `chat`, `person`, `take(m)`, `replaced?()`) in its `Holds` and
+returns the way to release it, refusing a chat it does not judge private (both Telegram connectors,
+a person's chat by its positive id; `ConnectorBase.holdIn`): `ConnectorBase.received` lets a hold
+take a live message of a private chat from its person first, delivered to no listener else, and says
+so, so that `telegram-bot` runs no command on it (its middleware stops before the switchboard and
+the commands, after the gate). Only the core calls them, through the chat-in handle's checks.
 
 **A message's photo** (bot-os.md D151): a connector may fetch the photo of a message on demand,
 `photo(chat, message)` (both Telegram connectors), and its plugin then offers it as the action
@@ -2590,6 +2596,26 @@ a step the person types (a search by part of a name), more ways through the same
   caption with its parse mode (plain again if Telegram cannot parse it), the buttons in
   `reply_markup`; in the owner's chat, through its switchboard's `edit` with `photo`, which gives no
   id for the new picture.
+- **A message deleted** (D254): `deleteMessage({ chat, message })` deletes a message the core sent
+  for this node, in a private chat: a side prompt below the message a flow is about, once the person
+  taps a button on another message and the prompt is no longer active. It is no answer: any handler
+  may delete, after a tap on another message or with no tap at all. Its reach is `clearButtons`': a
+  message the core sent for this node on this account in the last day; any other is refused
+  (`shop did not send message <id> to <chat> in the last 24 h`), and so is a deletion an outbox's
+  `enqueue` is given (`MessageDelete`), which has no such reach. Only in a chat the connector says
+  is private (`Connector.isPrivate`: on Telegram, a person's chat, by its positive id; in the dev
+  kit, one that does not start with `#` or `-`); any other is refused
+  (`<chat> is not a private chat`), a group's included. Queued through the account's outbox as a
+  clearing is (`{ delete: 'message', message }`, its label `[message <id> deleted]`, never the
+  message's text): the node's state, a flood wait, the rate, the connection, the log; a dry run,
+  when every chat-out edge of the node to that account is one, records it and deletes nothing. A
+  connector without `deleteMessage` refuses it (`<account> cannot delete a message`:
+  `telegram-user`, `irc`). `telegram-bot` deletes with the Bot API's `deleteMessage`, and in the
+  owner's chat through its switchboard's `delete`, as a tap's `remove` does (D238); a message
+  Telegram can no longer delete (gone already, "message to delete not found"; past its 48 hours,
+  "message can't be deleted") is no failure: it logs it (`message <id> in <chat> not deleted: …`),
+  and the deletion resolves `sent`. The core keeps what it knows of the message: a later deletion or
+  edit of it goes to the network, which finds it gone, no failure either.
 
 ```ts
 // A search typed in the person's private chat: held, answered with the matches as buttons.
@@ -2634,6 +2660,19 @@ const done = await chat.editMessage({
   buttons: [], // its Cancel removed
 });
 // done.photo: the new picture's id, to send it again by
+```
+
+```ts
+// A side prompt below the item's picture, deleted once the person buys from the picture (D254).
+wrap: { run: async (answer) => {
+  prompt = await answer.text('Gift wrap it?', undefined, { buttons: [[WRAP]] });
+} },
+buy: { run: async (answer, { chat: where, args }) => {
+  if (where !== undefined && prompt !== undefined)
+    void chat.deleteMessage({ chat: where, message: prompt });
+  prompt = undefined;
+  return answer.text(`Bought a ${args}`);
+} },
 ```
 
 Nothing else is widened: a photo or an unprompted text still needs a chat-out edge naming its chat
@@ -2995,10 +3034,12 @@ public API (`packages/core/src/devkit.ts`):
   kept with `tappable: true`), removes a message's buttons (`clearButtons`, kept with `text` `''`
   and the message as `clearedOn`), edits a message (`editMessage`, bot-os.md D239, kept with its new
   text as `text`, the message as `editedOn` and the `ConnectorEdit` as `edit`; a new picture, D240,
-  answering its id as a photo sent does, `replacesPhotos` but with `noPhotos`), and holds a person's
-  next message (`hold`) in any chat that does not start with `#` or `-`, a private one as a test
-  names it (a message held only when `hear` says `private: true`). The plugins read it through their
-  handles and send through their outboxes, as they do live.
+  answering its id as a photo sent does, `replacesPhotos` but with `noPhotos`), deletes a message
+  (`deleteMessage`, bot-os.md D254, kept with `text` `''` and the message as `deletedOn`), and holds
+  a person's next message (`hold`), the deletion and the hold in any chat that does not start with
+  `#` or `-`, a private one as a test names it (`isPrivate`; a message held only when `hear` says
+  `private: true`). The plugins read it through their handles and send through their outboxes, as
+  they do live.
 - **`fakeMedia(mime?, { size?, width?, height? })`** and **`assertMedia(value, limits?)`** (§4.18,
   bot-os.md D153): a `Media` made up for a test (a PNG by default), its first bytes those of its
   type where `sniffMime` reads it, padded to `size` (64 bytes by default): bytes that pass

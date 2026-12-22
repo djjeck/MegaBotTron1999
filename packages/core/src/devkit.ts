@@ -139,8 +139,8 @@ export type Heard = Omit<Inbound, 'account' | 'network' | 'playback'> & { playba
  * it was sent by otherwise); or a reaction (bot-os.md D231), `text` its emoji (`''` to clear), with
  * the message it went on (`reactedTo`); or a message's buttons removed (bot-os.md D237), `text`
  * `''`, with the message (`clearedOn`); or a message edited (bot-os.md D239), `text` its new text,
- * with the message (`editedOn`) and the edit (`edit`). A reply's buttons through a chat-in handle
- * say `tappable`.
+ * with the message (`editedOn`) and the edit (`edit`); or a message deleted (bot-os.md D254), `text`
+ * `''`, with the message (`deletedOn`). A reply's buttons through a chat-in handle say `tappable`.
  */
 export interface FakeSent {
   chat: string;
@@ -149,6 +149,7 @@ export interface FakeSent {
   tappable?: boolean;
   clearedOn?: string;
   editedOn?: string;
+  deletedOn?: string;
   edit?: ConnectorEdit;
   photo?: CommandPhoto;
   reactedTo?: string;
@@ -160,8 +161,8 @@ export interface FakeSent {
 /**
  * A connector of any network, driven by a test or a simulator. It holds a person's next message
  * (D237) in a chat that does not start with `#` or `-` (a private chat, as a test names one), puts
- * a reply's buttons anywhere, removes a message's buttons and edits a message's text (D239) or
- * picture (D240).
+ * a reply's buttons anywhere, removes a message's buttons, edits a message's text (D239) or
+ * picture (D240), and deletes a message in a private chat (D254).
  */
 export class FakeConnector extends ConnectorBase implements Connector {
   /** Every send, in order, photos among them. */
@@ -349,12 +350,24 @@ export class FakeConnector extends ConnectorBase implements Connector {
     return Promise.resolve({ photo: typeof swap === 'string' ? swap : `photo-${++this.photos}` });
   }
 
+  /** Deletes a message (D254): kept in `sent`, refused as a send is (`onSend`). */
+  deleteMessage(chat: string, message: string): Promise<void> {
+    if (!(this.onSend?.(chat, '') ?? true)) return Promise.reject(new Error('not sent'));
+    this.sent.push({ chat, text: '', deletedOn: message });
+    return Promise.resolve();
+  }
+
+  /** Whether `chat` is a private chat, as a test names one: it does not start with `#` or `-`. */
+  isPrivate(chat: string): boolean {
+    return !/^[#-]/u.test(chat);
+  }
+
   /**
-   * Holds a person's next message for a node (D237), in a chat that does not start with `#` or `-`;
-   * refused in any other, and while another node's hold there stands.
+   * Holds a person's next message for a node (D237), in a private chat (`isPrivate`); refused in
+   * any other, and while another node's hold there stands.
    */
   hold(h: HoldRequest): () => void {
-    return this.holdIn(h, !/^[#-]/u.test(h.chat));
+    return this.holdIn(h, this.isPrivate(h.chat));
   }
 }
 

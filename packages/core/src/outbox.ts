@@ -21,7 +21,7 @@
  * connector's threshold (`unansweredAt`, per command `unansweredAtBy`), the node is paused as drift
  * pauses (P5) and a `stalled` notice is raised. Dry runs are never counted.
  *
- * **Command answers** (bot-os.md D98, #59, `answers.ts`): a live send of a command that a parser
+ * **Command answers** (bot-os.md D98, `answers.ts`): a live send of a command that a parser
  * reading its chat declares an answer for waits for that answer; a queued one settles with it
  * (`answer`: `ok`, `refused`, or `unanswered` past its window). The retry-loop guard backs off a
  * node whose command keeps being refused for the same reason (a queued send waits it out, an
@@ -71,6 +71,12 @@
  * (D240, `MessageEdit.photo`), a photo message's picture and caption go in one edit, checked as a
  * photo sent (`photoRefusal`), refused for a text message and through a connector that cannot
  * (`replacesPhotos`); its result carries the new picture's id (`photo`), which the core keeps.
+ *
+ * **A deletion of a message** (bot-os.md D254, `MessageDelete`) goes as a clearing does, through a
+ * node's chat-in handle (`deleteMessage`), its reach the same provenance, and only in a chat the
+ * connector says is private (`isPrivate`); a connector that cannot delete (no `deleteMessage`)
+ * refuses it at once. It is logged by its label (`[message 42 deleted]`), never the message's text,
+ * which the outbox does not know.
  *
  * **A send the network refuses** (bot-os.md D95), whichever way it went: a queued or immediate send
  * goes through the connector's `deliver` where it has one, so its answer comes back to the outbox
@@ -185,6 +191,15 @@ export interface MessageEdit {
 }
 
 /**
+ * A message to delete (bot-os.md D254): the message of the chat whose network id is `message`, one
+ * the core sent for the node that asks (`ChatInHandle.deleteMessage`), in a private chat.
+ */
+export interface MessageDelete {
+  delete: 'message';
+  message: string;
+}
+
+/**
  * What the core knows of a message it sent for a node (bot-os.md D237, D239): a photo or a text,
  * the picture's network id where it has it, and the buttons it last put on it (none: `[]`).
  */
@@ -195,10 +210,14 @@ export interface SentMessage {
 }
 
 /**
- * What a send carries: a text, a photo, a reaction, a message's buttons to remove, or its text to
- * replace.
+ * What a send carries: a text, a photo, a reaction, a message's buttons to remove, its text to
+ * replace, or the message to delete.
  */
-export type Outgoing = string | PhotoSend | ReactionSend | ButtonsClear | MessageEdit;
+export type Outgoing =
+  string | PhotoSend | ReactionSend | ButtonsClear | MessageEdit | MessageDelete;
+
+/** What a send carries but a text. */
+type Rich = Exclude<Outgoing, string>;
 
 /** The longest a reaction's emoji may be, in code points (a flag, a skin tone, a joined family). */
 export const REACTION_MAX = 16;
@@ -236,6 +255,14 @@ export function buttonsClearLabel(c: ButtonsClear): string {
  */
 export function messageEditLabel(e: MessageEdit): string {
   return `[message ${e.message} edited]`;
+}
+
+/**
+ * A deletion's label, as results and the log give it (D254): the message it deletes, never its
+ * text, which the outbox does not know.
+ */
+export function messageDeleteLabel(d: MessageDelete): string {
+  return `[message ${d.message} deleted]`;
 }
 
 /** Why a new picture does not go on a text message (D240). */
@@ -280,16 +307,20 @@ const reactionOf = (m: Outgoing): ReactionSend | undefined =>
 const clearOf = (m: Outgoing): ButtonsClear | undefined =>
   typeof m !== 'string' && 'clear' in m ? m : undefined;
 
+/** The message a send deletes, if it is a deletion (D254). */
+const deletionOf = (m: Outgoing): MessageDelete | undefined =>
+  typeof m !== 'string' && 'delete' in m ? m : undefined;
+
 /**
- * The message a reaction goes on, whose buttons a clearing removes, or that an edit edits: as the
- * log names it.
+ * The message a reaction goes on, whose buttons a clearing removes, that an edit edits or that a
+ * deletion deletes: as the log names it.
  */
 const targetOf = (m: Outgoing): string | undefined =>
-  reactionOf(m)?.message ?? clearOf(m)?.message ?? editOf(m)?.message;
+  reactionOf(m)?.message ?? clearOf(m)?.message ?? editOf(m)?.message ?? deletionOf(m)?.message;
 
 /**
  * A send's text as results and the log give it: the text, or the photo's, the reaction's, the
- * clearing's or the edit's label, never a photo's bytes.
+ * clearing's, the edit's or the deletion's label, never a photo's bytes.
  */
 const textOf = (m: Outgoing): string => {
   if (typeof m === 'string') return m;
@@ -297,6 +328,8 @@ const textOf = (m: Outgoing): string => {
   if (photo !== undefined) return photoLabel(photo.photo);
   const edit = editOf(m);
   if (edit !== undefined) return messageEditLabel(edit);
+  const deletion = deletionOf(m);
+  if (deletion !== undefined) return messageDeleteLabel(deletion);
   const clear = clearOf(m);
   return clear === undefined ? reactionLabel(m as ReactionSend) : buttonsClearLabel(clear);
 };
@@ -335,7 +368,8 @@ export type SendRecord = DeliverResult & {
   /**
    * A reaction's (D231): the message it went on, its text the reaction's label; a clearing's
    * (D237): the message whose buttons it removed, its text the clearing's label; an edit's (D239):
-   * the message it edited, its text the edit's label.
+   * the message it edited, its text the edit's label; a deletion's (D254): the message it deleted,
+   * its text the deletion's label.
    */
   message?: string;
 };
@@ -716,11 +750,14 @@ interface Member {
  */
 interface Waiting {
   chat: string;
-  /** Its text, or a photo's, a reaction's, a clearing's or an edit's label. */
+  /** Its text, or a photo's, a reaction's, a clearing's, an edit's or a deletion's label. */
   text: string;
-  /** A photo's (D150), a reaction's (D231), a clearing's (D237) or an edit's (D239): what goes. */
-  rich?: PhotoSend | ReactionSend | ButtonsClear | MessageEdit;
-  /** Its first word; `''` for a photo, a reaction, a clearing or an edit, which is no command. */
+  /**
+   * A photo's (D150), a reaction's (D231), a clearing's (D237), an edit's (D239) or a deletion's
+   * (D254): what goes.
+   */
+  rich?: Rich;
+  /** Its first word; `''` for any but a text, which alone may be a command. */
   command: string;
   queuedAt: number;
   members: Member[];
@@ -980,7 +1017,7 @@ export class Outbox {
     if (result.outcome === 'sent') {
       const connector = this.o.connector();
       const now = this.o.clock.now();
-      const unable = this.unable(connector, message);
+      const unable = this.unable(connector, chat, message);
       if (unable !== undefined) result = { text, outcome: 'refused', reason: unable };
       else if (isText && connector?.deliver === undefined)
         result = this.attempt(chat, text, false, options, [plugin]).result;
@@ -1037,20 +1074,26 @@ export class Outbox {
    * Why the account cannot send a photo (D150) or a reaction (D231) now: its connector does not
    * run, or has no way to. Undefined for a text, which any connector sends.
    */
-  private unable(connector: Connector | undefined, message: Outgoing): string | undefined {
+  private unable(
+    connector: Connector | undefined,
+    chat: string,
+    message: Outgoing
+  ): string | undefined {
     if (typeof message === 'string') return undefined;
     if (connector === undefined) return 'not connected';
-    return this.incapable(connector, message);
+    return this.incapable(connector, chat, message);
   }
 
   /**
-   * What a running connector cannot send of a photo, a reaction, a clearing (D237) or an edit
-   * (D239): it has no way to.
+   * What a running connector cannot send to `chat` of a photo, a reaction, a clearing (D237), an
+   * edit (D239) or a deletion (D254): it has no way to, or, for a deletion, `chat` is not one it
+   * says is private.
    */
-  private incapable(
-    connector: Connector,
-    message: PhotoSend | ReactionSend | ButtonsClear | MessageEdit
-  ): string | undefined {
+  private incapable(connector: Connector, chat: string, message: Rich): string | undefined {
+    if (deletionOf(message) !== undefined) {
+      if (connector.deleteMessage === undefined) return `${this.account} cannot delete a message`;
+      return connector.isPrivate?.(chat) === true ? undefined : `${chat} is not a private chat`;
+    }
     const edit = editOf(message);
     if (edit !== undefined) {
       if (connector.editMessage === undefined) return `${this.account} cannot edit a message`;
@@ -1075,7 +1118,8 @@ export class Outbox {
    * `format` says, as `deliver` alone sends it formatted; HTML without it, as the text it shows), a
    * photo through its `deliverPhoto`, a reaction through its `react` (D231), a clearing through its
    * `clearButtons` (D237) and an edit through its `editMessage` (D239), each of these two telling
-   * the core the message's buttons now, as it goes, for `plugin`'s next edit.
+   * the core the message's buttons now, as it goes, for `plugin`'s next edit; a deletion through
+   * its `deleteMessage` (D254).
    */
   private transmit(
     connector: Connector,
@@ -1113,6 +1157,11 @@ export class Outbox {
         .call(connector, chat, clear.message)
         .then(() => ({}));
     }
+    const deletion = deletionOf(message);
+    if (deletion !== undefined)
+      return (connector.deleteMessage as NonNullable<Connector['deleteMessage']>)
+        .call(connector, chat, deletion.message)
+        .then(() => ({}));
     const edit = editOf(message);
     if (edit !== undefined) {
       const known = this.o.sentMessage?.(plugin, chat, edit.message);
@@ -1268,6 +1317,21 @@ export class Outbox {
     options: QueueOptions = {}
   ): QueuedSend {
     return this.queue(plugin, chat, { clear: 'buttons', message }, options, sent);
+  }
+
+  /**
+   * A message deleted through a node's chat-in handle (bot-os.md D254): queued as a clearing is,
+   * through the same checks, its reach the same provenance (`sent`); refused otherwise, whatever
+   * chat-out edges name the chat, and in a chat the connector does not say is private.
+   */
+  deleteMessage(
+    plugin: string,
+    chat: string,
+    message: string,
+    sent: boolean,
+    options: QueueOptions = {}
+  ): QueuedSend {
+    return this.queue(plugin, chat, { delete: 'message', message }, options, sent);
   }
 
   /**
@@ -1787,7 +1851,7 @@ export class Outbox {
     const reaction = reactionOf(message);
     const policy = this.o.policy?.(plugin, options.port) ?? {};
     const reaches = this.reachesOf(policy);
-    const own = clearOf(message) ?? editOf(message);
+    const own = clearOf(message) ?? editOf(message) ?? deletionOf(message);
     if (own !== undefined) return this.checkOwn(plugin, chat, own, options, policy, read);
     const word = text.split(/\s/u, 1)[0] ?? '';
     // The edges that let it send this: through a live one, it goes for real (D64). A photo has no
@@ -1838,7 +1902,7 @@ export class Outbox {
       const cannot =
         connector === undefined
           ? undefined
-          : this.incapable(connector, (photo ?? reaction) as PhotoSend | ReactionSend);
+          : this.incapable(connector, chat, (photo ?? reaction) as PhotoSend | ReactionSend);
       if (cannot !== undefined) return refuse(cannot);
     }
     // A reply's buttons through a chat-in handle (D237), a text's or a photo's (D251): only a
@@ -1857,18 +1921,19 @@ export class Outbox {
   }
 
   /**
-   * A clearing's (D237) and an edit's (D239) checks: the reach is the provenance alone, whatever
-   * chat-out edges name the chat: the core saw this node send that message on this account in the
-   * last `READ_REACH_MS` (a clearing's `sent`, which the core told; an edit's, asked of it now,
-   * `sentMessage`, through a chat-in handle alone, `via`); then the caller's refusal, a message
-   * named, an edit's text (`editRefusal`: a caption over `CAPTION_MAX`), the connector's way to, and
-   * a stop. A dry run when every chat-out edge of the node to this account is one, live otherwise
-   * (with none too).
+   * A clearing's (D237), an edit's (D239) and a deletion's (D254) checks: the reach is the
+   * provenance alone, whatever chat-out edges name the chat: the core saw this node send that
+   * message on this account in the last `READ_REACH_MS` (a clearing's and a deletion's `sent`, which
+   * the core told; an edit's, asked of it now, `sentMessage`, through a chat-in handle alone,
+   * `via`); then the caller's refusal, a message named, an edit's text (`editRefusal`: a caption
+   * over `CAPTION_MAX`), the connector's way to (a deletion's, in a private chat alone), and a stop.
+   * A dry run when every chat-out edge of the node to this account is one, live otherwise (with
+   * none too).
    */
   private checkOwn(
     plugin: string,
     chat: string,
-    own: ButtonsClear | MessageEdit,
+    own: ButtonsClear | MessageEdit | MessageDelete,
     options: SendOptions,
     policy: SenderPolicy,
     via: boolean | undefined
@@ -1885,9 +1950,11 @@ export class Outbox {
     if (options.refuse !== undefined) return refuse(options.refuse);
     if (typeof own.message !== 'string' || own.message.trim() === '')
       return refuse(
-        edit === undefined
-          ? 'clearing buttons names the message they are on'
-          : 'an edit names the message it edits'
+        edit !== undefined
+          ? 'an edit names the message it edits'
+          : deletionOf(own) === undefined
+            ? 'clearing buttons names the message they are on'
+            : 'a deletion names the message it deletes'
       );
     const known =
       edit === undefined || via !== true
@@ -1900,7 +1967,7 @@ export class Outbox {
     const why = edit === undefined ? undefined : editRefusal(edit, known?.photo === true);
     if (why !== undefined) return refuse(why);
     const connector = this.o.connector();
-    const cannot = connector === undefined ? undefined : this.incapable(connector, own);
+    const cannot = connector === undefined ? undefined : this.incapable(connector, chat, own);
     if (cannot !== undefined) return refuse(cannot);
     if (policy.held !== undefined) return refuse(policy.held);
     return { dryRun, mode };
@@ -1961,7 +2028,7 @@ export class Outbox {
     const connector = this.o.connector();
     const rich = typeof message !== 'string';
     // A photo goes through `deliverPhoto` alone (D150), a reaction through `react` (D231).
-    const unable = this.unable(connector, message);
+    const unable = this.unable(connector, chat, message);
     if (unable !== undefined) return { result: refuse(unable) };
     if (connector !== undefined && (rich || connector.deliver !== undefined)) {
       if (connector.status().state !== 'connected') return { result: refuse('not connected') };

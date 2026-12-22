@@ -117,11 +117,15 @@ the core knows, or else `editMessageCaption` and then the buttons through the sw
 as it already is, or that Telegram no longer has, no failure, the latter logged), and replaces a
 photo message's picture with its caption (D240: one `editMessageMedia`, `replacesPhotos`, answering
 the new picture's id; in the owner's chat, the switchboard's `edit` with `photo`, which gives none),
-which `telegram-user` and `irc` cannot, the outbox refusing with why; and both hold a person's next
-message in a private chat for a node (`hold`), which then reaches that node alone: on `telegram-bot`
-after its gate and before its switchboard and every command, the owner's controls included, taps
-never held. Its answers resolve with their messages' ids, a photo answer with `{ message, photo }`
-(D237: no longer the picture's id alone). An emoji the chat does not allow comes back as Telegram's
+which `telegram-user` and `irc` cannot, the outbox refusing with why; it deletes a message a node
+sent in a private chat, with no tap (D254: the Bot API's `deleteMessage`, in the owner's chat the
+switchboard's `delete`; a chat private by its positive id, `isPrivate`; a message Telegram can no
+longer delete, gone or past its 48 hours, logged and no failure), which `telegram-user` and `irc`
+cannot, the outbox refusing with why, and a chat that is not private too; and both hold a person's
+next message in a private chat for a node (`hold`), which then reaches that node alone: on
+`telegram-bot` after its gate and before its switchboard and every command, the owner's controls
+included, taps never held. Its answers resolve with their messages' ids, a photo answer with
+`{ message, photo }` (D237). An emoji the chat does not allow comes back as Telegram's
 `REACTION_INVALID`, a failed send the outbox reports and never retries. `irc` has no reactions, and
 the outbox refuses one with why. Both fetch a message's photo on demand (D151), for a plugin an edge
 binds to their node's interface (`actions.photo`, answering a `MediaResult`, D153: its `media`, the

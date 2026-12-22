@@ -17,7 +17,7 @@
  *   drift pause, the owner's kill or stop, kept in its instance as `_stop.json` across restarts),
  *   is not started, nor is one whose required ports bind a node down (`inactive`, derived at the
  *   load). A stop made while it runs holds it until the owner clears it in the editor and applies,
- *   and shuts down at once every node it makes inactive by that same rule (#29).
+ *   and shuts down at once every node it makes inactive by that same rule.
  * - The plugins load in the background, once the servers are up (bot-os.md D143, `boot.ts`): a
  *   package or module that failed to load is told to the core (`failedToLoad`), and the nodes of
  *   its plugins are held out of the graph it runs (`unloaded`, with why), with those that need
@@ -490,7 +490,7 @@ export class Core {
   private readonly people = peopleOf(() =>
     [...this.entries.keys()].flatMap((id) => this.connector(id) ?? [])
   );
-  /** The shutdowns a runtime stop's cascade started (D64, #29): `stop` waits for them. */
+  /** The shutdowns a runtime stop's cascade started (D64): `stop` waits for them. */
   private shutting: Promise<void> = Promise.resolve();
   /** The owner's notices (D91): what needs their attention, for the nodes that tell them. */
   private readonly noticeFeed: Notices;
@@ -951,7 +951,8 @@ export class Core {
         expects: (chat, command) => this.answerWindow(account, chat, command),
         // A queued send waits while the account connects, at the start too (D108).
         connection: () => this.connection(account),
-        // The messages a node sent, whose buttons it may clear (D237) and text it may edit (D239).
+        // The messages a node sent, whose buttons it may clear (D237), text it may edit (D239) and
+        // which it may delete (D254).
         sent: (plugins, chat, id, what) => {
           for (const plugin of plugins) this.sentMarks(plugin).mark({ account, chat, id }, what);
         },
@@ -1489,7 +1490,7 @@ export class Core {
   /**
    * Stops every running plugin that acts and requires `parser` (a required edge), directly or
    * through another plugin, for drift (P5, D64); the others go on, but for those the stops make
-   * inactive (#29). Each is stopped before the cascade, so that each keeps its own stop. The
+   * inactive. Each is stopped before the cascade, so that each keeps its own stop. The
    * plugins stopped.
    */
   private stopActorsOf(parser: string, reason: string): string[] {
@@ -2033,7 +2034,7 @@ export class Core {
   }
 
   /**
-   * A runtime stop's cascade (D64, #29): the nodes inactive by the load's rule (`nodeStates`, a
+   * A runtime stop's cascade (D64): the nodes inactive by the load's rule (`nodeStates`, a
    * required port bound to a node disabled, stopped or inactive, transitively), with the stops as
    * they are now, are inactive at once, with the load's reason: those up shut down, dependents
    * first, as the instance's stop does (their timers, events and messages cut at once, their
@@ -2212,7 +2213,7 @@ export class Core {
    * Each node's input ports, as the check resolves them (§2.1): from its config as its plugin's
    * schema makes it, defaults included (as written when the schema refuses it), and from its own
    * manifest for a node whose ports its config declares (D74); by node, for the editor to draw
-   * what the core will run rather than resolve them again from the config as written (#6). A node
+   * what the core will run rather than resolve them again from the config as written. A node
    * of a plugin not offered is left out (the check says why).
    */
   nodeInputs(raw: unknown): Record<string, Record<string, PortView>> {
@@ -2687,7 +2688,7 @@ export class Core {
         const c = this.connector(bound[1].node);
         if (c === undefined) throw new Error(`${bound[1].node} is not a running connector`);
         // It hears only the chats and the senders its edge reads (P6, D62), and nothing once it
-        // is shut down (a cascade's, #29).
+        // is shut down (a cascade's).
         const filter = readFilter(bound[1]);
         const handle = handleOf(c, filter);
         // Its edge allows replies unless it says not (D233).
@@ -2729,6 +2730,14 @@ export class Core {
           // on this account (D237).
           clearButtons: (t) =>
             this.outbox(c.account).clearButtons(
+              id,
+              t.chat,
+              t.message,
+              this.sentMarks(id).has(c.account, t.chat, t.message)
+            ),
+          // A message deleted, its reach the same, in a private chat alone (D254).
+          deleteMessage: (t) =>
+            this.outbox(c.account).deleteMessage(
               id,
               t.chat,
               t.message,

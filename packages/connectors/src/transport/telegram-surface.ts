@@ -12,7 +12,7 @@
  * It reports nothing on its own (bot-os.md D94): a message with buttons a node sends to the owner's chat through the connector (an
  * `owner-notice` telling a plugin's `ctx.notify`) goes through its switchboard (`send`), so that a
  * tap runs the owner's command as a card's does; and so does a node's edit of a message there
- * (`edit`, D239), its picture too (D240).
+ * (`edit`, D239), its picture too (D240), and its deletion of one (`delete`, D254).
  */
 import {
   type Answer,
@@ -218,6 +218,14 @@ export class TelegramSurface implements ChatSurface {
     }
     // The caption's edit dropped its buttons: given again, if it has any.
     if (buttons.length > 0) await switchboard.edit({ topic, messageId, buttons });
+  }
+
+  /**
+   * Deletes message `message` of the owner's chat (bot-os.md D254) through the switchboard, once
+   * served, as a tap's `remove` does there (D238). Rejects as the switchboard does.
+   */
+  async delete(message: string): Promise<void> {
+    await (await this.switchboard).delete({ topic: AUTHOR_TOPIC, messageId: Number(message) });
   }
 
   /**

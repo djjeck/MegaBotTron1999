@@ -789,10 +789,15 @@ const REMOVE_AND_KEEP =
 const NO_TAP = 'remove: true deletes the message tapped: this answer is to no tap';
 
 /**
- * Telegram's refusals to delete a message it no longer can (D238): gone already ("message to
+ * Telegram's refusals to delete a message it no longer can (D238, D254): gone already ("message to
  * delete not found"), or too old, past its 48 hours ("message can't be deleted", for everyone too).
  */
 const UNDELETABLE = ['message to delete not found', "message can't be deleted"];
+
+/** Whether `err` is Telegram's refusal to delete a message it no longer can (`UNDELETABLE`). */
+export function undeletable(err: unknown): boolean {
+  return UNDELETABLE.some((s) => String(err).includes(s));
+}
 
 /** Refuses `remove` on an answer to no tap (D238): a typed command's, a late one's. */
 function untapped(options: AnswerOptions | undefined): void {
@@ -808,7 +813,7 @@ async function deleteTapped(r: Redraws, options: AnswerOptions): Promise<void> {
   try {
     await r.delete();
   } catch (err) {
-    if (!UNDELETABLE.some((s) => String(err).includes(s))) throw err;
+    if (!undeletable(err)) throw err;
     r.undeleted(String(err));
   }
 }
