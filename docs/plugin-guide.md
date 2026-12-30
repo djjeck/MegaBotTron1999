@@ -159,8 +159,9 @@ value handed back to the next `create` as `ctx.restored`; a crash calls no stop 
 and writes only its own storage, and uses another's through a declared, reviewed interface
 ([P6](bot-os.md), §4.2, §2.1).
 
-**3.5 A kept document whose shape changed needs a migration.** The manifest's `state.migrations` run
-at start; a state its schema refuses fails the node, with why (§4.2, §5).
+**3.5 A kept document whose shape or meaning changed needs a migration:** a field renamed, moved or
+dropped, or a value now written in another format. The manifest's `state.migrations` run at start; a
+state its schema refuses fails the node, with why (§4.2, §5).
 
 ## 4. Sending and acting
 
