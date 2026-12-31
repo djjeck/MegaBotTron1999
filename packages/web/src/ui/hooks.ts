@@ -1,4 +1,7 @@
-/** The pages' shared ways: the current page from the URL's hash, and data loaded from the API. */
+/**
+ * The pages' shared ways: the current page from the URL's hash, data loaded from the API, and
+ * whether something collapsible is open.
+ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from './api.ts';
 
@@ -122,6 +125,39 @@ export function useLoad<T>(
     // `load` and `onLoggedOut` are the page's, the same for its life.
   }, []);
   return { ...state, reload };
+}
+
+/** Whether the page is as narrow as a phone's: styles.css's phone rules have the same width. */
+export const isPhone = (): boolean =>
+  typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches;
+
+/**
+ * Whether something collapsible is open, and the way to open or close it (bot-os.md D256): as last
+ * chosen in this browser (`key` in its storage, `open` or `closed`); never chosen, closed on a
+ * phone and open anywhere else. A browser that stores nothing keeps the choice for the visit.
+ */
+export function useOpen(key: string): [open: boolean, setOpen: (open: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      const kept = localStorage.getItem(key);
+      if (kept === 'open' || kept === 'closed') return kept === 'open';
+    } catch {
+      // Nothing kept.
+    }
+    return !isPhone();
+  });
+  const choose = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      try {
+        localStorage.setItem(key, next ? 'open' : 'closed');
+      } catch {
+        // Kept for this visit only.
+      }
+    },
+    [key]
+  );
+  return [open, choose];
 }
 
 /** A duration in words: `3d 4h`, `2h 5m`, `40s`. */

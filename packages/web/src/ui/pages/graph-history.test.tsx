@@ -141,6 +141,10 @@ describe('the graph history', () => {
     expect(api.calls).not.toContain(`POST /graph/history/${GOOD}/rollback {}`);
     fireEvent.click(within(opened).getByRole('button', { name: 'Roll back to this' }));
     confirm = await screen.findByRole('dialog', { name: 'roll back' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'close' }));
+    expect(screen.queryByRole('dialog', { name: 'roll back' })).toBeNull();
+    fireEvent.click(within(opened).getByRole('button', { name: 'Roll back to this' }));
+    confirm = await screen.findByRole('dialog', { name: 'roll back' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Roll back and restart' }));
     expect(await screen.findByRole('dialog', { name: 'restarting' })).toBeDefined();
     expect(api.calls).toContain(`POST /graph/history/${GOOD}/rollback {}`);

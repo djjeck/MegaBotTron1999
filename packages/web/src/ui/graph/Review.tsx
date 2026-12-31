@@ -9,12 +9,13 @@
  *   overlay. A graph the check refuses is neither saved nor applied, and the dialog says why.
  * - **Revert**: the draft discarded, back to the saved graph (asked first).
  *
- * Its close button (×), or Escape, only closes it: the draft is kept.
+ * Its close button (✕), or Escape, only closes it: the draft is kept.
  *
  * The diff's lists (`DiffView`) are the graph history's too (the History page, D61).
  */
 import { useEffect, useRef } from 'react';
 import type { GraphCheckView, GraphDiff, GraphProblem } from '#src/ui/api.ts';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
 
 const ends = (e: { from: string; to: string }): string => `${e.from} → ${e.to}`;
 
@@ -99,19 +100,10 @@ export function Review(props: {
   return (
     <div className="overlay">
       <div className="card review" role="dialog" aria-modal="true" aria-label="review changes">
-        <h2>
-          Review changes
-          <button
-            type="button"
-            className="close"
-            aria-label="Close, keeping the changes"
-            title="Close, keeping the changes"
-            onClick={close}
-            ref={first}
-          >
-            ×
-          </button>
-        </h2>
+        <div className="panel-head">
+          <h2>Review changes</h2>
+          <CloseButton label="Close, keeping the changes" close={close} ref={first} />
+        </div>
         {d === undefined ? (
           <p className="muted">Checking…</p>
         ) : none ? (

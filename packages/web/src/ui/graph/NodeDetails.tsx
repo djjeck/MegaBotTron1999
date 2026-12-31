@@ -43,6 +43,7 @@ import type {
   PluginView,
   PortView,
 } from '#src/ui/api.ts';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
 import { isSplit } from './cards.ts';
 import { ChatPicker, named, useSurfaces } from './ChatPicker.tsx';
 import { COLLECTION, CollectionRecords } from './Collection.tsx';
@@ -828,6 +829,7 @@ export function NodeDetails(props: {
    */
   change: (change: Partial<GraphNode>, moved?: PortChange) => void;
   remove: () => void;
+  close: () => void;
   kill: (ids: string[]) => void;
   /** Its stop cleared in the draft (D64), for the next Apply. */
   cleared: boolean;
@@ -873,7 +875,10 @@ export function NodeDetails(props: {
   const scripted = view.plugin === SCRIPT && props.script !== undefined;
   return (
     <aside className="details" aria-label={`details of ${view.id}`}>
-      <h2>{view.id}</h2>
+      <div className="panel-head">
+        <h2>{view.id}</h2>
+        <CloseButton close={props.close} />
+      </div>
       <p>
         {view.description}{' '}
         <span className="muted">

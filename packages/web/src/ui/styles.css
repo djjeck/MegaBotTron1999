@@ -299,6 +299,31 @@ body,
   padding: 0.25rem 0.6rem;
 }
 
+/* The top bar's collapse (D256): the same button, at the bar's end, open or not. */
+.shell > header > .menu-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 18px;
+}
+
+.shell > header > .menu-button:hover {
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg));
+}
+
+/* Collapsed, one slim row: the page's title, and the button. */
+.shell > header.collapsed .brand {
+  flex: 1;
+  padding: 0.25rem 0;
+}
+
 /* The pages, as tabs: the one selected is the page's title. */
 nav {
   display: flex;
@@ -413,6 +438,11 @@ nav a[aria-current='page'] {
 
   .shell > header .brand {
     flex: 1;
+  }
+
+  .shell > header > .menu-button {
+    width: 40px;
+    height: 40px;
   }
 
   nav {
@@ -639,7 +669,6 @@ main.wide > .page {
   margin: 0.5rem 0;
 }
 
-/* What the draft needs, at the map's top left, clear of the minimap at its top right. */
 /* The instance's switches, at the head of the map's bar (D111). */
 .instance-switches {
   display: inline-flex;
@@ -666,6 +695,7 @@ main.wide > .page {
 /*
  * The toolbar (D181, §9): one chunky panel at the top left, its groups apart: the instance, the
  * draft (Apply, the one blue button, Discard, the check's pill), Find; drilled in, a second row.
+ * Collapsed (D256), one compact row.
  */
 .react-flow__panel.map-bar {
   display: flex;
@@ -711,6 +741,32 @@ main.wide > .page {
   height: 9px;
   border-radius: 50%;
   background: var(--grey-band);
+}
+
+/* The toolbar's collapse, at its head, open or not. */
+.map-bar button.toggle {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+  font-size: 18px;
+}
+
+.react-flow__panel.map-bar.collapsed {
+  gap: 0.4rem;
+  padding: 0.25rem 0.35rem;
+}
+
+.map-bar.collapsed .instance {
+  padding: 0 0.6rem;
+}
+
+.map-bar.collapsed .draft-group {
+  padding-left: 0;
+  border-left: none;
+}
+
+.map-bar .draft-group:empty {
+  display: none;
 }
 
 /* Green means one thing on the map: the instance is on. */
@@ -845,6 +901,12 @@ main.wide > .page {
   align-items: flex-start;
   gap: 0.5rem;
   max-width: calc(100% - 56px - 4rem);
+  /* Under the toolbar's row: a map too low for the legend scrolls it. */
+  max-height: calc(100% - 6rem);
+}
+
+.map-corner .zoom-controls {
+  flex: none;
 }
 
 /* The zoom controls, with the zoom in percent. */
@@ -895,6 +957,8 @@ main.wide > .page {
   flex-direction: column;
   gap: 0.35rem;
   width: 222px;
+  min-height: 0;
+  overflow-y: auto;
   box-sizing: border-box;
   padding: 0.6rem 0.7rem;
   border: 2px solid var(--line2);
@@ -914,6 +978,11 @@ main.wide > .page {
 }
 
 .legend-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  box-shadow: 0 -0.7rem 0 var(--bg);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1163,6 +1232,7 @@ main.wide > .page {
 }
 
 .graph-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -1185,10 +1255,21 @@ main.wide > .page {
   border-left: 1px solid var(--line);
 }
 
-/* On a phone: a smaller minimap, the panel under the map, and every control still in reach. */
+/*
+ * On a phone: the toolbar the map's whole width, the side sheets' tabs under it, the panel under the
+ * map, in place of the closed sheets' tabs, and every button a finger's size.
+ */
 @media (max-width: 640px) {
   .graph-page {
-    --sheet-tab-top: 7.5rem;
+    --sheet-tab-top: 7rem;
+  }
+
+  .graph-page:has(.map-bar:not(.collapsed)) {
+    --sheet-tab-top: 17rem;
+  }
+
+  .graph-body:has(> .details) > .side-sheet:not(.open) > .sheet-tab {
+    display: none;
   }
 
   .graph-body {
@@ -1203,13 +1284,60 @@ main.wide > .page {
     border-top: 1px solid var(--line);
   }
 
-  .react-flow__minimap svg {
-    width: 120px;
-    height: 80px;
+  .react-flow__panel.map-bar {
+    box-sizing: border-box;
+    max-width: calc(100% - 1rem);
+    margin: 0.5rem;
   }
 
-  .react-flow__panel.map-bar {
-    max-width: calc(100% - 120px - 4rem);
+  .map-bar button,
+  .map-bar .instance,
+  .map-bar .check-pill,
+  .find {
+    height: 40px;
+  }
+
+  .map-bar button {
+    margin: 0;
+  }
+
+  .map-bar button.toggle {
+    width: 40px;
+  }
+
+  /* Find beside the toggle, on the toolbar's first row. */
+  .map-bar button.toggle,
+  .map-bar .find {
+    order: -1;
+  }
+
+  .map-bar .find {
+    flex: 1;
+  }
+
+  .find input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .map-bar .draft-group {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .zoom-controls button,
+  .legend-head .close {
+    width: 38px;
+    height: 38px;
+  }
+
+  .legend .chip {
+    height: 34px;
+  }
+
+  .panel-head .close {
+    width: 40px;
+    height: 40px;
   }
 }
 
@@ -2458,10 +2586,28 @@ ul.problems {
 
 .panel-head h2 {
   flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * A panel's or a dialog's head stays at its top, its ✕ with it, as the rest scrolls (D256); its
+ * shadow covers what would show through the panel's own padding above it.
+ */
+.details > .panel-head,
+.card.review > .panel-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin-top: 0;
+  padding: 0.25rem 0;
+  background: var(--bg);
+  box-shadow: 0 -1rem 0 var(--bg);
 }
 
 .panel-head .close {
   display: grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -3039,18 +3185,7 @@ section.drop .panel-head h2 {
 }
 
 .card.review h2 {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-button.close {
-  border: none;
-  background: none;
-  color: inherit;
-  font-size: 1.4rem;
-  line-height: 1;
-  cursor: pointer;
+  margin: 0;
 }
 
 .actions {
@@ -4790,10 +4925,16 @@ button.sort {
 
 /* Drilled into a subgraph: where it is, on the map's bar. */
 .map-bar .crumbs {
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-basis: 100%;
   align-items: center;
   gap: 8px;
+}
+
+.map-bar.collapsed .crumbs {
+  flex-basis: auto;
 }
 
 .map-bar .crumbs button {

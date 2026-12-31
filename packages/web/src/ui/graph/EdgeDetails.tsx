@@ -20,6 +20,7 @@
  * The edges are the permissions (P6): a plugin reads, sends and answers only what its edge says.
  */
 import type { GraphEdge, GraphNode, PortView } from '#src/ui/api.ts';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
 import type { EdgeChange } from './draft.ts';
 import { Payloads } from './Payloads.tsx';
 import { CHATS_KEY, EdgeChats, RowsField, Senders } from './Surfaces.tsx';
@@ -222,6 +223,7 @@ export function EdgeDetails(props: {
   follows?: string | undefined;
   change: (change: EdgeChange) => void;
   remove: () => void;
+  close: () => void;
 }) {
   const { edge } = props;
   const reads = edge.type === 'chat-in';
@@ -232,7 +234,10 @@ export function EdgeDetails(props: {
   const monitored = monitoredOf(props.connector);
   return (
     <aside className="details" aria-label={`details of edge ${name}`} key={name}>
-      <h2>Edge</h2>
+      <div className="panel-head">
+        <h2>Edge</h2>
+        <CloseButton close={props.close} />
+      </div>
       <p>
         <code>{name}</code> <span className="muted">({edge.type ?? 'type to be found'})</span>
       </p>

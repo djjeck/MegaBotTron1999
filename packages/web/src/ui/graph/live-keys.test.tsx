@@ -175,6 +175,7 @@ describe('live keys (D217)', () => {
             setNode((n) => ({ ...n, ...change }));
           }}
           remove={() => {}}
+          close={() => {}}
           kill={() => {}}
           cleared={false}
           clearStop={() => {}}

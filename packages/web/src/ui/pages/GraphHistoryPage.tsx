@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import type { GraphHistoryView, GraphVersionMeta, GraphVersionView } from '#src/ui/api.ts';
 import { api, seg } from '#src/ui/api.ts';
 import type { PageProps } from '#src/ui/App.tsx';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
 import { LineDiffView, TextView } from '#src/ui/graph/GraphText.tsx';
 import { DiffView, noChange } from '#src/ui/graph/Review.tsx';
 import { useLoad } from '#src/ui/hooks.ts';
@@ -216,7 +217,10 @@ function ConfirmRollback(props: {
   return (
     <div className="overlay">
       <div className="card review" role="dialog" aria-modal="true" aria-label="roll back">
-        <h2>Roll back to the version of {when(v.time)}?</h2>
+        <div className="panel-head">
+          <h2>Roll back to the version of {when(v.time)}?</h2>
+          <CloseButton disabled={props.busy} close={props.cancel} />
+        </div>
         <Changes v={v} />
         <Refused v={v} />
         <p className="muted small">

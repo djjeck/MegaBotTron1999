@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stubPhone } from '#test/phone.ts';
 import { ApiError, seg } from './api.ts';
-import { duration, poll, useLoad } from './hooks.ts';
+import { duration, isPhone, poll, useLoad, useOpen } from './hooks.ts';
 
 /** The page shown or hidden, as a browser says when its tab is switched (D172). */
 function show(visible: boolean): void {
@@ -17,6 +18,61 @@ afterEach(() => {
   cleanup();
   show(true);
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+describe('useOpen (D256)', () => {
+  function Fold() {
+    const [open, setOpen] = useOpen('test.fold');
+    return (
+      <button type="button" onClick={() => setOpen(!open)}>
+        {open ? 'open' : 'closed'}
+      </button>
+    );
+  }
+  const drawn = (): string | null => screen.getByRole('button').textContent;
+
+  it('starts closed on a phone and open elsewhere, or where the width is not known', () => {
+    stubPhone();
+    render(<Fold />);
+    expect(drawn()).toBe('closed');
+    cleanup();
+    stubPhone(false);
+    render(<Fold />);
+    expect(drawn()).toBe('open');
+    cleanup();
+    vi.stubGlobal('matchMedia', undefined);
+    expect(isPhone()).toBe(false);
+    render(<Fold />);
+    expect(drawn()).toBe('open');
+  });
+
+  it('is as last chosen, on a phone too', () => {
+    stubPhone();
+    render(<Fold />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(localStorage.getItem('test.fold')).toBe('open');
+    cleanup();
+    render(<Fold />);
+    expect(drawn()).toBe('open');
+    fireEvent.click(screen.getByRole('button'));
+    expect(localStorage.getItem('test.fold')).toBe('closed');
+    cleanup();
+    stubPhone(false);
+    render(<Fold />);
+    expect(drawn()).toBe('closed');
+  });
+
+  it('works in a browser that stores nothing, for the visit', () => {
+    const refuse = (): never => {
+      throw new Error('denied');
+    };
+    vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse, clear: () => {} });
+    render(<Fold />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(drawn()).toBe('closed');
+  });
 });
 
 describe('duration', () => {

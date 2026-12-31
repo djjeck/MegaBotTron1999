@@ -1,7 +1,8 @@
 /**
  * The map's chrome (docs/design/graph-editor.md §9, bot-os.md D181), drawn inside React Flow: the
  * zoom controls with the zoom in percent, **Find a node** (`/` to focus it, Enter selects the first
- * match and pans to it), and the legend as the filter: a chip per kind present, a click hiding it (a
+ * match and pans to it; the toolbar collapsed, `/` opens it first, D256), and the legend as the
+ * filter: a chip per kind present, a click hiding it (a
  * hidden kind's chip dashed and struck through, so that a filter left on is never invisible), the
  * states shown alone, and the rules of the ports and wires in samples. Hidden, the legend is one
  * button that says how many filters are on.
@@ -78,18 +79,28 @@ export function findMatches(nodes: readonly Findable[], query: string): Findable
 }
 
 /**
- * Find a node, by its name, plugin or kind: `/` focuses it from anywhere but a field; Enter
- * selects the first match (`find`, which says where it is drawn) and pans to it.
+ * Find a node, by its name, plugin or kind: `/` focuses it from anywhere but a field, showing it
+ * first (`show`) while the toolbar is collapsed and it is not drawn (`open`); Enter selects the
+ * first match (`find`, which says where it is drawn) and pans to it.
  */
 export function FindNode(props: {
   nodes: readonly Findable[];
   find: (node: string) => string | undefined;
+  open: boolean;
+  show: () => void;
 }) {
+  const { open, show } = props;
   const flow = useReactFlow();
   const field = useRef<HTMLInputElement>(null);
   const list = useId();
   const [query, setQuery] = useState('');
   const [said, setSaid] = useState<string>();
+  /** `/` was pressed while it was not drawn: focused once it is. */
+  const awaited = useRef(false);
+  useEffect(() => {
+    if (open && awaited.current) field.current?.focus();
+    awaited.current = false;
+  }, [open]);
   useEffect(() => {
     const focus = (e: KeyboardEvent): void => {
       const t = e.target;
@@ -99,11 +110,16 @@ export function FindNode(props: {
       )
         return;
       e.preventDefault();
-      field.current?.focus();
+      if (open) field.current?.focus();
+      else {
+        awaited.current = true;
+        show();
+      }
     };
     window.addEventListener('keydown', focus);
     return () => window.removeEventListener('keydown', focus);
-  }, []);
+  }, [open, show]);
+  if (!open) return null;
   const matches = findMatches(props.nodes, query);
   const go = (): void => {
     const first = matches[0];

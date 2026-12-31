@@ -9,6 +9,7 @@
 import type { KeyboardEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type { AvailablePlugin } from '#src/ui/api.ts';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
 import { Icon } from './Icon.tsx';
 import { iconOf, KIND_INFO, kindOf } from './kinds.ts';
 
@@ -106,9 +107,7 @@ export function Palette(props: {
     <aside className="details palette" aria-label="plugins">
       <div className="panel-head">
         <h2>Add a node</h2>
-        <button type="button" className="close" aria-label="close" onClick={props.close}>
-          <Icon name="x" />
-        </button>
+        <CloseButton close={props.close} />
       </div>
       {props.plugins.length === 0 ? (
         <p className="muted">This instance offers no plugin.</p>

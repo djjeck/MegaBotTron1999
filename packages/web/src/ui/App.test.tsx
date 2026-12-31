@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer } from '#test/fake-api.ts';
 import { fakeApi } from '#test/fake-api.ts';
 import { fakeCore } from '#test/fake-core.ts';
+import { stubPhone } from '#test/phone.ts';
 import { stubReactFlow } from '#test/react-flow.ts';
 import { App, health, NOTICE_MS, PAGES, release } from './App.tsx';
 
@@ -33,6 +34,7 @@ const GRAPH = (): Record<string, Answer> => fakeCore().api.routes;
 let restore: () => void;
 beforeEach(() => {
   window.location.hash = '';
+  localStorage.clear();
   restore = stubReactFlow();
 });
 afterEach(() => {
@@ -183,6 +185,44 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
     expect(await screen.findByLabelText('Password')).toBeDefined();
     expect(api.calls).toContain('POST /logout {}');
+  });
+
+  it('collapses its top bar to the page’s title: on a phone at first, and once a tab is followed', async () => {
+    fakeApi({
+      ...GRAPH(),
+      'GET /session': [200, { authenticated: true }],
+      'GET /instance': [200, HEALTH],
+      'GET /drift': [200, []],
+      'GET /events?type=core.drift&limit=50&hours=168': [200, []],
+    });
+    stubPhone();
+    render(<App />);
+    const bar = await screen.findByRole('banner');
+    expect(bar.textContent).toBe('Graph');
+    expect(within(bar).queryByRole('navigation')).toBeNull();
+    const open = within(bar).getByRole('button', { name: 'Show the menu' });
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(open);
+    expect(within(bar).getByRole('button', { name: 'Log out' })).toBeDefined();
+    expect(
+      within(bar).getByRole('button', { name: 'Hide the menu' }).getAttribute('aria-expanded')
+    ).toBe('true');
+    fireEvent.click(within(bar).getByRole('link', { name: 'Drift' }));
+    window.location.hash = '#/drift';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(bar.textContent).toBe('Drift'));
+    expect(localStorage.getItem('mbt.header')).toBe('closed');
+    cleanup();
+    // On a desktop it opens at first, and a tab followed leaves it open.
+    localStorage.clear();
+    stubPhone(false);
+    render(<App />);
+    const wide = await screen.findByRole('banner');
+    fireEvent.click(within(wide).getByRole('link', { name: 'Drift' }));
+    expect(within(wide).getByRole('navigation', { name: 'main' })).toBeDefined();
+    fireEvent.click(within(wide).getByRole('button', { name: 'Hide the menu' }));
+    expect(within(wide).queryByRole('navigation')).toBeNull();
+    expect(localStorage.getItem('mbt.header')).toBe('closed');
   });
 
   it('comes back to the page after a restart, still logged in, and says so', async () => {

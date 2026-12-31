@@ -324,6 +324,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         owner="1000000002"
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     const note = await screen.findByRole('note', { name: 'sends to the owner' });
@@ -339,6 +340,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         output={port('chat-out', { owner: true })}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect(screen.getByRole('note', { name: 'sends to the owner' }).textContent).toContain(
@@ -353,6 +355,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         output={port('chat-out', { owner: true })}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect(screen.queryByRole('note', { name: 'sends to the owner' })).toBeNull();
@@ -368,6 +371,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         output={port('chat-out', { single: { expected: "its bot's @username" } })}
         change={vi.fn()}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect(screen.getByText(/It sends to exactly one chat, its bot's @username/u)).toBeDefined();
@@ -380,6 +384,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         input={port('chat-in', { sameAs: 'chat' })}
         change={vi.fn()}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect(screen.getByText(/It reads the one chat its/u).textContent).toContain('chat output');
@@ -396,6 +401,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         connector={{ id: 'bot', plugin: 'bot' }}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     const replies = screen.getByLabelText('replies') as HTMLInputElement;
@@ -409,6 +415,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         connector={{ id: 'bot', plugin: 'bot' }}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect((screen.getByLabelText('replies') as HTMLInputElement).checked).toBe(false);
@@ -440,6 +447,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         input={input}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect(screen.getByRole('note').textContent).toContain('it answers nowhere');
@@ -465,6 +473,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         input={input}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect(screen.queryByRole('note')).toBeNull();
@@ -491,6 +500,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         connector={{ id: 'bot', plugin: 'bot' }}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     const user = screen.getByLabelText('seconds between two answers to one person');
@@ -514,6 +524,7 @@ describe('an edge whose chats are its node’s only setting (D97)', () => {
         connector={{ id: 'bot', plugin: 'bot' }}
         change={change}
         remove={vi.fn()}
+        close={vi.fn()}
       />
     );
     expect(

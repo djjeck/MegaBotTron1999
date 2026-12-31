@@ -32,6 +32,7 @@ const form = (instances: { id: string; plugin: string; used: boolean }[], used: 
       instances={instances.map((i) => ({ ...i, created: 0 }))}
       add={add}
       cancel={vi.fn()}
+      close={vi.fn()}
     />
   );
   return add;

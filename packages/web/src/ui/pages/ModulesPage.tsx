@@ -8,7 +8,7 @@
  *
  * At the page's top (bot-os.md D198): **Upgrade** checks the modules from links for updates
  * (`POST /modules/updates`), installs each one found, and restarts the instance to load them; it
- * says so when there is none. **Add a module** opens the form that installs one, closed by its ×.
+ * says so when there is none. **Add a module** opens the form that installs one, closed by its ✕.
  * Any change that needs a restart to load (an install, an upgrade, a rollback, a removal, a restore)
  * restarts the instance by itself once it is made: the page has no restart button of its own.
  *
@@ -42,7 +42,7 @@ import type {
 } from '#src/ui/api.ts';
 import { api, seg, upload } from '#src/ui/api.ts';
 import type { PageProps } from '#src/ui/App.tsx';
-import { Icon } from '#src/ui/graph/Icon.tsx';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
 import { useLoad } from '#src/ui/hooks.ts';
 import type { FolderFile } from '#src/ui/module-folder.ts';
 import {
@@ -171,7 +171,10 @@ function ConfirmRemove(props: {
   return (
     <div className="overlay">
       <div className="card review" role="dialog" aria-modal="true" aria-label="remove module">
-        <h2>Remove {name}?</h2>
+        <div className="panel-head">
+          <h2>Remove {name}?</h2>
+          <CloseButton disabled={props.busy} close={props.cancel} />
+        </div>
         <p>
           <strong>{m.id}</strong> is moved aside, as its previous version
           {m.previous === undefined ? '' : `, in place of ${m.previous}`}: <strong>Restore</strong>{' '}
@@ -561,19 +564,14 @@ export function ModulesPage({ loggedOut, restarted }: PageProps) {
         >
           <div className="panel-head">
             <h2>Add a module</h2>
-            <button
-              type="button"
-              className="close"
-              aria-label="close"
-              onClick={() => {
+            <CloseButton
+              close={() => {
                 setAdding(false);
                 setFound(undefined);
                 setFile(undefined);
                 setLink('');
               }}
-            >
-              <Icon name="x" />
-            </button>
+            />
           </div>
           <p>
             Choose a module&apos;s folder, or a repository&apos;s that holds several (a clone or a

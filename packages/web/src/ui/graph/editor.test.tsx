@@ -70,8 +70,8 @@ describe('the graph editor', () => {
     expect(
       within(review)
         .getAllByRole('button')
-        .map((b) => b.textContent)
-    ).toEqual(['×', 'Apply', 'Revert']);
+        .map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    ).toEqual(['Close, keeping the changes', 'Apply', 'Revert']);
     await waitFor(() =>
       expect(
         (within(review).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled

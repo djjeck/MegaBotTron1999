@@ -8,7 +8,9 @@
  * Its shell: a top bar whose tabs are the pages (the tab selected is the page's title), the page
  * between, which alone scrolls, and a bottom bar for small print, such as diagnostics: the release
  * the instance runs and its commit, how long it has run and its memory (`GET /instance`, read every
- * minute and after a restart). The bars stay where they are. Read with it, whether the instance
+ * minute and after a restart). The bars stay where they are. The top bar collapses to one slim row,
+ * the page's title and the button that opens it again (D256): as last chosen in this browser, else
+ * collapsed on a phone, where following a tab collapses it again. Read with it, whether the instance
  * now serves another app than the page runs (`stale.ts`, an upgrade while the page stayed open):
  * a banner then says so, with a button that reloads the page (#74).
  * Every page is reached by the URL's hash (`#/admin`); a page added here is a line of `PAGES`. A
@@ -23,7 +25,8 @@ import type { InstanceHealth } from './api.ts';
 import { api } from './api.ts';
 import type { Sheet } from './graph/GraphPage.tsx';
 import { GraphPage } from './graph/GraphPage.tsx';
-import { duration, useRoute } from './hooks.ts';
+import { Icon } from './graph/Icon.tsx';
+import { duration, isPhone, useOpen, useRoute } from './hooks.ts';
 import { Login } from './Login.tsx';
 import { ADMIN_SECTIONS, AdminPage } from './pages/AdminPage.tsx';
 import { DriftPage } from './pages/DriftPage.tsx';
@@ -58,6 +61,9 @@ export interface Page {
 
 /** How long a restart's note stays before it goes by itself; dismiss takes it away sooner. */
 export const NOTICE_MS = 30_000;
+
+/** Where this browser keeps the top bar open or collapsed. */
+const HEADER_KEY = 'mbt.header';
 
 /** The pages, in the menus' order; the first is the home page. */
 export const PAGES: Page[] = [
@@ -135,6 +141,7 @@ export function App() {
   const [session, setSession] = useState<'unknown' | 'in' | 'out'>('unknown');
   const [note, setNote] = useState<string>();
   const route = useRoute();
+  const [menuOpen, setMenuOpen] = useOpen(HEADER_KEY);
   // A restart's note, and the page's generation, bumped by a restart so that it loads afresh.
   const [notice, setNotice] = useState<string>();
   const [generation, setGeneration] = useState(0);
@@ -192,7 +199,14 @@ export function App() {
     viewAt === undefined ? resolve(route) : { page: VIEW_PAGE, section: viewAt };
   const root = viewAt === undefined ? '' : '../../';
   const link = (p: Page) => (
-    <a key={p.route} href={`${root}#/${p.route}`} aria-current={p === current ? 'page' : undefined}>
+    <a
+      key={p.route}
+      href={`${root}#/${p.route}`}
+      aria-current={p === current ? 'page' : undefined}
+      onClick={() => {
+        if (isPhone()) setMenuOpen(false);
+      }}
+    >
       {p.title}
     </a>
   );
@@ -201,11 +215,25 @@ export function App() {
   };
   return (
     <div className="shell">
-      <header>
-        <strong className="brand">MegaBotTron1999</strong>
-        <nav aria-label="main">{PAGES.map(link)}</nav>
-        <button type="button" onClick={logout}>
-          Log out
+      <header className={menuOpen ? undefined : 'collapsed'}>
+        <strong className="brand">{menuOpen ? 'MegaBotTron1999' : current.title}</strong>
+        {menuOpen ? (
+          <>
+            <nav aria-label="main">{PAGES.map(link)}</nav>
+            <button type="button" onClick={logout}>
+              Log out
+            </button>
+          </>
+        ) : null}
+        <button
+          type="button"
+          className="menu-button"
+          aria-label={menuOpen ? 'Hide the menu' : 'Show the menu'}
+          title={menuOpen ? 'Hide the menu' : 'Show the menu'}
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          <Icon name="list" stroke={2.4} />
         </button>
       </header>
       <main

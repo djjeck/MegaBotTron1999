@@ -6,11 +6,13 @@
  * - **existing**: an instance of the same plugin kept already (`GET /instances`), with whether a
  *   node uses it and when one last did.
  *
- * Add is the panel's live button (graph-editor.md §5); Cancel goes back to the list.
+ * Add is the panel's live button (graph-editor.md §5); Cancel goes back to the list, and the ✕
+ * closes the panel.
  */
 import type { FormEvent } from 'react';
 import { useState } from 'react';
 import type { AvailablePlugin, InstanceInfo } from '#src/ui/api.ts';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
 import { freeId, idProblem, NODE_ID } from './draft.ts';
 import { Icon } from './Icon.tsx';
 import { kindOf } from './kinds.ts';
@@ -33,7 +35,9 @@ export function AddNode(props: {
   usedInstances: ReadonlySet<string>;
   instances: readonly InstanceInfo[];
   add: (node: NewNode) => void;
+  /** Back to the list of plugins. */
   cancel: () => void;
+  close: () => void;
 }) {
   const { plugin } = props;
   const [id, setId] = useState(() => freeId(plugin.id, props.nodes));
@@ -83,6 +87,7 @@ export function AddNode(props: {
             <span className="muted"> from module {plugin.module}</span>
           )}
         </div>
+        <CloseButton close={props.close} />
       </div>
       <p className="lede">{plugin.description}</p>
       <form onSubmit={submit}>

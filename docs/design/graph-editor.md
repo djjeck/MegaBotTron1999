@@ -55,8 +55,8 @@ The pictures, light and dark (`img/`):
   the zoom, so the map never moves (D112).
 - **Zoom swaps what is drawn.** Text under about 9 px on screen is noise: as the owner zooms out,
   the card draws less, and at last only its kind's icon (§7).
-- **Desktop first.** Port names show on hover; on a phone the owner opens views and turns nodes on
-  and off, from the node's panel.
+- **Desktop first.** Port names show on hover; on a phone the map comes first, its chrome collapsed
+  (§9), and the owner opens views and turns nodes on and off, from the node's panel.
 
 ## 2. Kinds: colour and icon
 
@@ -269,7 +269,10 @@ D60).
     (ghost), and the check's pill (dashed amber, _2 warnings_; dashed red, _1 refusal blocks Apply_,
     which greys Apply). Nothing pending: _No changes_, grey;
   - **Find a node**, `/` to focus; Enter selects and pans to it;
-  - drilled in: a second row, Back to map and the breadcrumb.
+  - drilled in: a second row, Back to map and the breadcrumb;
+  - at its head, a chevron collapses it to one compact row with what needs the owner: the instance's
+    dot, Apply n while something is pending, the refusals and the warnings as an icon and a count,
+    and, drilled in, Back to map. `/` opens it with Find focused.
 - **The legend is the filter**, a panel at the left, 222 wide, under the toolbar:
   - **Kinds**: a chip per kind present, in its family with its icon and count; a click hides that
     kind. A hidden kind shows a dashed, struck-through chip, so a filter left on is never invisible;
@@ -279,6 +282,16 @@ D60).
   - hidden, it is one button that says how many filters are on.
 - **A filter never moves a node:** what it hides fades to 25 % and takes no clicks, its edges with
   it. Hidden nodes still count in the subgraphs' health bars.
+- **Collapsed or open** (D256): the toolbar, the legend and the app's top bar (collapsed, the page's
+  title and the button that opens it) are each as last chosen in this browser; never chosen, open,
+  and collapsed on a phone (640 px wide or less).
+- **On a phone** the toolbar may take the map's whole width, Find on its first row; the side sheets'
+  tabs sit under it, and give way to the panel under the map while one is open; every button is
+  about 40 px high.
+- **Every panel has a ✕**, at the end of its head, which stays at its top as the rest scrolls: the
+  panel of a node or an edge (closing it deselects it and keeps the draft), the list of plugins and
+  the form of the one picked, the side sheets, the review. A click on the map closes a node's or an
+  edge's too.
 - **Side sheets** on the right edge, each opened by its tab: Text (the draft printed), Costs (the
   nodes by cost, D77) and Files (every node's files by size, D203), a node's name in them selecting
   it.
@@ -374,4 +387,4 @@ on the design first.
   path?) may be better.
 - **Pinned actions** are kept with the editor's view, per browser; the graph file may be the better
   place.
-- **Mobile:** the views and the switch, from the panel; nothing else is designed for it yet.
+- **Mobile:** the chrome collapses (§9); editing the graph's edges by touch is not designed yet.

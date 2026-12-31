@@ -203,6 +203,7 @@ describe('a Telegram-like connector’s panel, as a first setup sees it (D122)',
         groups={[]}
         change={() => {}}
         remove={() => {}}
+        close={() => {}}
         kill={() => {}}
         cleared={false}
         clearStop={() => {}}
@@ -305,6 +306,7 @@ describe('a sensitive config field (D124)', () => {
         groups={[]}
         change={change}
         remove={() => {}}
+        close={() => {}}
         kill={() => {}}
         cleared={false}
         clearStop={() => {}}

@@ -36,11 +36,14 @@
  *   connection (`GET /accounts`, also on its cards), its cost, and while it runs its status, its
  *   settings in force and its reads and actions.
  *
- * The page is the map, filling the area between the app's bars: its minimap at the top right, the
- * map's bar at the top left (the instance's switches, then what the draft needs: its review, its
- * problems and warnings, the selection and its kill), the zoom controls and the legend at the
- * bottom left, and Add a node, a floating button, at the bottom right. The panel of what is
- * selected opens beside it (below it on a phone).
+ * The page is the map, filling the area between the app's bars: the map's bar at the top left (the
+ * instance's switches, then what the draft needs: its review, its problems and warnings, the
+ * selection and its kill), the zoom controls and the legend at the bottom left, and Add a node, a
+ * floating button, at the bottom right. The bar and the legend each collapse, as last chosen in
+ * this browser, else collapsed on a phone (D256); collapsed, the bar is one row with what needs the
+ * owner: whether the instance is on, Apply, the refusals and warnings, and Back to map. The panel of
+ * what is selected opens beside the map (below it on a phone); its ✕ closes it, deselecting it, as
+ * a click on the map does, and keeps the draft.
  *
  * A saved graph refused at the last start (`GET /status`, `graph.refused`) runs no node: it is
  * shown first, for the owner to fix. While the instance loads its plugins in the background
@@ -59,7 +62,7 @@
  * `attention`, D136) under the in cards. A
  * subgraph's label zooms to it; resting on a node or a subgraph's label dims what it does not reach.
  */
-import type { Connection, Edge, FinalConnectionState, Node } from '@xyflow/react';
+import type { Connection, Edge, FinalConnectionState, FitViewOptions, Node } from '@xyflow/react';
 import { Background, Panel, ReactFlow, useEdgesState, useNodesState } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -80,7 +83,8 @@ import type {
 } from '#src/ui/api.ts';
 import { api, ApiError, seg } from '#src/ui/api.ts';
 import type { PageProps } from '#src/ui/App.tsx';
-import { useLoad } from '#src/ui/hooks.ts';
+import { CloseButton } from '#src/ui/CloseButton.tsx';
+import { isPhone, useLoad, useOpen } from '#src/ui/hooks.ts';
 import { Restart } from '#src/ui/Restart.tsx';
 import type { NewNode } from './AddNode.tsx';
 import { AddNode } from './AddNode.tsx';
@@ -182,8 +186,26 @@ import type { TrayDo } from './tray.ts';
 import { ZoomScale } from './ZoomScale.tsx';
 import '@xyflow/react/dist/style.css';
 
-/** Where this browser keeps the legend open or closed. */
+/** Where this browser keeps the legend, and the toolbar, open or closed. */
 const LEGEND_KEY = 'mbt.graph.legend';
+const TOOLBAR_KEY = 'mbt.graph.toolbar';
+
+/**
+ * How the map is fitted drilled into a subgraph: clear of the toolbar and the legend as they are,
+ * so that the subgraph's box shows its buttons (§8). On a phone an open legend is over the map,
+ * which has no room beside it.
+ */
+const drilledFit = (toolbar: boolean, legend: boolean): FitViewOptions => ({
+  maxZoom: 1,
+  padding: isPhone()
+    ? { top: toolbar ? '270px' : '80px', left: '16px', right: '48px', bottom: '120px' }
+    : {
+        top: toolbar ? '190px' : '90px',
+        left: legend ? '260px' : '60px',
+        right: '60px',
+        bottom: '40px',
+      },
+});
 
 const NODE_TYPES = { plugin: PluginNode, subgraph: SubgraphNode, deck: DeckNode, stub: StubNode };
 
@@ -357,23 +379,11 @@ export function GraphPage({
   const [snap, setSnap] = useState(0);
   /** How many times the drawing was laid out anew: its edges fade in each time. */
   const [reflows, setReflows] = useState(0);
-  /** The legend's filter (D181, §9): kinds hidden, states shown alone; the legend open or not. */
+  /** The legend's filter (D181, §9): kinds hidden, states shown alone. */
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
-  const [legendOpen, setLegendOpen] = useState(() => {
-    try {
-      return localStorage.getItem(LEGEND_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
-  const showLegend = useCallback((open: boolean) => {
-    setLegendOpen(open);
-    try {
-      localStorage.setItem(LEGEND_KEY, open ? 'open' : 'closed');
-    } catch {
-      // Kept for this visit only.
-    }
-  }, []);
+  const [legendOpen, setLegendOpen] = useOpen(LEGEND_KEY);
+  const [toolbarOpen, setToolbarOpen] = useOpen(TOOLBAR_KEY);
+  const showToolbar = useCallback(() => setToolbarOpen(true), [setToolbarOpen]);
   const subgraphAction = useCallback((name: string, what: 'drill' | 'up') => {
     setDrilled(what === 'drill' ? name : undefined);
   }, []);
@@ -1544,7 +1554,14 @@ export function GraphPage({
 
   const closeReview = useCallback(() => setPanel(undefined), []);
 
-  /** Selects one edge alone, as a click on it does, so that its panel opens. */
+  /** Nothing selected, on the map too, so that the panel of what was is closed; the draft is kept. */
+  const deselect = (): void => {
+    pendingSelect.current = undefined;
+    setNodes((ns) => ns.map((n) => (n.selected === true ? { ...n, selected: false } : n)));
+    setEdges((es) => es.map((e) => (e.selected === true ? { ...e, selected: false } : e)));
+    setSelected({ nodes: [], edges: [] });
+  };
+
   /** Selects a node, opening its panel (from the costs' table). */
   const selectNode = (id: string): void => {
     setNodes((ns) =>
@@ -1555,6 +1572,7 @@ export function GraphPage({
     setPanel(undefined);
   };
 
+  /** Selects one edge alone, as a click on it does, so that its panel opens. */
   const openEdge = (key: string): void => {
     setNodes((ns) => ns.map((n) => (n.selected === true ? { ...n, selected: false } : n)));
     setEdges((es) => es.map((e) => ({ ...e, selected: e.id === key })));
@@ -1679,6 +1697,7 @@ export function GraphPage({
         instances={instances.data ?? []}
         add={added}
         cancel={() => setPanel('palette')}
+        close={() => setPanel(undefined)}
       />
     );
   else if (shownNode !== undefined) {
@@ -1727,6 +1746,7 @@ export function GraphPage({
           change((g) => removeNode(g, shownNode.id));
           setSelected({ nodes: [], edges: [] });
         }}
+        close={deselect}
         kill={kill}
         saved={saved?.nodes.find((n) => n.id === shownNode.id)}
         edges={draft.edges}
@@ -1788,12 +1808,15 @@ export function GraphPage({
           change((g) => removeEdge(g, edgeKey(shownEdge)));
           setSelected({ nodes: [], edges: [] });
         }}
+        close={deselect}
       />
     );
   }
 
   const off = status.data?.off;
   const refusals = check?.ok === false ? check.problems.length : 0;
+  const refusalText = `${refusals} ${refusals === 1 ? 'refusal blocks' : 'refusals block'} Apply`;
+  const warningText = `${warningCount} warning${warningCount === 1 ? '' : 's'}`;
   // What the next Apply makes: the diff from the saved file, and each stop cleared.
   const diff = check?.diff;
   const changeCount =
@@ -1913,23 +1936,40 @@ export function GraphPage({
               selectionKeyCode="Shift"
               fitView
               // A graph of one node is not drawn at its largest: at most its own size.
-              // Drilled in, clear of the toolbar's two rows and the legend, so that the subgraph's box
-              // shows its buttons (§8).
               fitViewOptions={
-                folding.drill === undefined
-                  ? { maxZoom: 1 }
-                  : {
-                      maxZoom: 1,
-                      padding: { top: '190px', left: '260px', right: '60px', bottom: '40px' },
-                    }
+                folding.drill === undefined ? { maxZoom: 1 } : drilledFit(toolbarOpen, legendOpen)
               }
               minZoom={0.2}
             >
               <Background />
               <ZoomScale />
               {/* The toolbar (§9): the instance, the draft, Find; drilled in, where it is. */}
-              <Panel position="top-left" className="map-bar">
-                {off === undefined ? null : (
+              <Panel
+                position="top-left"
+                className={`map-bar${toolbarOpen ? '' : ' collapsed'}`}
+                role="group"
+                aria-label="toolbar"
+              >
+                <button
+                  type="button"
+                  className="ghost toggle"
+                  aria-label={toolbarOpen ? 'Hide the toolbar' : 'Show the toolbar'}
+                  title={toolbarOpen ? 'Hide the toolbar' : 'Show the toolbar'}
+                  aria-expanded={toolbarOpen}
+                  onClick={() => setToolbarOpen(!toolbarOpen)}
+                >
+                  <Icon name={toolbarOpen ? 'chev-d' : 'chev-r'} stroke={2.4} />
+                </button>
+                {off === undefined ? null : !toolbarOpen ? (
+                  <span
+                    className={`instance ${off ? 'off' : 'on'}`}
+                    role="img"
+                    aria-label={`Instance ${off ? 'off' : 'on'}`}
+                    title={`Instance ${off ? 'off' : 'on'}`}
+                  >
+                    <span className="dot" />
+                  </span>
+                ) : (
                   <span className="instance-switches" role="group" aria-label="the instance">
                     <span className={`instance ${off ? 'off' : 'on'}`}>
                       <span className="dot" aria-hidden="true" />
@@ -1965,7 +2005,7 @@ export function GraphPage({
                   </span>
                 )}
                 <span className="draft-group" role="group" aria-label="the draft">
-                  {dirty ? (
+                  {!dirty && !toolbarOpen ? null : dirty ? (
                     <>
                       <button
                         type="button"
@@ -1977,9 +2017,11 @@ export function GraphPage({
                         <Icon name="apply" stroke={2.4} /> Apply
                         <span className="count">{changeCount}</span>
                       </button>
-                      <button type="button" className="ghost" onClick={() => revert(dirty)}>
-                        <Icon name="undo" stroke={2.4} /> Discard
-                      </button>
+                      {toolbarOpen ? (
+                        <button type="button" className="ghost" onClick={() => revert(dirty)}>
+                          <Icon name="undo" stroke={2.4} /> Discard
+                        </button>
+                      ) : null}
                     </>
                   ) : (
                     <span className="no-changes">
@@ -1990,42 +2032,52 @@ export function GraphPage({
                     <button
                       type="button"
                       className="check-pill bad"
+                      aria-label={refusalText}
                       title={(check?.problems ?? []).map((p) => p.text).join('\n')}
                       onClick={() => setPanel('review')}
                     >
-                      <Icon name="refused" stroke={2.4} /> {refusals}{' '}
-                      {refusals === 1 ? 'refusal blocks' : 'refusals block'} Apply
+                      <Icon name="refused" stroke={2.4} /> {toolbarOpen ? refusalText : refusals}
                     </button>
                   )}
                   {warningCount === 0 ? null : (
                     <button
                       type="button"
                       className="check-pill warn"
+                      aria-label={warningText}
                       title={(check?.warnings ?? []).map((w) => w.text).join('\n')}
                       onClick={() => setPanel('review')}
                     >
-                      <Icon name="warning" stroke={2.4} /> {warningCount} warning
-                      {warningCount === 1 ? '' : 's'}
+                      <Icon name="warning" stroke={2.4} />{' '}
+                      {toolbarOpen ? warningText : warningCount}
                     </button>
                   )}
                 </span>
-                <FindNode nodes={findable} find={findNode} />
-                {killable.length === 0 ? null : (
+                <FindNode nodes={findable} find={findNode} open={toolbarOpen} show={showToolbar} />
+                {killable.length === 0 || !toolbarOpen ? null : (
                   <button type="button" className="danger" onClick={() => kill(killable)}>
                     Kill selected ({killable.length})
                   </button>
                 )}
                 {folding.drill === undefined ? null : (
                   <nav className="crumbs" aria-label="where you are">
-                    <button type="button" onClick={() => setDrilled(undefined)}>
-                      <Icon name="back" stroke={2.4} /> Back to map
+                    <button
+                      type="button"
+                      aria-label="Back to map"
+                      title="Back to map"
+                      onClick={() => setDrilled(undefined)}
+                    >
+                      <Icon name="back" stroke={2.4} /> {toolbarOpen ? 'Back to map' : 'Map'}
                     </button>
-                    <span className="muted">Map</span>
-                    <Icon name="chev-r" stroke={2.4} />
-                    <strong>{folding.drill}</strong>
-                    <span className="muted">
-                      {draft.nodes.filter((n) => n.group === folding.drill).length} nodes
-                    </span>
+                    {toolbarOpen ? (
+                      <>
+                        <span className="muted">Map</span>
+                        <Icon name="chev-r" stroke={2.4} />
+                        <strong>{folding.drill}</strong>
+                        <span className="muted">
+                          {draft.nodes.filter((n) => n.group === folding.drill).length} nodes
+                        </span>
+                      </>
+                    ) : null}
                   </nav>
                 )}
               </Panel>
@@ -2038,7 +2090,7 @@ export function GraphPage({
                   filter={filter}
                   setFilter={setFilter}
                   open={legendOpen}
-                  setOpen={showLegend}
+                  setOpen={setLegendOpen}
                 />
               </Panel>
               {dragging === undefined ? null : <ColumnGuides {...dragging} />}
@@ -2079,100 +2131,96 @@ export function GraphPage({
           ) : null}
         </div>
         {side}
-      </div>
-      {/* The draft as text: a side sheet from the right, its tab riding on its edge (styles.css). */}
-      <div className={textOpen ? 'side-sheet open' : 'side-sheet'}>
-        <button
-          type="button"
-          className="sheet-tab"
-          aria-expanded={textOpen}
-          aria-controls="graph-text-sheet"
-          title={textOpen ? 'Close the draft as text' : 'The draft as text'}
-          onClick={() => setPanel(textOpen ? undefined : 'text')}
-        >
-          Text
-        </button>
-        <aside
-          id="graph-text-sheet"
-          className="details text"
-          aria-label="the draft as text"
-          aria-hidden={!textOpen}
-          inert={!textOpen}
-        >
-          <h2>
-            As text{' '}
-            <button type="button" className="link" onClick={() => setPanel(undefined)}>
-              close
-            </button>
-          </h2>
-          <p className="muted small">
-            The draft printed{dirty ? ', changes not applied included' : ''}: a node per line, then
-            a line per value of its config, then an edge per line.
-          </p>
-          <TextView text={check?.text} label="the draft as text" />
-        </aside>
-      </div>
-      {/* What each node costs (D77): a side sheet too, its tab under the text's. */}
-      <div className={costsOpen ? 'side-sheet second open' : 'side-sheet second'}>
-        <button
-          type="button"
-          className="sheet-tab"
-          aria-expanded={costsOpen}
-          aria-controls="graph-costs-sheet"
-          title={costsOpen ? 'Close the costs' : 'What each node costs'}
-          onClick={() => setPanel(costsOpen ? undefined : 'costs')}
-        >
-          Costs
-        </button>
-        <aside
-          id="graph-costs-sheet"
-          className="details"
-          aria-label="what each node costs"
-          aria-hidden={!costsOpen}
-          inert={!costsOpen}
-        >
-          <h2>
-            Costs{' '}
-            <button type="button" className="link" onClick={() => setPanel(undefined)}>
-              close
-            </button>
-          </h2>
-          <CostTable
-            plugins={status.data?.plugins ?? []}
-            select={selectNode}
-            {...(status.data?.boot?.times === undefined ? {} : { boot: status.data.boot.times })}
-            {...(status.data?.eventLoop === undefined ? {} : { eventLoop: status.data.eventLoop })}
-            {...(status.data?.eventLog === undefined ? {} : { eventLog: status.data.eventLog })}
-          />
-        </aside>
-      </div>
-      {/* Every node's files (D203): a side sheet too, its tab under the costs'. */}
-      <div className={filesOpen ? 'side-sheet third open' : 'side-sheet third'}>
-        <button
-          type="button"
-          className="sheet-tab"
-          aria-expanded={filesOpen}
-          aria-controls="graph-files-sheet"
-          title={filesOpen ? 'Close the files' : 'Every node’s files'}
-          onClick={() => setPanel(filesOpen ? undefined : 'files')}
-        >
-          Files
-        </button>
-        <aside
-          id="graph-files-sheet"
-          className="details"
-          aria-label="every node’s files"
-          aria-hidden={!filesOpen}
-          inert={!filesOpen}
-        >
-          <h2>
-            Files{' '}
-            <button type="button" className="link" onClick={() => setPanel(undefined)}>
-              close
-            </button>
-          </h2>
-          <FilesTable open={filesOpen} select={selectNode} />
-        </aside>
+        {/* The draft as text: a side sheet from the right, its tab riding on its edge (styles.css). */}
+        <div className={textOpen ? 'side-sheet open' : 'side-sheet'}>
+          <button
+            type="button"
+            className="sheet-tab"
+            aria-expanded={textOpen}
+            aria-controls="graph-text-sheet"
+            title={textOpen ? 'Close the draft as text' : 'The draft as text'}
+            onClick={() => setPanel(textOpen ? undefined : 'text')}
+          >
+            Text
+          </button>
+          <aside
+            id="graph-text-sheet"
+            className="details text"
+            aria-label="the draft as text"
+            aria-hidden={!textOpen}
+            inert={!textOpen}
+          >
+            <div className="panel-head">
+              <h2>As text</h2>
+              <CloseButton close={() => setPanel(undefined)} />
+            </div>
+            <p className="muted small">
+              The draft printed{dirty ? ', changes not applied included' : ''}: a node per line,
+              then a line per value of its config, then an edge per line.
+            </p>
+            <TextView text={check?.text} label="the draft as text" />
+          </aside>
+        </div>
+        {/* What each node costs (D77): a side sheet too, its tab under the text's. */}
+        <div className={costsOpen ? 'side-sheet second open' : 'side-sheet second'}>
+          <button
+            type="button"
+            className="sheet-tab"
+            aria-expanded={costsOpen}
+            aria-controls="graph-costs-sheet"
+            title={costsOpen ? 'Close the costs' : 'What each node costs'}
+            onClick={() => setPanel(costsOpen ? undefined : 'costs')}
+          >
+            Costs
+          </button>
+          <aside
+            id="graph-costs-sheet"
+            className="details"
+            aria-label="what each node costs"
+            aria-hidden={!costsOpen}
+            inert={!costsOpen}
+          >
+            <div className="panel-head">
+              <h2>Costs</h2>
+              <CloseButton close={() => setPanel(undefined)} />
+            </div>
+            <CostTable
+              plugins={status.data?.plugins ?? []}
+              select={selectNode}
+              {...(status.data?.boot?.times === undefined ? {} : { boot: status.data.boot.times })}
+              {...(status.data?.eventLoop === undefined
+                ? {}
+                : { eventLoop: status.data.eventLoop })}
+              {...(status.data?.eventLog === undefined ? {} : { eventLog: status.data.eventLog })}
+            />
+          </aside>
+        </div>
+        {/* Every node's files (D203): a side sheet too, its tab under the costs'. */}
+        <div className={filesOpen ? 'side-sheet third open' : 'side-sheet third'}>
+          <button
+            type="button"
+            className="sheet-tab"
+            aria-expanded={filesOpen}
+            aria-controls="graph-files-sheet"
+            title={filesOpen ? 'Close the files' : 'Every node’s files'}
+            onClick={() => setPanel(filesOpen ? undefined : 'files')}
+          >
+            Files
+          </button>
+          <aside
+            id="graph-files-sheet"
+            className="details"
+            aria-label="every node’s files"
+            aria-hidden={!filesOpen}
+            inert={!filesOpen}
+          >
+            <div className="panel-head">
+              <h2>Files</h2>
+              <CloseButton close={() => setPanel(undefined)} />
+            </div>
+            <FilesTable open={filesOpen} select={selectNode} />
+          </aside>
+        </div>
       </div>
       {restarting ? (
         <Restart

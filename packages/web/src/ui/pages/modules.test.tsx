@@ -185,8 +185,23 @@ describe('ModulesPage', () => {
     expect(within(dialog).getByText('The running instance has not loaded it.')).toBeDefined();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    // Closed by its ✕ too, which waits while the removal runs, as Cancel does.
+    fireEvent.click(within(cards).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'remove module' })).getByRole('button', {
+        name: 'close',
+      })
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(within(cards).getByRole('button', { name: 'Remove' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove cards' }));
+    expect(
+      (
+        within(screen.getByRole('dialog', { name: 'remove module' })).getByRole('button', {
+          name: 'close',
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
     expect(await screen.findByText('cards removed: Restore puts it back', {}, slow)).toBeDefined();
     expect(api.calls).toContain('DELETE /modules/cards');
     // Listed as removed, with Restore; not loaded, it needs no restart.

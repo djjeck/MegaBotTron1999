@@ -347,6 +347,7 @@ describe('a collection node’s panel (#76)', () => {
         groups={[]}
         change={() => {}}
         remove={() => {}}
+        close={() => {}}
         kill={() => {}}
         cleared={false}
         clearStop={() => {}}
