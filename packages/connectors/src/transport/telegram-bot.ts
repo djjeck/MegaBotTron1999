@@ -31,6 +31,9 @@
  * its store, and downloads one when its plugin's action `photo` asks; any other it refuses, saying
  * why.
  *
+ * A message's file (D255): kept and downloaded the same way (`file`), the latest `FILES_KEPT`; one
+ * over the Bot API's own limit for a bot's download is refused as too large, with the limit.
+ *
  * A conversation in a private chat (bot-os.md D237): a hold a node took on a person takes their next
  * message there after the gate and before every reader, the switchboard and every command (taps are
  * not held); a reply's buttons go as its inline keyboard in any chat, each carrying its command; and
@@ -50,6 +53,7 @@ import {
   type ConnectorEdited,
   type ConnectorPhotoOptions,
   type ConnectorSendOptions,
+  FileRefusal,
   FloodWait,
   type HoldRequest,
   type InboundDocument,
@@ -57,6 +61,8 @@ import {
   type InboundMedia,
   LIVE_GRACE_S,
   type Media,
+  type MessageFile,
+  messageFile,
   photoTooLarge,
   readDocument,
   sniffMime,
@@ -376,6 +382,72 @@ interface KeptPhoto {
 export const PHOTO_UNKNOWN =
   'a bot fetches only the photo of a message it heard or sent while it kept it (the Bot API fetches no message by its id, and a bot never hears another bot)';
 
+/** The store's document of the files of the messages it heard and sent (D255), as `PHOTOS_DOC`. */
+export const FILES_DOC = 'files';
+/** How many files it keeps (D255), the latest; and as many messages heard without one. */
+export const FILES_KEPT = 1000;
+/** The largest file the Bot API lets a bot download (`getFile`): 20 MB. */
+export const BOT_DOWNLOAD_MAX_BYTES = 20 * 1024 * 1024;
+
+/** A file kept (D255): its `file_id`, and what Telegram states of it. */
+interface KeptFile {
+  file: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+  width?: number;
+  height?: number;
+}
+
+/** Why the bot cannot fetch the file of a message it kept nothing of (D255). */
+export const FILE_UNKNOWN =
+  'a bot fetches only the file of a message it heard or sent while it kept it (the Bot API fetches no message by its id, and a bot never hears another bot)';
+
+/**
+ * A message's file (D255), of any kind the Bot API gives a `file_id` of; undefined without one. A
+ * type the Bot API leaves out is the one Telegram has for that kind.
+ */
+function fileOf(m: Message): KeptFile | undefined {
+  const sticker = m.sticker && {
+    ...m.sticker,
+    mime_type: m.sticker.is_animated
+      ? 'application/x-tgsticker'
+      : m.sticker.is_video
+        ? 'video/webm'
+        : 'image/webp',
+  };
+  const round = m.video_note && {
+    ...m.video_note,
+    mime_type: 'video/mp4',
+    width: m.video_note.length,
+    height: m.video_note.length,
+  };
+  const f: Omit<KeptFile, 'file'> & {
+    file_id: string;
+    file_name?: string;
+    mime_type?: string;
+    file_size?: number;
+  } = (m.animation ??
+    m.document ??
+    m.video ??
+    m.audio ??
+    m.voice ??
+    round ??
+    sticker ??
+    m.live_photo ??
+    m.game?.animation) as never;
+  if (f === undefined) return undefined;
+  return {
+    file: f.file_id,
+    ...opt('name', f.file_name),
+    ...opt('mime', f.mime_type),
+    ...(f.file_size === undefined ? {} : { size: f.file_size }),
+    ...(f.width === undefined || f.height === undefined
+      ? {}
+      : { width: f.width, height: f.height }),
+  };
+}
+
 /** How long a chat Telegram would not give (`getChat`) is not asked for again. */
 const UNKNOWN_TTL_MS = 10 * 60_000;
 
@@ -486,6 +558,10 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
   private readonly photos: Record<string, KeptPhoto>;
   /** The messages it heard without a photo, the latest, in memory only (D151): theirs is none. */
   private readonly plain = new Set<string>();
+  /** The files of the messages it heard and sent, as kept (D255). */
+  private readonly files: Record<string, KeptFile>;
+  /** The messages it heard without a file, the latest, in memory only (D255): theirs is none. */
+  private readonly fileless = new Set<string>();
 
   constructor(options: BotConnectorOptions) {
     super(options.account, 'telegram');
@@ -503,6 +579,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
     }
     this.ledger = new SeenLedger(options.store);
     this.photos = { ...(options.store?.read<Record<string, KeptPhoto>>(PHOTOS_DOC) ?? {}) };
+    this.files = { ...(options.store?.read<Record<string, KeptFile>>(FILES_DOC) ?? {}) };
     // First in the bot's chain, so it hears every message before the app's handlers.
     this.bot.on('message', async (ctx, next) => {
       const m = ctx.message;
@@ -555,7 +632,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
         m.text ?? m.caption ?? (document === undefined && media === undefined ? undefined : '');
       if (heard) {
         this.ledger.advance(key, m.message_id);
-        this.keep(m.chat.id, m.message_id, m.photo);
+        this.keep(m.chat.id, m);
       }
       // Taken by a hold on its sender (D237): no other reader, nor the switchboard or a command
       // after this, sees it.
@@ -916,7 +993,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
         ...captionOf(caption, format),
       });
       // Its chat by id, as Telegram answers it (a `@username` sent to, as written otherwise).
-      this.keep((sent.chat as Chat | undefined)?.id ?? to, sent.message_id, sent.photo);
+      this.keep((sent.chat as Chat | undefined)?.id ?? to, sent);
       const file = sent.photo.at(-1)?.file_id;
       return { id: String(sent.message_id), ...(file === undefined ? {} : { photo: file }) };
     };
@@ -1104,32 +1181,94 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
   }
 
   /**
-   * A message heard or sent, for `photo` (D151): its photo's largest size kept in its store, the
-   * latest `PHOTOS_KEPT`; a message without one remembered in memory, as many, as having none.
+   * A message heard or sent, for `photo` (D151) and `file` (D255): its photo's largest size and its
+   * file kept in its store, the latest `PHOTOS_KEPT` and `FILES_KEPT`; a message without one
+   * remembered in memory, as many, as having none. Paid media and a story, which may hold a file it
+   * is not given, are not remembered as having none.
    */
-  private keep(chat: number | string, message: number, photo: Message['photo']): void {
-    const key = `${chat} ${message}`;
-    const largest = photo?.at(-1);
-    if (largest === undefined) {
-      this.plain.add(key);
-      for (const old of this.plain) {
-        if (this.plain.size <= PHOTOS_KEPT) break;
-        this.plain.delete(old);
-      }
-      return;
-    }
-    delete this.photos[key];
-    this.photos[key] = {
-      file: largest.file_id,
-      width: largest.width,
-      height: largest.height,
-      ...(largest.file_size === undefined ? {} : { size: largest.file_size }),
-    };
+  private keep(chat: number | string, m: Message): void {
+    const key = `${chat} ${m.message_id}`;
+    const largest = m.photo?.at(-1);
+    if (largest === undefined) this.without(this.plain, key, PHOTOS_KEPT);
+    else
+      this.with(PHOTOS_DOC, this.photos, PHOTOS_KEPT, key, {
+        file: largest.file_id,
+        width: largest.width,
+        height: largest.height,
+        ...(largest.file_size === undefined ? {} : { size: largest.file_size }),
+      });
+    const file = fileOf(m);
+    if (file !== undefined) this.with(FILES_DOC, this.files, FILES_KEPT, key, file);
+    else if (m.paid_media === undefined && m.story === undefined)
+      this.without(this.fileless, key, FILES_KEPT);
+  }
+
+  /** Keeps `value` in `kept`, its latest `most`, written to its store as `doc`. */
+  private with<T>(doc: string, kept: Record<string, T>, most: number, key: string, value: T): void {
+    delete kept[key];
+    kept[key] = value;
     // The oldest first, as an object keeps its string keys in insertion order.
-    const keys = Object.keys(this.photos);
-    for (const old of keys.slice(0, Math.max(0, keys.length - PHOTOS_KEPT)))
-      delete this.photos[old];
-    this.o.store?.write(PHOTOS_DOC, this.photos);
+    const keys = Object.keys(kept);
+    for (const old of keys.slice(0, Math.max(0, keys.length - most))) delete kept[old];
+    this.o.store?.write(doc, kept);
+  }
+
+  /** Remembers a message as having none, among the latest `most`. */
+  private without(none: Set<string>, key: string, most: number): void {
+    none.add(key);
+    for (const old of none) {
+      if (none.size <= most) break;
+      none.delete(old);
+    }
+  }
+
+  /** The key `keep` keeps a message of `chat` by, a chat it monitors, by any of its names. */
+  private keyOf(chat: string, message: string): string {
+    const names = this.names.get(chat.toLowerCase()) ?? [chat];
+    const chats = this.chats;
+    if (chats !== undefined && !names.some((n) => chats.has(n.toLowerCase())))
+      throw new FileRefusal('refused', `${chat} is not a chat ${this.account} monitors`);
+    return `${names[0] ?? chat} ${message}`;
+  }
+
+  /**
+   * The file of message `message` in `chat` (bot-os.md D255), as `photo` fetches a photo: one it
+   * kept (`keep`), downloaded by its `file_id`. Null for a message it heard without one since it
+   * started; any other it refuses with why (`FILE_UNKNOWN`). Telegram judges the size: its refusal
+   * of a file over `BOT_DOWNLOAD_MAX_BYTES` is `too-large`.
+   */
+  async file(chat: string, message: string): Promise<MessageFile | null> {
+    const key = this.keyOf(chat, message);
+    const kept = this.files[key];
+    if (kept === undefined) {
+      if (this.fileless.has(key)) return null;
+      throw new FileRefusal(
+        'unsupported',
+        `no file of message ${message} in ${chat} kept: ${FILE_UNKNOWN}`
+      );
+    }
+    const download = this.o.download ?? ((id: string) => downloadFile(this.bot, id));
+    try {
+      return messageFile(await download(kept.file), kept);
+    } catch (e) {
+      const ms = floodMs(e);
+      if (ms !== undefined)
+        throw new FileRefusal('retry', `Telegram asks to wait ${ms / 1000} s`, {
+          retryAfterMs: ms,
+        });
+      if (e instanceof GrammyError && /file is too big/iu.test(e.description))
+        throw new FileRefusal(
+          'too-large',
+          `the file of message ${message} is more than the 20 MB the Bot API lets a bot download`,
+          {
+            ...(kept.size === undefined ? {} : { size: kept.size }),
+            limit: BOT_DOWNLOAD_MAX_BYTES,
+          }
+        );
+      throw new Error(
+        `the file of message ${message} could not be downloaded: ${e instanceof Error ? e.message : String(e)}`
+      );
+    }
   }
 
   /**
@@ -1140,11 +1279,7 @@ export class TelegramBotConnector extends ConnectorBase implements Connector {
    * (`PHOTO_UNKNOWN`): the Bot API fetches no message by its id.
    */
   async photo(chat: string, message: string): Promise<Media | null> {
-    const names = this.names.get(chat.toLowerCase()) ?? [chat];
-    const chats = this.chats;
-    if (chats !== undefined && !names.some((n) => chats.has(n.toLowerCase())))
-      throw new Error(`${chat} is not a chat ${this.account} monitors`);
-    const key = `${names[0] ?? chat} ${message}`;
+    const key = this.keyOf(chat, message);
     const kept = this.photos[key];
     if (kept === undefined) {
       if (this.plain.has(key)) return null;

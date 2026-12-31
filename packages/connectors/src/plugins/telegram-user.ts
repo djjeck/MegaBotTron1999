@@ -10,11 +10,13 @@
  * none (its surfaces, bot-os.md D63); each edge reads a subset (D62). At each connection it
  * catches up on what its readers' chats said while it was down (D62), keeping the last message id
  * seen in each chat in its store. Its interface offers `photo` (D151): a message's photo, fetched
- * by its id when a plugin bound to it asks.
+ * by its id when a plugin bound to it asks; and `file` (D255), its file, the same way.
  */
 import {
   commandIntervalS,
   definePlugin,
+  FILE_ACTION,
+  fileAction,
   liveGraceS,
   LoginNeeded,
   PHOTO_ACTION,
@@ -90,8 +92,9 @@ export function telegramUserPlugin(
       monitors: { config: 'chats', aliases: true },
       // Its credentials from a login in its node's panel, kept in its store (D116, D118).
       login: true,
-      // A message's photo, fetched on demand for the plugins an edge binds to it (D151).
-      interface: { actions: { photo: PHOTO_ACTION } },
+      // A message's photo (D151) and its file (D255), fetched on demand for the plugins an edge
+      // binds to it.
+      interface: { actions: { photo: PHOTO_ACTION, file: FILE_ACTION } },
     },
     create: (ctx) => {
       // Its credentials, sealed at rest under bot_os_key (D123).
@@ -121,7 +124,7 @@ export function telegramUserPlugin(
         return {
           connector: new LoginNeeded(ctx.account ?? account, 'telegram'),
           login,
-          interface: { actions: { photo: photoAction(undefined) } },
+          interface: { actions: { photo: photoAction(undefined), file: fileAction(undefined) } },
           stop: () => (held.delete(ctx.id), login.drop()),
         };
       }
@@ -148,7 +151,9 @@ export function telegramUserPlugin(
       return {
         connector,
         login,
-        interface: { actions: { photo: photoAction(connector, log) } },
+        interface: {
+          actions: { photo: photoAction(connector, log), file: fileAction(connector, log) },
+        },
         start: () => connector.start(),
         stop: async () => {
           held.delete(ctx.id);

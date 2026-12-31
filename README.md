@@ -317,6 +317,9 @@ export const greeter = definePlugin({
   size, at most 10 MiB; never with every message; without a photo of its own, a `telegram-user`
   message's link preview's picture (D250), Telegram's copy, never the URL itself. A bot can fetch
   only the photos of the messages it heard or sent (the Bot API fetches no message by its id).
+- **A message's file** (D255): fetched the same way (`actions.file`): any document, audio, voice
+  note, video, animation or sticker, whole, with its name, type and size, or why not with a reason a
+  plugin can act on. The shell sets no size limit; a bot downloads at most 20 MB (the Bot API's).
 - **Media** (D153): one core type for bytes and their type (`Media`:
   `{ data, mime, width?, height? }`, its kind read from the type), with its schema, the checks that
   the bytes are what they say, and one answer for an action that answers media (`MediaResult`:

@@ -23,10 +23,11 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
 
 - `src/index.ts` is the public API (`@megabottron1999/core`); plugins import nothing else.
 - `src/devkit.ts`: a core on a virtual clock with fake connectors, for tests and simulators; a fake
-  connector given the photos of its messages answers the action `photo` (D151); media made up for a
-  test and checked (`fakeMedia`, `assertMedia`, D153); a run's stores seeded with files as with
-  documents (`files`, D155), or kept on disk from one kit to the next (`dataDir`, D241: the Telegram
-  chat simulator's restart, `@megabottron1999/connectors/test/telegram-chat.ts`).
+  connector given the photos of its messages answers the action `photo` (D151), and given their
+  files, `file` (D255); media made up for a test and checked (`fakeMedia`, `assertMedia`, D153); a
+  run's stores seeded with files as with documents (`files`, D155), or kept on disk from one kit to
+  the next (`dataDir`, D241: the Telegram chat simulator's restart,
+  `@megabottron1999/connectors/test/telegram-chat.ts`).
 - `src/holds.ts`: a connector's holds on people's next messages in private chats (docs/bot-os.md
   D237, `Holds`, `HOLD_MAX_MS`), which `ConnectorBase.received` lets take a message first; a node
   takes one through its chat-in handle (`hold`).
@@ -46,6 +47,9 @@ file and hidden from every view of it (`src/sensitive.ts`, `hideSensitive`, D124
 - `src/message-photo.ts`: a message's photo fetched on demand (docs/bot-os.md D151): the action
   `photo({ chat, message })` a connector plugin offers on its interface over its connector's
   `photo`, answering a `MediaResult` (D153), and its size limit (`PHOTO_MAX_BYTES`).
+- `src/message-file.ts`: a message's file fetched on demand (docs/bot-os.md D255): the action
+  `file({ chat, message })`, over its connector's `file`, answering a `MessageFile` or why not with
+  a reason (`FileResult`, `FileRefusal`).
 - `src/boot.ts`, `src/held.ts`: the start in the background, once the wiring serves (docs/bot-os.md
   D143): the image's plugin packages, then the modules, each loaded on its own; a package or module
   that fails to load is told to the core, which holds the nodes of its plugins (`unloaded`) and

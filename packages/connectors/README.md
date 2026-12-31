@@ -134,7 +134,11 @@ its id (GramJS's `getMessages`, `downloadMedia` with the largest size's type, D2
 photo of its own, its link preview's picture (D250: Telegram's copy, the URL never fetched), waiting
 up to 30 s for its connection when asked while it connects; `telegram-bot`, which the Bot API lets
 fetch no message by its id, only the photos of the messages it heard or sent, the latest 1000 kept
-by their `file_id` in its store.
+by their `file_id` in its store. Both fetch a message's file the same way (D255, `actions.file`: any
+document, audio, voice note, video, animation or sticker, whole, with its name, type and size; else
+why not, with a reason): `telegram-user` by the message's id, whatever the file's size;
+`telegram-bot` the latest 1000 files it heard or sent, each at most the 20 MB the Bot API lets a bot
+download.
 
 - `anthropic`: the Claude API (the Anthropic SDK), whose jobs the plugins bound to it submit, with
   structured output by a zod schema, and images the model sees before the prompt's text (each a

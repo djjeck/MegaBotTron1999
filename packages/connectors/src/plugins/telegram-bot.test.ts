@@ -889,12 +889,16 @@ describe('the telegram-bot plugin’s photo (D151)', () => {
       asker(asked, { chat: String(GROUP), message: '7' })
     );
     expect(parseManifest(telegramBotPlugin().manifest).outputs['interface']).toMatchObject({
-      members: ['actions.photo'],
+      members: ['actions.photo', 'actions.file'],
     });
     await core.start();
     expect(asked).toEqual([
       { ok: false, error: `no photo of message 7 in ${GROUP} kept: ${PHOTO_UNKNOWN}` },
     ]);
+    // Its file the same way (D255).
+    expect(
+      await core.controls.act('telegram-bot', 'file', { chat: String(GROUP), message: '7' })
+    ).toMatchObject({ output: { ok: false, reason: 'unsupported' } });
     await core.stop();
   });
 

@@ -34,6 +34,15 @@ export interface Media {
   height?: number;
 }
 
+/**
+ * A message's file (D255): a `Media` with its size in bytes and, where the message gives it one,
+ * its name as the sender gave it (never to be taken as a path).
+ */
+export interface MessageFile extends Media {
+  size: number;
+  name?: string;
+}
+
 /** A media type: `type/subtype`, in lower case, no parameters. */
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u;
 
@@ -203,7 +212,7 @@ export function mediaField(limits: MediaLimits = {}) {
 }
 
 /**
- * What an action that answers media answers (D153; D151's `photo`, and any plugin's): the media,
+ * What an action that answers media answers (D153; D151's `photo`, D255's `file`, and any plugin's): the media,
  * `null` when there is none, or why not. A reader cannot tell where the bytes came from.
  */
 export type MediaResult = { ok: true; media: Media | null } | { ok: false; error: string };

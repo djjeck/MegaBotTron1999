@@ -35,6 +35,9 @@
  * largest size downloaded (`photo`); never with the message. Without a photo of its own, its link
  * preview's picture (D250), Telegram's copy: never the URL itself.
  *
+ * **A message's file** (D255): fetched on demand the same way (`file`), whole, whatever its size;
+ * Telegram's own limits are on what can be uploaded, so none is refused for it.
+ *
  * **The raw log** (D147): the last 8 hours of what it heard, fetched, sent and found missing, raw,
  * in its store (`raw-log.ts`), for debugging.
  *
@@ -48,6 +51,7 @@ import {
   type Connector,
   ConnectorBase,
   type ConnectorPhotoOptions,
+  FileRefusal,
   FloodWait,
   type HoldRequest,
   type Inbound,
@@ -56,6 +60,8 @@ import {
   type InboundMedia,
   LIVE_GRACE_S,
   type Media,
+  type MessageFile,
+  messageFile,
   NEEDS_LOGIN,
   photoFilename,
   photoTooLarge,
@@ -397,6 +403,69 @@ function photoOf(media: unknown): { photo: unknown; preview: boolean } | undefin
     default:
       return undefined;
   }
+}
+
+/** What of a message's document `file` reads (D255), as GramJS gives it, read defensively. */
+interface RawDocument {
+  mimeType?: string;
+  size?: number | { toString(): string };
+  attributes?: readonly unknown[];
+}
+
+/** The media that carry no file (D255); a photo is `photo`'s. */
+const FILELESS: ReadonlySet<string> = new Set([
+  'MessageMediaEmpty',
+  'MessageMediaPhoto',
+  'MessageMediaGeo',
+  'MessageMediaGeoLive',
+  'MessageMediaVenue',
+  'MessageMediaContact',
+  'MessageMediaDice',
+  'MessageMediaPoll',
+  'MessageMediaGiveaway',
+  'MessageMediaGiveawayResults',
+]);
+
+/**
+ * The document a message's `file` downloads (D255), from its media: its own, else its link
+ * preview's (Telegram's copy, as `photoOf`'s) or its game's; undefined for a message without one.
+ * Throws for a file no longer there (a self-destructing one, expired), and for media that may carry
+ * one this connector does not read (a story, paid media, any kind unknown to it): never as none.
+ */
+function documentOf(media: unknown): RawDocument | undefined {
+  if (media === undefined || media === null) return undefined;
+  const m = media as { document?: unknown; webpage?: unknown; game?: unknown };
+  const kind = classOf(media);
+  if (kind !== undefined && FILELESS.has(kind)) return undefined;
+  const within = (o: unknown): RawDocument | undefined => {
+    const d = (o as { document?: unknown } | null | undefined)?.document;
+    return classOf(d) === 'Document' ? (d as RawDocument) : undefined;
+  };
+  switch (kind) {
+    case 'MessageMediaDocument': {
+      const own = within(m);
+      if (own === undefined)
+        throw new FileRefusal('gone', 'Telegram no longer has the file of the message (expired)');
+      return own;
+    }
+    case 'MessageMediaWebPage':
+      return within(m.webpage);
+    case 'MessageMediaGame':
+      return within(m.game);
+    default:
+      throw new FileRefusal(
+        'unsupported',
+        `the message carries a ${kind ?? 'media of no kind'}, whose files are not read`
+      );
+  }
+}
+
+/** A document's size in pixels, from its attributes (a video's, a picture's, a sticker's). */
+function pixelsOf(d: RawDocument): { width?: number; height?: number } {
+  const a = d.attributes?.find((x) =>
+    ['DocumentAttributeVideo', 'DocumentAttributeImageSize'].includes(classOf(x) ?? '')
+  ) as { w?: number; h?: number } | undefined;
+  return a?.w === undefined || a.h === undefined ? {} : { width: a.w, height: a.h };
 }
 
 /** How long a failed start waits before the next. */
@@ -882,22 +951,9 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
    * `CONNECT_WAIT_MS` (D243). Its type is read from the bytes (a Telegram photo is a JPEG).
    */
   async photo(chat: string, message: string): Promise<Media | null> {
-    await this.whenConnected(CONNECT_WAIT_MS);
-    if (!this.monitors(chat)) throw new Error(`${chat} is not a chat ${this.account} monitors`);
-    const id = Number(message);
-    if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id) || id <= 0)
-      throw new Error(`${message} is not a message id`);
     const { client } = this.o;
     try {
-      const [m] = [
-        ...(await client.getMessages((await this.peer(chat)) as never, { ids: [id] })),
-      ] as (RawMessage | undefined | null)[];
-      if (
-        m === undefined ||
-        m === null ||
-        (m as { className?: string }).className === 'MessageEmpty'
-      )
-        throw new Error(`no message ${message} in ${chat}`);
+      const m = await this.fetched(chat, message);
       // A photo sent as such (not a picture sent as a file, a document), else its link preview's
       // (D250): Telegram's copy, the `Photo` itself, never the URL fetched.
       const picture = photoOf(m.media);
@@ -924,6 +980,60 @@ export class TelegramUserConnector extends ConnectorBase implements Connector {
       const ms = floodMs(e);
       throw ms === undefined ? e : new Error(`Telegram asks to wait ${ms / 1000} s`);
     }
+  }
+
+  /**
+   * The file of message `message` in `chat` (bot-os.md D255), fetched as `photo` fetches one: any
+   * document a message carries (`documentOf`), whole, in memory, whatever its size, its chunks read
+   * one network answer at a time. Null for a message without a file. Bytes that are not as many as
+   * Telegram states are a failed download, never answered.
+   */
+  async file(chat: string, message: string): Promise<MessageFile | null> {
+    try {
+      const document = documentOf((await this.fetched(chat, message)).media);
+      if (document === undefined) return null;
+      const got = await this.o.client.downloadMedia(document as never, {});
+      const bytes = got instanceof Uint8Array ? got : new Uint8Array(0);
+      const stated = document.size === undefined ? undefined : Number(String(document.size));
+      if (stated === undefined ? bytes.byteLength === 0 : bytes.byteLength !== stated)
+        throw new Error(
+          `the file of message ${message} could not be downloaded whole: ${bytes.byteLength} of ${stated ?? 'unknown'} bytes`
+        );
+      // Not a Buffer; copied only out of a memory it shares, as a large one does not.
+      const data =
+        bytes.byteLength === bytes.buffer.byteLength
+          ? new Uint8Array(bytes.buffer)
+          : new Uint8Array(bytes);
+      return messageFile(data, {
+        name: fileName(document.attributes),
+        mime: document.mimeType,
+        ...pixelsOf(document),
+      });
+    } catch (e) {
+      const ms = floodMs(e);
+      throw ms === undefined
+        ? e
+        : new FileRefusal('retry', `Telegram asks to wait ${ms / 1000} s`, { retryAfterMs: ms });
+    }
+  }
+
+  /**
+   * Message `message` of `chat`, a chat it monitors, fetched by its id for `photo` and `file`:
+   * asked while it connects, it waits for the connection (D243). Rejects with why not.
+   */
+  private async fetched(chat: string, message: string): Promise<RawMessage> {
+    await this.whenConnected(CONNECT_WAIT_MS);
+    if (!this.monitors(chat))
+      throw new FileRefusal('refused', `${chat} is not a chat ${this.account} monitors`);
+    const id = Number(message);
+    if (!/^\d+$/u.test(message) || !Number.isSafeInteger(id) || id <= 0)
+      throw new FileRefusal('refused', `${message} is not a message id`);
+    const [m] = [
+      ...(await this.o.client.getMessages((await this.peer(chat)) as never, { ids: [id] })),
+    ] as (RawMessage | undefined | null)[];
+    if (m === undefined || m === null || classOf(m) === 'MessageEmpty')
+      throw new FileRefusal('gone', `no message ${message} in ${chat}`);
+    return m;
   }
 
   /**

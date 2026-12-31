@@ -367,10 +367,24 @@ export {
   type MediaResult,
   mediaResultSchema,
   mediaSchema,
+  type MessageFile,
   sizeInWords,
   SNIFFED_MIMES,
   sniffMime,
 } from './media.ts';
+export {
+  type FetchFile,
+  FILE_ACTION,
+  FILE_REASONS,
+  fileAction,
+  type FileReason,
+  FileRefusal,
+  type FileRefusalDetails,
+  type FileRequest,
+  type FileResult,
+  fileResultSchema,
+  messageFile,
+} from './message-file.ts';
 export {
   type FetchPhoto,
   PHOTO_ACTION,

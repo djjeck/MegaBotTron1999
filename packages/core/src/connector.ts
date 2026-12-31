@@ -18,7 +18,7 @@ import {
   type CommandPhoto,
 } from './commands.ts';
 import { type HoldRequest, Holds } from './holds.ts';
-import { type Media } from './media.ts';
+import { type Media, type MessageFile } from './media.ts';
 import { type Limits, type TextFormat } from './outbox.ts';
 import { People, type PeopleQuery, type PeopleStore, type Person, type Rename } from './people.ts';
 
@@ -675,6 +675,14 @@ export interface Connector extends ConnectorHandle {
    * (`photoAction`) calls it, for the plugins an edge binds to the connector's interface.
    */
   photo?(chat: string, message: string): Promise<Media | null>;
+  /**
+   * Fetches the file of message `message` in `chat`, a chat it monitors (bot-os.md D255): its whole
+   * bytes, its type, its size and its name (`messageFile`); null when the message has none. Rejects
+   * with a `FileRefusal` to say why not with a reason; any other error is one to ask again after.
+   * Only its plugin's action `file` (`fileAction`) calls it, for the plugins an edge binds to the
+   * connector's interface.
+   */
+  file?(chat: string, message: string): Promise<MessageFile | null>;
   /**
    * The chats it can see, most recently active first, those matching `query.search` (bot-os.md
    * D63): what the owner picks the monitored chats and each edge's from. Rejects while it cannot

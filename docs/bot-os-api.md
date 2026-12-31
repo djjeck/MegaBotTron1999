@@ -2170,6 +2170,80 @@ the messages it hears and sends, the latest 1000, in its store (`photos`), and d
 `getFile` when asked; a message it heard without a photo since it started answers `null`, and any
 other is refused, saying so. `irc` offers no `photo`.
 
+**A message's file** (bot-os.md D255): beside `photo` and used alike, a connector may fetch the file
+of a message on demand, `file(chat, message)` (both Telegram connectors), which its plugin offers as
+the action `file` of its node's interface (`fileAction` and `FILE_ACTION`,
+`packages/core/src/message-file.ts`; the edge the permission, P6, P17). Any file a message carries:
+a document of any type, audio, a voice note, a video, a round video, an animation, a sticker. A
+photo sent as such is no file (`null`): `photo` answers it.
+
+```ts
+interface FileRequest {
+  chat: string; // a chat the connector monitors, by any of its names
+  message: string; // the network's id of the message (`Inbound.id`)
+}
+type FetchFile = (request: FileRequest) => Promise<FileResult>;
+type FileResult =
+  // a `MediaResult` (§4.18) too, for a reader of either
+  | { ok: true; media: MessageFile | null } // null: the message has no file
+  | {
+      ok: false;
+      error: string; // why not, in words
+      reason: 'gone' | 'unsupported' | 'too-large' | 'refused' | 'retry';
+      size?: number; // with `too-large`, the file's bytes where known
+      limit?: number; // with `too-large`, the most the network lets the account download
+      retryAfterMs?: number; // with `retry`, the wait the network asks for
+    };
+interface MessageFile extends Media {
+  size: number; // in bytes, those of `data`
+  name?: string; // as its sender gave it, where they did: never to be taken as a path
+}
+```
+
+It never throws. The `reason` says what to do next:
+
+- `gone`: the message is not there, or its file has expired. Asking again does not help.
+- `unsupported`: the connector has no way to it: a message a bot did not keep, or media whose files
+  it does not read (a story, paid media), never answered as `null`.
+- `too-large`: the network's own limit. The action has none of its own, `PHOTO_MAX_BYTES` included:
+  a file comes whole, in memory, and what a node may keep of it is its files' quota (§4.2).
+- `refused`: the request, not of that shape, for a chat not monitored or an id that is not one.
+- `retry`: anything else (not connected, a login needed, a flood wait, a failed download): nothing
+  says that the file is gone, so ask again later.
+
+`mime` is the type the network states, in lower case and without parameters (a `.ts` script may come
+as `video/mp2t`: its name tells), read from the bytes (`sniffMime`) where it states none, else
+`application/octet-stream`; `width` and `height` are there where both are stated. Each call is
+logged on the connector's node: the caller, the chat, the message and the bytes' count, never the
+bytes nor the name.
+
+`telegram-user` fetches the message by its id, however old, in a group or a private chat, sending
+nothing, and waits for its connection as `photo` does; without a file of its own, the message's link
+preview's (Telegram's copy), or its game's. Bytes that are not as many as Telegram states are a
+failed download (`retry`), never answered. Telegram limits what can be uploaded (2 GB, 4 GB from a
+Premium account), not what the account downloads, so it answers no `too-large`. `telegram-bot` keeps
+the `file_id` of the files of the messages it hears and sends, the latest 1000, in its store
+(`files`), as it does photos: a message heard without a file since it started answers `null`, any
+other `unsupported`; and a file over the 20 MB the Bot API lets a bot download, `too-large`
+(`BOT_DOWNLOAD_MAX_BYTES`). `irc` offers no `file`.
+
+A plugin that must also run beside a connector without `file` marks it optional in its input's
+contract (D214), and finds it absent there:
+
+```ts
+inputs: {
+  tg: {
+    type: 'interface',
+    plugin: 'telegram-user',
+    members: ['actions.photo'], // required
+    contract: { 'actions.file': { output: fileResultSchema, optional: true } },
+  },
+},
+// …
+const { actions } = ctx.use<{ actions: { photo: FetchPhoto; file?: FetchFile } }>('tg');
+const r = await actions.file?.({ chat: '-1001000000001', message: '4242' });
+```
+
 **Surfaces** (bot-os.md D63, D96): a connector may list the chats it can see,
 `surfaces({ search?, limit? })`, most recently active first, for the owner to pick from (the control
 API's `GET /accounts/<id>/surfaces`, §4.11), each a `Surface`: `id`, the name its config and edges
@@ -3027,19 +3101,21 @@ public API (`packages/core/src/devkit.ts`):
   on its interface, as a Telegram connector's does (§4.5): a plugin bound to
   `fakeConnectorPlugin('telegram-user', fake)` with members `actions.photo` asks it as it would
   live; a message heard with a link preview (`media: { kind: 'preview', url, photo: true }`,
-  bot-os.md D250) and given its picture is a `telegram-user` message whose preview has one. It
-  reacts (`react`, bot-os.md D231; none with `noReactions`, as `irc`), each reaction kept in `sent`
-  with its emoji as `text` (`''` to clear) and the message as `reactedTo`, and refused by `onSend`
-  as a send is. For a conversation (bot-os.md D237), it carries a reply's buttons (`replyButtons`,
-  kept with `tappable: true`), removes a message's buttons (`clearButtons`, kept with `text` `''`
-  and the message as `clearedOn`), edits a message (`editMessage`, bot-os.md D239, kept with its new
-  text as `text`, the message as `editedOn` and the `ConnectorEdit` as `edit`; a new picture, D240,
-  answering its id as a photo sent does, `replacesPhotos` but with `noPhotos`), deletes a message
-  (`deleteMessage`, bot-os.md D254, kept with `text` `''` and the message as `deletedOn`), and holds
-  a person's next message (`hold`), the deletion and the hold in any chat that does not start with
-  `#` or `-`, a private one as a test names it (`isPrivate`; a message held only when `hear` says
-  `private: true`). The plugins read it through their handles and send through their outboxes, as
-  they do live.
+  bot-os.md D250) and given its picture is a `telegram-user` message whose preview has one. Its
+  messages' files are given the same way (`files`: `{ chat, message, file }`, `file` a
+  `MessageFile`, a `FileRefusal`, or a string, a `retry`'s why; more with `giveFile`), for `file`
+  (D255). It reacts (`react`, bot-os.md D231; none with `noReactions`, as `irc`), each reaction kept
+  in `sent` with its emoji as `text` (`''` to clear) and the message as `reactedTo`, and refused by
+  `onSend` as a send is. For a conversation (bot-os.md D237), it carries a reply's buttons
+  (`replyButtons`, kept with `tappable: true`), removes a message's buttons (`clearButtons`, kept
+  with `text` `''` and the message as `clearedOn`), edits a message (`editMessage`, bot-os.md D239,
+  kept with its new text as `text`, the message as `editedOn` and the `ConnectorEdit` as `edit`; a
+  new picture, D240, answering its id as a photo sent does, `replacesPhotos` but with `noPhotos`),
+  deletes a message (`deleteMessage`, bot-os.md D254, kept with `text` `''` and the message as
+  `deletedOn`), and holds a person's next message (`hold`), the deletion and the hold in any chat
+  that does not start with `#` or `-`, a private one as a test names it (`isPrivate`; a message held
+  only when `hear` says `private: true`). The plugins read it through their handles and send through
+  their outboxes, as they do live.
 - **`fakeMedia(mime?, { size?, width?, height? })`** and **`assertMedia(value, limits?)`** (§4.18,
   bot-os.md D153): a `Media` made up for a test (a PNG by default), its first bytes those of its
   type where `sniffMime` reads it, padded to `size` (64 bytes by default): bytes that pass
@@ -4098,8 +4174,9 @@ interface MediaLimits {
   as every answer of the control API does: `JSON.stringify(value, bytesJson)`.
 
 **An action that answers media** answers a `MediaResult`: the media, `null` for none, or why not,
-never thrown; its manifest's `output` is `mediaResultSchema`. A plugin that keeps pictures answers
-them as a connector answers a message's photo, and its reader cannot tell which it asks:
+never thrown (a message's `file`, D255, one with a reason, its media with a name and a size); its
+manifest's `output` is `mediaResultSchema`. A plugin that keeps pictures answers them as a connector
+answers a message's photo, and its reader cannot tell which it asks:
 
 ```ts
 // quest-state: the picture of each room, fetched once through telegram-user's photo
@@ -4173,50 +4250,51 @@ its bytes is for later.
   refusal, such as `REACTION_INVALID`, rejected with Telegram's words, never retried); its
   interface's action `photo` (§4.5, D151) fetches the photo of a message it heard or sent, the
   latest 1000 kept by their `file_id` in its store (`photos`), any other refused with why (the Bot
-  API fetches no message by its id); `commandIntervalS` in its config is its queue's default
-  interval between two sends of a command (D73), and `unansweredAt`, `unansweredAtBy` its watchdog's
-  threshold (§4.6, D93). With `chats` in its config (picked among its chats, D96) it monitors only
-  those for the plugins; its surfaces are the chats it has seen and its owner (§4.5), and the
-  updates Telegram kept while it was down come marked `missed` (and `playback` once older than its
-  config's `liveGraceS`, 120 s by default, D83). Configured with its owner (`owner`, in its node's
-  config, picked among its chats and kept by id, D96), it is the instance's chat surface, the
-  owner's interactive control (§4.8, bot-os.md D56) (`telegram-surface.ts`): the switchboard on its
-  bot (`telegram-switchboard.ts`, on grammy-switchboard), the owner's controls answered in the
-  owner's chat, and the plugins' commands that the commands edges from its `commands` output serve
-  (D109), each answered only in the chats its edge names (a group, the owner's chat, every private
-  chat with `privateChats`) and listed in those chats' menus alone (the switchboard's, the owner's
-  chat; every private chat's; Telegram's `chat` scope for each other chat, a group's included, but a
-  group its gate refuses, and a group's for a command with `menuIn: 'private'`, D242, which lists it
-  in a person's chat named by its positive id alone) (`telegram-commands.ts`), an entry that would
-  cost Telegram's refusal of a whole menu (over a menu entry's limits, or past its 100th command,
-  `MENU_MAX`) left out of that menu and logged with its node and why, the rest set (D244), the menus
-  kept registered, a refused one retried and one set again when the bot joins its chat; in any
-  group, one answer of a command per user every 2 s and one a second (D160), and in another person's
-  private chat one per user every 2 s, or as often as its commands edge says (`userIntervalS`,
-  `chatIntervalS`, 0 for none, D252), each group its own throttles, the owner's chat none, and an
-  answer deleted when its handler asks (`deleteInGroupAfterMs`). It answers later too (D208,
-  `ChatSurface.answer`): a command by the reply address a plugin kept, where it would answer that
-  command now (a chat private by its positive id, a group by its id or the `@username` it has seen
-  it by), in reply, `reply_parameters` sent all the same if the message is gone; in the owner's chat
-  through the switchboard. A text sent in reply (`replyTo`, D208) goes with `reply_parameters` too.
-  Without an `owner` it is no surface, and its commands edges answer nothing. It tells the owner
-  nothing on its own (D94): a send with buttons (`SendOptions.buttons`, an `owner-notice` telling a
-  `told` notice) to the owner's chat goes through the surface's switchboard, whose taps run the
-  owner's commands as a card's do; to any other chat, the text alone. Nothing hands its bot out
-  (P9). Its gate (D128, `telegram-gate.ts`), each list picked among its chats: `groups`, `any` group
-  it is added to (default; `blockGroups` the ones it ignores even so) or `only` the groups in
-  `onlyGroups`; `people`, `anyone` (default; `blockPeople`, never its owner) or `only` the people
-  and bots in `onlyPeople`, its owner always allowed, listed or not; a list of the choice not made
-  is refused by its check. In a group it does not work in, nothing goes further: no message reaches
-  a reader, no command an edge or its surface. A command (or a tap on a button) of a person it does
-  not work for, in any chat, goes no further either, what they say still reaching the readers. Each
-  command dropped is recorded (`telegram-bot.denied`: `chat`, `chatTitle`, `sender`, `by` `group` or
-  `person`, `command`, `replied`; on the Events page) and counted in its node's view and on its
-  card; silent unless `denyReply` sets one line to answer a person with, at most once in 10 minutes
-  per person. Its `home` (D105) is the command of the owner's main card, as typed (`/menu`,
-  `/menu main`) or short (`menu`, `menu:main`), at most 64 bytes: the core's own cards on its
-  surface (`/plugins`, `/settings`) end with a button that runs it, labelled `homeLabel` (`🏠 Home`
-  by default); unset, they have none.
+  API fetches no message by its id), and `file` (D255) its file, the same way (`files`);
+  `commandIntervalS` in its config is its queue's default interval between two sends of a command
+  (D73), and `unansweredAt`, `unansweredAtBy` its watchdog's threshold (§4.6, D93). With `chats` in
+  its config (picked among its chats, D96) it monitors only those for the plugins; its surfaces are
+  the chats it has seen and its owner (§4.5), and the updates Telegram kept while it was down come
+  marked `missed` (and `playback` once older than its config's `liveGraceS`, 120 s by default, D83).
+  Configured with its owner (`owner`, in its node's config, picked among its chats and kept by id,
+  D96), it is the instance's chat surface, the owner's interactive control (§4.8, bot-os.md D56)
+  (`telegram-surface.ts`): the switchboard on its bot (`telegram-switchboard.ts`, on
+  grammy-switchboard), the owner's controls answered in the owner's chat, and the plugins' commands
+  that the commands edges from its `commands` output serve (D109), each answered only in the chats
+  its edge names (a group, the owner's chat, every private chat with `privateChats`) and listed in
+  those chats' menus alone (the switchboard's, the owner's chat; every private chat's; Telegram's
+  `chat` scope for each other chat, a group's included, but a group its gate refuses, and a group's
+  for a command with `menuIn: 'private'`, D242, which lists it in a person's chat named by its
+  positive id alone) (`telegram-commands.ts`), an entry that would cost Telegram's refusal of a
+  whole menu (over a menu entry's limits, or past its 100th command, `MENU_MAX`) left out of that
+  menu and logged with its node and why, the rest set (D244), the menus kept registered, a refused
+  one retried and one set again when the bot joins its chat; in any group, one answer of a command
+  per user every 2 s and one a second (D160), and in another person's private chat one per user
+  every 2 s, or as often as its commands edge says (`userIntervalS`, `chatIntervalS`, 0 for none,
+  D252), each group its own throttles, the owner's chat none, and an answer deleted when its handler
+  asks (`deleteInGroupAfterMs`). It answers later too (D208, `ChatSurface.answer`): a command by the
+  reply address a plugin kept, where it would answer that command now (a chat private by its
+  positive id, a group by its id or the `@username` it has seen it by), in reply, `reply_parameters`
+  sent all the same if the message is gone; in the owner's chat through the switchboard. A text sent
+  in reply (`replyTo`, D208) goes with `reply_parameters` too. Without an `owner` it is no surface,
+  and its commands edges answer nothing. It tells the owner nothing on its own (D94): a send with
+  buttons (`SendOptions.buttons`, an `owner-notice` telling a `told` notice) to the owner's chat
+  goes through the surface's switchboard, whose taps run the owner's commands as a card's do; to any
+  other chat, the text alone. Nothing hands its bot out (P9). Its gate (D128, `telegram-gate.ts`),
+  each list picked among its chats: `groups`, `any` group it is added to (default; `blockGroups` the
+  ones it ignores even so) or `only` the groups in `onlyGroups`; `people`, `anyone` (default;
+  `blockPeople`, never its owner) or `only` the people and bots in `onlyPeople`, its owner always
+  allowed, listed or not; a list of the choice not made is refused by its check. In a group it does
+  not work in, nothing goes further: no message reaches a reader, no command an edge or its surface.
+  A command (or a tap on a button) of a person it does not work for, in any chat, goes no further
+  either, what they say still reaching the readers. Each command dropped is recorded
+  (`telegram-bot.denied`: `chat`, `chatTitle`, `sender`, `by` `group` or `person`, `command`,
+  `replied`; on the Events page) and counted in its node's view and on its card; silent unless
+  `denyReply` sets one line to answer a person with, at most once in 10 minutes per person. Its
+  `home` (D105) is the command of the owner's main card, as typed (`/menu`, `/menu main`) or short
+  (`menu`, `menu:main`), at most 64 bytes: the core's own cards on its surface (`/plugins`,
+  `/settings`) end with a button that runs it, labelled `homeLabel` (`🏠 Home` by default); unset,
+  they have none.
 - **`telegram-user`** (`packages/connectors/src/plugins/telegram-user.ts`, on GramJS in
   `packages/connectors/src/transport/telegram-user.ts`): the owner's own account, from a login in
   its node's panel (§4.5, D116: `user-login.ts`, the API pair once, then a QR code or the phone,
@@ -4242,7 +4320,7 @@ its bytes is for later.
   sends of a command its config's `commandIntervalS` (D73), its watchdog's threshold `unansweredAt`
   and `unansweredAtBy` (§4.6, D93); GramJS's flood waits become `FloodWait`. Its interface's action
   `photo` (§4.5, D151) fetches a message by its id in a chat it monitors and downloads its photo's
-  largest size, or its link preview's picture (D250).
+  largest size, or its link preview's picture (D250); `file` (D255) downloads its file.
 - **`ServiceConnector`** (`packages/connectors/src/plugins/service.ts`): for a connector plugin that
   holds an account's secrets and offers what it makes from them through its declared interface, but
   has no chat: it reads and sends nothing. Its manifest says `chat: false` (§2.1, bot-os.md D148),

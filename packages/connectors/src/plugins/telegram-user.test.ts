@@ -400,7 +400,7 @@ describe('the telegram-user plugin’s photo (D151)', () => {
       asker('telegram-user', asked, { chat: GROUP, message: '42' })
     );
     expect(parseManifest(telegramUserPlugin().manifest).outputs['interface']).toMatchObject({
-      members: ['actions.photo'],
+      members: ['actions.photo', 'actions.file'],
     });
     await core.start();
     expect(asked).toEqual([
@@ -422,6 +422,10 @@ describe('the telegram-user plugin’s photo (D151)', () => {
     );
     await core.start();
     expect(asked).toEqual([{ ok: false, error: 'not logged in' }]);
+    // Its file too (D255), to be asked again once logged in.
+    expect(
+      await core.controls.act('telegram-user', 'file', { chat: GROUP, message: '1' })
+    ).toMatchObject({ output: { ok: false, reason: 'retry', error: 'not logged in' } });
     await core.stop();
   });
 });

@@ -1,5 +1,6 @@
 import {
   type Deletion,
+  FileRefusal,
   FloodWait,
   type Inbound,
   type ReadFilter,
@@ -2316,4 +2317,191 @@ describe('mediaOf (D161)', () => {
     expect(page({ className: 'WebPageEmpty', url })).toBeUndefined();
     expect(page(undefined)).toBeUndefined();
   });
+});
+
+describe('TelegramUserConnector.file (D255)', () => {
+  const SCRIPT = new TextEncoder().encode('export const answer = 42;\n');
+  const named = (fileName: string) => ({ className: 'DocumentAttributeFilename', fileName });
+  /** A document, its bytes `SCRIPT`'s size unless said, downloaded by its id (`files`). */
+  const doc = (id: number, o: Record<string, unknown> = {}) => ({
+    className: 'Document',
+    id,
+    size: returnBigInt(SCRIPT.byteLength),
+    attributes: [],
+    ...o,
+  });
+  const file = (id: number, o: Record<string, unknown> = {}) =>
+    raw({ id, media: { className: 'MessageMediaDocument', document: doc(id, o) } });
+
+  it('answers any file a message carries, by its id, in a group and a private chat', async () => {
+    const video = { className: 'DocumentAttributeVideo', w: 640, h: 360 };
+    const f = fake({
+      history: {
+        [GROUP]: [
+          file(1, { mimeType: 'video/mp2t', attributes: [named('answer.ts')] }),
+          file(2, { mimeType: 'audio/ogg', attributes: [{ className: 'DocumentAttributeAudio' }] }),
+          file(3, { mimeType: 'video/mp4', attributes: [named('fox.mp4'), video] }),
+          file(4, {
+            mimeType: 'video/mp4',
+            attributes: [{ className: 'DocumentAttributeAnimated' }, video],
+          }),
+          file(5, { size: undefined }),
+        ],
+        '@Quiz_bot': [file(6, { attributes: [named('notes.md')] })],
+      },
+      files: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, Buffer.from(SCRIPT)])),
+    });
+    const { c } = await connector(f);
+    const common = { data: SCRIPT, size: SCRIPT.byteLength };
+    const first = await c.file(GROUP, '1');
+    expect(first).toEqual({ ...common, name: 'answer.ts', mime: 'video/mp2t' });
+    expect(first?.data).not.toBeInstanceOf(Buffer);
+    expect(await c.file(GROUP, '2')).toEqual({ ...common, mime: 'audio/ogg' });
+    const pixels = { width: 640, height: 360 };
+    expect(await c.file(GROUP, '3')).toEqual({
+      ...common,
+      ...pixels,
+      name: 'fox.mp4',
+      mime: 'video/mp4',
+    });
+    expect(await c.file(GROUP, '4')).toEqual({ ...common, ...pixels, mime: 'video/mp4' });
+    expect(await c.file(GROUP, '5')).toEqual({ ...common, mime: 'application/octet-stream' });
+    expect(await c.file('@Quiz_bot', '6')).toMatchObject({ name: 'notes.md' });
+    expect(f.calls).toContain('messages @Quiz_bot 6');
+    // It sends nothing.
+    expect(f.sent).toEqual([]);
+    expect(f.media).toEqual([]);
+  });
+
+  it("answers a link preview's and a game's file; null for a message without one", async () => {
+    const page = (webpage: unknown) => ({ className: 'MessageMediaWebPage', webpage });
+    const f = fake({
+      history: {
+        [GROUP]: [
+          raw({ id: 1, media: page({ className: 'WebPage', document: doc(11) }) }),
+          raw({ id: 2, media: { className: 'MessageMediaGame', game: { document: doc(12) } } }),
+          raw({ id: 3, message: 'words' }),
+          raw({ id: 4, media: { className: 'MessageMediaPhoto', photo: {} } }),
+          raw({ id: 5, media: page({ className: 'WebPage' }) }),
+          raw({ id: 6, media: { className: 'MessageMediaGame', game: {} } }),
+          raw({ id: 7, media: { className: 'MessageMediaPoll' } }),
+        ],
+      },
+      files: { 11: SCRIPT, 12: SCRIPT },
+    });
+    const { c } = await connector(f);
+    for (const id of ['1', '2']) expect(await c.file(GROUP, id)).toMatchObject({ data: SCRIPT });
+    for (const id of ['3', '4', '5', '6', '7']) expect(await c.file(GROUP, id)).toBeNull();
+  });
+
+  it('says why not with a reason: gone, unsupported, refused; the rest to ask again', async () => {
+    const flood = Object.assign(new Error('FLOOD'), { seconds: 90 });
+    const f = fake({
+      history: {
+        [GROUP]: [
+          { className: 'MessageEmpty', id: 1 } as unknown as RawMessage,
+          raw({ id: 2, media: { className: 'MessageMediaDocument', ttlSeconds: 5 } }),
+          raw({ id: 3, media: { className: 'MessageMediaStory' } }),
+          raw({ id: 4, media: {} }),
+          file(5),
+          file(6),
+          file(7),
+          file(8, { size: undefined }),
+        ],
+      },
+      files: {
+        5: flood,
+        6: SCRIPT.subarray(0, 10),
+        7: new Error('TIMEOUT'),
+        8: new Uint8Array(0),
+      },
+    });
+    const { c } = await connector(f);
+    const why = (chat: string, id: string) => c.file(chat, id).catch((e: unknown) => e);
+    const refusal = (reason: string, message: string) => ({ reason, message });
+    for (const [chat, id, reason, message] of [
+      [GROUP, '1', 'gone', `no message 1 in ${GROUP}`],
+      [GROUP, '99', 'gone', `no message 99 in ${GROUP}`],
+      [GROUP, '2', 'gone', 'Telegram no longer has the file of the message (expired)'],
+      [
+        GROUP,
+        '3',
+        'unsupported',
+        'the message carries a MessageMediaStory, whose files are not read',
+      ],
+      [
+        GROUP,
+        '4',
+        'unsupported',
+        'the message carries a media of no kind, whose files are not read',
+      ],
+      [GROUP, 'x', 'refused', 'x is not a message id'],
+      ['-100999', '1', 'refused', '-100999 is not a chat telegram:alice monitors'],
+    ] as const) {
+      const e = await why(chat, id);
+      expect(e).toBeInstanceOf(FileRefusal);
+      expect(e).toMatchObject(refusal(reason, message));
+    }
+    expect(await why(GROUP, '5')).toMatchObject({
+      reason: 'retry',
+      message: 'Telegram asks to wait 90 s',
+      details: { retryAfterMs: 90_000 },
+    });
+    // Cut short, it is no file.
+    expect(await why(GROUP, '6')).toEqual(
+      new Error(
+        `the file of message 6 could not be downloaded whole: 10 of ${SCRIPT.byteLength} bytes`
+      )
+    );
+    expect(await why(GROUP, '7')).toEqual(new Error('TIMEOUT'));
+    expect(await why(GROUP, '8')).toEqual(
+      new Error('the file of message 8 could not be downloaded whole: 0 of unknown bytes')
+    );
+    await expect(new TelegramUserConnector(optionsOf(f)).file(GROUP, '1')).rejects.toThrow(
+      'not connected'
+    );
+  });
+
+  it("downloads a file of many chunks whole through GramJS's own downloadMedia", async () => {
+    // Larger than a photo may be and than a node's file by default: no limit of the shell's own.
+    const big = new Uint8Array(17 * 1024 * 1024 + 5).map((_, i) => i % 251);
+    const document = new Api.Document({
+      id: returnBigInt(7),
+      accessHash: returnBigInt(8),
+      fileReference: Buffer.from([4]),
+      date: 1_793_000_000,
+      mimeType: 'application/zip',
+      size: returnBigInt(big.byteLength),
+      dcId: 2,
+      attributes: [new Api.DocumentAttributeFilename({ fileName: 'big.zip' })],
+    });
+    const message = new Api.Message({
+      id: 41,
+      peerId: new Api.PeerChannel({ channelId: returnBigInt(1_000_000_001) }),
+      date: 1_793_000_000,
+      message: '',
+      media: new Api.MessageMediaDocument({ document }),
+    });
+    const gram = createTelegramClient({ apiId: 1, apiHash: 'x', session: '' });
+    let chunks = 0;
+    gram.getSender = ((dcId: number) => Promise.resolve({ dcId })) as never;
+    gram.invokeWithSender = ((request: Api.upload.GetFile) => {
+      chunks++;
+      const at = Number(String(request.offset));
+      return Promise.resolve(
+        new Api.upload.File({
+          type: new Api.storage.FileUnknown(),
+          mtime: 0,
+          bytes: Buffer.from(big.subarray(at, at + request.limit)),
+        })
+      );
+    }) as never;
+    const f = fake({ history: { [GROUP]: [message as unknown as RawMessage] } });
+    f.client.downloadMedia = (m, params) => gram.downloadMedia(m, params);
+    const { c } = await connector(f);
+    const got = await c.file(GROUP, '41');
+    expect(got).toMatchObject({ name: 'big.zip', mime: 'application/zip', size: big.byteLength });
+    expect(Buffer.compare(got?.data ?? new Uint8Array(0), big)).toBe(0);
+    expect(chunks).toBeGreaterThan(100);
+  }, 30_000);
 });

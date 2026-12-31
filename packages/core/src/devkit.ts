@@ -7,7 +7,7 @@
  *   with the account's limits, so that the plugins read and send through it as they do live; the
  *   photos sent too (bot-os.md D150), with their caption and the message they answer; and the
  *   photos of its messages, as the test gives them, which its plugin's action `photo` fetches
- *   (D151).
+ *   (D151), and their files, which `file` fetches (D255).
  * - `fakeMedia` and `assertMedia`: a `Media` (bot-os.md D153) made up for a test, its bytes the
  *   type it says; and a value checked to be one, within limits.
  * - `DevKit`: a core on a virtual clock (packages/core/src/clock.ts), its stores in memory, their
@@ -37,7 +37,8 @@ import { Core, type CoreOptions } from './core.ts';
 import { type LogEntry, MemoryEventLog } from './event-log.ts';
 import { type HoldRequest } from './holds.ts';
 import { type Manifest, ManifestError, type ManifestInput, parseManifest } from './manifest.ts';
-import { type Media, type MediaLimits, mediaRefusal } from './media.ts';
+import { type Media, type MediaLimits, mediaRefusal, type MessageFile } from './media.ts';
+import { FILE_ACTION, fileAction, type FileRefusal } from './message-file.ts';
 import { PHOTO_ACTION, photoAction } from './message-photo.ts';
 import { type Limits, type TextFormat } from './outbox.ts';
 import { definePlugin, type Plugin } from './plugin.ts';
@@ -117,6 +118,8 @@ export interface FakeConnectorOptions {
    * with `givePhoto`.
    */
   photos?: readonly FakePhoto[];
+  /** The files of its messages (bot-os.md D255), as `photos`: for `file`, more with `giveFile`. */
+  files?: readonly FakeFile[];
 }
 
 /**
@@ -127,6 +130,16 @@ export interface FakePhoto {
   chat: string;
   message: string;
   photo: Media | string;
+}
+
+/**
+ * A message's file a fake connector answers `file` with (D255): the file, or why it cannot fetch
+ * it: a `FileRefusal`, answered with its reason, or a string, one to ask again after.
+ */
+export interface FakeFile {
+  chat: string;
+  message: string;
+  file: MessageFile | FileRefusal | string;
 }
 
 /** A message the connector hears: its account and network are the connector's. */
@@ -199,6 +212,10 @@ export class FakeConnector extends ConnectorBase implements Connector {
    * given one, a rejection for a why. Absent when the test gave it no `photos`.
    */
   readonly photo?: (chat: string, message: string) => Promise<Media | null>;
+  /** The files given, by `<chat> <message>`; undefined: it fetches none. */
+  private readonly givenFiles: Map<string, FakeFile['file']> | undefined;
+  /** Fetches a message's file (D255), as given (`files`, `giveFile`), as `photo` does a photo. */
+  readonly file?: (chat: string, message: string) => Promise<MessageFile | null>;
 
   constructor(o: FakeConnectorOptions) {
     const colon = o.account.indexOf(':');
@@ -245,6 +262,16 @@ export class FakeConnector extends ConnectorBase implements Connector {
         return Promise.resolve(p ?? null);
       };
     }
+    if (o.files !== undefined) {
+      const given = new Map(o.files.map((f) => [`${f.chat} ${f.message}`, f.file]));
+      this.givenFiles = given;
+      this.file = (chat, message) => {
+        const f = given.get(`${chat} ${message}`);
+        if (typeof f === 'string') return Promise.reject(new Error(f));
+        if (f instanceof Error) return Promise.reject(f);
+        return Promise.resolve(f ?? null);
+      };
+    }
     const listed = o.surfaces;
     if (listed !== undefined)
       this.surfaces = (q = {}) => {
@@ -265,6 +292,15 @@ export class FakeConnector extends ConnectorBase implements Connector {
   givePhoto(chat: string, message: string, photo: Media | string): void {
     if (this.given === undefined) throw new Error(`${this.account} was made without photos`);
     this.given.set(`${chat} ${message}`, photo);
+  }
+
+  /**
+   * Gives message `message` of `chat` a file, or a why for `file` to refuse it with (D255). Throws
+   * for a fake made without `files`, which fetches none.
+   */
+  giveFile(chat: string, message: string, file: FakeFile['file']): void {
+    if (this.givenFiles === undefined) throw new Error(`${this.account} was made without files`);
+    this.givenFiles.set(`${chat} ${message}`, file);
   }
 
   /** The owner's own chat, as the test gave it. */
@@ -373,22 +409,41 @@ export class FakeConnector extends ConnectorBase implements Connector {
 
 /**
  * The connector plugin `id` on a fake connector, for a kit's plugins to require and reach; with
- * the action `photo` on its interface when the connector fetches photos (`photos`, D151), as a
- * Telegram connector's.
+ * the actions `photo` and `file` on its interface when the connector fetches photos (`photos`,
+ * D151) and files (`files`, D255), as a Telegram connector's.
  */
 export function fakeConnectorPlugin(id: string, connector: FakeConnector): Plugin {
   const photos = connector.photo !== undefined;
+  const files = connector.file !== undefined;
   return definePlugin({
     manifest: {
       id,
       kinds: ['connector'],
       description: `A fake connector of ${connector.account}, driven by a test or a simulator`,
       account: connector.account,
-      ...(photos ? { interface: { actions: { photo: PHOTO_ACTION } } } : {}),
+      ...(photos || files
+        ? {
+            interface: {
+              actions: {
+                ...(photos ? { photo: PHOTO_ACTION } : {}),
+                ...(files ? { file: FILE_ACTION } : {}),
+              },
+            },
+          }
+        : {}),
     },
     create: () => ({
       connector,
-      ...(photos ? { interface: { actions: { photo: photoAction(connector) } } } : {}),
+      ...(photos || files
+        ? {
+            interface: {
+              actions: {
+                ...(photos ? { photo: photoAction(connector) } : {}),
+                ...(files ? { file: fileAction(connector) } : {}),
+              },
+            },
+          }
+        : {}),
     }),
   });
 }

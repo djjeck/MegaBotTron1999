@@ -5,9 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { BOT_INFO, stubBot } from '#test/telegram.ts';
 import {
   adminIn,
+  BOT_DOWNLOAD_MAX_BYTES,
   type BotConnectorOptions,
   createBot,
   downloadFile,
+  FILE_UNKNOWN,
+  FILES_DOC,
+  FILES_KEPT,
   forwardOf,
   mediaOf,
   MEMBER_UNREACHABLE,
@@ -1504,6 +1508,147 @@ describe('TelegramBotConnector', () => {
       expect(Object.keys(docs[PHOTOS_DOC] as object)).toHaveLength(PHOTOS_KEPT);
       await expect(c.photo('-100123', idOf(first))).rejects.toThrow(PHOTO_UNKNOWN);
       await expect(c.photo('-100123', idOf(plain))).rejects.toThrow(PHOTO_UNKNOWN);
+    }, 30_000);
+  });
+
+  describe('a message’s file (D255)', () => {
+    const BYTES = new TextEncoder().encode('export const answer = 42;\n');
+    /** A message carrying `media` alone, in `chatId`, and its id. */
+    const carrying = (
+      stub: ReturnType<typeof stubBot>,
+      media: Record<string, unknown>,
+      chatId = -100123
+    ) => {
+      const u = stub.command(chatId, 5, 'x') as unknown as { message: Record<string, unknown> };
+      delete u.message['text'];
+      delete u.message['entities'];
+      Object.assign(u.message, media);
+      return {
+        update: u as unknown as ReturnType<typeof stub.command>,
+        id: String(u.message['message_id']),
+      };
+    };
+    const refused = (error_code: number, description: string, retry_after?: number) =>
+      new GrammyError(
+        'no',
+        {
+          ok: false,
+          error_code,
+          description,
+          parameters: retry_after === undefined ? {} : { retry_after },
+        },
+        'getFile',
+        {}
+      );
+
+    it('keeps the files of every kind it hears, and downloads one when asked', async () => {
+      const ids: string[] = [];
+      const { c, stub } = connector({ download: (id) => (ids.push(id), Promise.resolve(BYTES)) });
+      const f = { file_id: 'f', file_size: BYTES.byteLength };
+      const box = { width: 64, height: 48 };
+      const video = { mime: 'video/mp4', ...box };
+      for (const [media, expected] of [
+        [
+          { document: { ...f, file_name: 'answer.ts', mime_type: 'video/mp2t' } },
+          { name: 'answer.ts', mime: 'video/mp2t' },
+        ],
+        [
+          { audio: { ...f, file_name: 'song.mp3', mime_type: 'audio/mpeg' } },
+          { name: 'song.mp3', mime: 'audio/mpeg' },
+        ],
+        [{ voice: { ...f, mime_type: 'audio/ogg' } }, { mime: 'audio/ogg' }],
+        [{ video: { ...f, ...box, mime_type: 'video/mp4' } }, video],
+        [{ animation: { ...f, ...box, mime_type: 'video/mp4' } }, video],
+        [{ live_photo: { ...f, ...box, mime_type: 'video/mp4' } }, video],
+        [{ game: { animation: { ...f, ...box, mime_type: 'video/mp4' } } }, video],
+        [{ video_note: { ...f, length: 240 } }, { mime: 'video/mp4', width: 240, height: 240 }],
+        [{ sticker: { ...f, ...box } }, { mime: 'image/webp', ...box }],
+        [{ sticker: { ...f, ...box, is_video: true } }, { mime: 'video/webm', ...box }],
+        [
+          { sticker: { ...f, ...box, is_animated: true } },
+          { mime: 'application/x-tgsticker', ...box },
+        ],
+      ] as const) {
+        const m = carrying(stub, media);
+        await stub.bot.handleUpdate(m.update);
+        expect(await c.file('-100123', m.id)).toEqual({
+          data: BYTES,
+          size: BYTES.byteLength,
+          ...expected,
+        });
+      }
+      expect(ids.filter((id) => id === 'f').length).toBeGreaterThanOrEqual(11);
+    });
+
+    it('fetches one kept before a restart; null for a message heard without one', async () => {
+      const first = connector({ download: () => Promise.resolve(BYTES) });
+      const m = carrying(first.stub, { voice: { file_id: 'v' } }, 5);
+      await first.stub.bot.handleUpdate(m.update);
+      const { c, stub } = connector({ docs: first.docs, download: () => Promise.resolve(BYTES) });
+      expect(await c.file('5', m.id)).toMatchObject({ mime: 'application/octet-stream' });
+      // The stub counts its messages anew: past the id of the one kept.
+      stub.command(5, 5, 'never delivered');
+      const text = stub.command(5, 5, 'words') as unknown as { message: { message_id: number } };
+      await stub.bot.handleUpdate(text as never);
+      const picture = carrying(stub, { photo: [{ file_id: 'p', width: 1, height: 1 }] }, 5);
+      await stub.bot.handleUpdate(picture.update);
+      expect(await c.file('5', String(text.message.message_id))).toBeNull();
+      expect(await c.file('5', picture.id)).toBeNull();
+    });
+
+    it('says why not with a reason, the Bot API’s own limit with its numbers', async () => {
+      let answer: () => Promise<Uint8Array> = () => Promise.resolve(BYTES);
+      const { c, stub } = connector({ chats: ['-100123'], download: () => answer() });
+      const why = (chat: string, id: string) => c.file(chat, id).catch((e: unknown) => e);
+      expect(await why('-100999', '1')).toMatchObject({ reason: 'refused' });
+      expect(await why('-100123', '77')).toMatchObject({
+        reason: 'unsupported',
+        message: `no file of message 77 in -100123 kept: ${FILE_UNKNOWN}`,
+      });
+      // What may hold a file it is not given is never said to have none.
+      for (const media of [{ paid_media: { star_count: 1, paid_media: [] } }, { story: {} }]) {
+        const m = carrying(stub, media);
+        await stub.bot.handleUpdate(m.update);
+        expect(await why('-100123', m.id)).toMatchObject({ reason: 'unsupported' });
+      }
+      const size = 30 * 1024 * 1024;
+      const big = carrying(stub, { video: { file_id: 'b', file_size: size } });
+      const unsized = carrying(stub, { video: { file_id: 'u' } });
+      await stub.bot.handleUpdate(big.update);
+      await stub.bot.handleUpdate(unsized.update);
+      answer = () => Promise.reject(refused(400, 'Bad Request: file is too big'));
+      expect(await why('-100123', big.id)).toMatchObject({
+        reason: 'too-large',
+        details: { size, limit: BOT_DOWNLOAD_MAX_BYTES },
+      });
+      expect(await why('-100123', unsized.id)).toMatchObject({
+        reason: 'too-large',
+        details: { limit: BOT_DOWNLOAD_MAX_BYTES },
+      });
+      answer = () => Promise.reject(refused(429, 'Too Many Requests', 9));
+      expect(await why('-100123', big.id)).toMatchObject({
+        reason: 'retry',
+        details: { retryAfterMs: 9000 },
+      });
+      for (const [e, said] of [
+        [new Error('HTTP 502'), 'HTTP 502'],
+        ['odd', 'odd'],
+      ] as const) {
+        answer = () => Promise.reject(e);
+        expect(await why('-100123', big.id)).toEqual(
+          new Error(`the file of message ${big.id} could not be downloaded: ${said}`)
+        );
+      }
+    });
+
+    it(`keeps the latest ${FILES_KEPT} files`, async () => {
+      const { c, stub, docs } = connector({ download: () => Promise.resolve(BYTES) });
+      const first = carrying(stub, { voice: { file_id: 'v' } });
+      await stub.bot.handleUpdate(first.update);
+      for (let i = 0; i < FILES_KEPT; i++)
+        await stub.bot.handleUpdate(carrying(stub, { voice: { file_id: `v${i}` } }).update);
+      expect(Object.keys(docs[FILES_DOC] as object)).toHaveLength(FILES_KEPT);
+      await expect(c.file('-100123', first.id)).rejects.toThrow(FILE_UNKNOWN);
     }, 30_000);
   });
 });
